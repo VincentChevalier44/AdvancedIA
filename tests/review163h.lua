@@ -28,7 +28,7 @@ end
 -- releaseDist m en piste ; ensuite libérées dans l'ordre figé (le joueur P1 d'abord, puis l'IA P2).
 tests.RELAUNCH_SC_FIRST_163H=function()
  local e,f,t=relaunch()
- f.cars[6].inPitBox=false; F.tick(e,f,K.scExitGap+2)
+ f.cars[6].inPitBox=false; F.tick(e,f,5) -- 2.0.5 c (relecture) : K.scExitGap (3 s, jamais lue par le code) supprimée, même durée
  assert(t.safetyPhase=='exit' and e.commands[2].pitHold and t.restartState=='wait','still in the pit lane: everyone waits ('..tostring(t.restartState)..')')
  f.cars[6].pit=false; F.place(f,6,400,80); F.tick(e,f,0.2)
  assert(t.safetyPhase=='out','on track')
@@ -153,6 +153,12 @@ tests.DANGER_END_TO_END_163H=function()
  assert(e.danger.n==1 and (e.danger.zones[1].kmh or 0)==0,'born on lap 1: no fleet pace yet')
  local fleet=e.delta.fleet[1]; for b=1,e.delta.bins do fleet[b]=220/3.6 end
  e.dangerSaveAsk=nil; F.tick(e,f,1/60)
+ -- 2.0.6 (passe 33, Q3 b) : plus l'allure de la flotte ; passages libres au point, hors de la fenêtre du départ
+ -- (le premier de la voiture dans le lancement ne compte pas : quatre passages pour trois comptés).
+ assert((e.danger.zones[1].kmh or 0)==0,'pass 33: fleet pace no longer taken')
+ -- (scène multi-classes : voiture 2 en classe 1, celle des passages comptés, comme la flotte d'avant)
+ e.startedAt=e.time-1000; e.states[2].class=1; F.place(f,3,1000,220)
+ for _=1,4 do F.place(f,2,3990,220); F.tick(e,f,1/60); F.place(f,2,4010,220); F.tick(e,f,1/60) end
  local kmh=e.danger.zones[1].kmh
  assert(kmh>0 and e.dangerSaveAsk==true,'fleet pace filled in once known: '..tostring(kmh))
  local text=Dangerfile.encode(e.danger,{track=f.track,layout='',length=L})

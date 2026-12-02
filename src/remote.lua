@@ -80,6 +80,11 @@ local function lib(name) local t=rawget(_G,name); return type(t)=='table' and t 
 local needed={'load','save','fileExists','deleteFile','copyFile','move','createDir','createFileDir','scanDir','scanZip','loadFromZip','extractFromZipAsync'}
 M.work='AdvancedIA-update'
 M.list='.files'
+-- 2.0.6 (relecture, premier tour ; absent de la 2.0.5 publiée) : version installée par-dessus les fichiers gardés
+-- (current/, puis backup/) : la version précédente
+-- ne garde que les fichiers remplacés par CETTE version ; remise sur une autre version (installée à la main depuis), elle
+-- mêlerait deux versions.
+M.target='.for'
 -- onRelease : journal versé et commandes des IA rendues à AC (fourni par le script principal), avant ac.restartApp.
 function M.new(onRelease)
  local p={ready=false}
@@ -159,6 +164,8 @@ function M.new(onRelease)
  -- Version d'une source (next, current, backup) lue dans son manifeste ; source complète (tous ses fichiers listés là).
  function p.sourceVersion(name) local root=roots[name]; return root and Update.manifestVersion(load(root..'/manifest.ini')) or nil end
  function p.sourceComplete(name) return complete(roots[name]) end
+ -- Version par-dessus laquelle une source a été gardée (nil : inconnue, source gardée par une version d'avant la 2.0.6).
+ function p.sourceFor(name) local root=roots[name]; local text=root and load(root..'/'..M.target) or nil; return text~=nil and text~='' and text or nil end
  function p.sourceHas(name,required)
   local root=roots[name]; if not root then return false end
   for _,rel in ipairs(required) do if not exists(root..'/'..rel) then return false end end
@@ -231,6 +238,7 @@ function M.new(onRelease)
    end
   end
   if not save(root..'/'..M.list,table.concat(kept,'\n')) then return false,M.list end
+  if not save(root..'/'..M.target,tostring(p.sourceVersion(source) or '')) then return false,M.target end
   if p.sourceVersion('current')~=p.installedVersion() or not complete(root) then return false,'manifest.ini' end
   return true,nil,{saved=#kept,ms=(clock()-started)*1000}
  end
@@ -277,6 +285,7 @@ function M.new(onRelease)
   clear(bak); pcall(io.createDir,bak)
   for _,rel in ipairs(listOf(cur) or {}) do if not copy(cur..'/'..rel,bak..'/'..rel) then return false,rel end end
   if not copy(cur..'/'..M.list,bak..'/'..M.list) or not complete(bak) then return false,M.list end
+  if exists(cur..'/'..M.target) and not copy(cur..'/'..M.target,bak..'/'..M.target) then return false,M.target end
   clear(cur); clear(old)
   return true
  end
@@ -309,7 +318,7 @@ function M.new(onRelease)
   for _,name in ipairs(stray) do gone(work..'/'..name) end
   local listed=listOf(roots.backup)
   if listed then
-   local keep={[M.list]=true}; for _,rel in ipairs(listed) do keep[rel]=true end
+   local keep={[M.list]=true,[M.target]=true}; for _,rel in ipairs(listed) do keep[rel]=true end
    for _,rel in ipairs(list(roots.backup) or {}) do if not keep[rel] then gone(roots.backup..'/'..rel) end end
    empty(roots.backup)
   end

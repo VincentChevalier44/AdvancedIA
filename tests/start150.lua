@@ -2,6 +2,9 @@
 -- joueur à fond derrière la percutait) ; la voiture de sécurité ne quittait jamais son emplacement (garée sans pilote) ;
 -- annonces du pont pour SpotterEnginer ; corrections 1.49 (composés du joueur, rappel des stands verrouillé). Chargé par
 -- tests/extended.lua.
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : premier tour attentif coupé par défaut) : scènes réglées par le
+-- préréglage Course : premier tour attentif coché exprès (firstLapCare=true), comme avec l'ancien défaut ; assertions
+-- inchangées.
 local F=require('tests/fixture')
 local E=require('src/engine')
 local C=require('src/config')
@@ -11,7 +14,7 @@ local Penalties=require('src/penalties')
 local K=C.K
 local tests={}
 local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
-local function careful(n) local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); E.changed(e); F.tick(e,f,1/60); assert(FirstLap.arm(e,f,e.time,'relance')); return e,f end
+local function careful(n) local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e); F.tick(e,f,1/60); assert(FirstLap.arm(e,f,e.time,'relance')); return e,f end
 -- Ligne droite du premier tour : voiture 2 à 150 km/h, voiture 3 devant (à kmhAhead), voiture 4 derrière (à kmhBehind).
 local function straight(ahead,kmhAhead,behind,kmhBehind,narrow,pedal)
  local e,f=careful(4)
@@ -94,7 +97,7 @@ end
 -- à 4 m à la même allure ; levées de pied à 8 m / +25 km/h (180,3 s), à 6 m / +18 km/h 3 s après le départ (166,9 s),
 -- derrière le joueur à 3 m / +13 km/h (182,5 s). Jamais de levée de pied ; la raison d'une levée est dite au journal.
 local function real(ahead,sa,behind,since,playerAhead,narrow)
- local e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); E.changed(e); F.tick(e,f,1/60)
+ local e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e); F.tick(e,f,1/60)
  e.startedAt=e.time-since; assert(FirstLap.arm(e,f,e.time,'depart'))
  local front=playerAhead and 1 or 3
  F.place(f,front,ahead+4.4,180-sa); F.place(f,2,0,180); F.place(f,4,-(behind+4.4),180)
@@ -119,7 +122,7 @@ tests.START_REAL_1309_150=function()
  local _,e=real(7,50,30,18,false,true)
  assert(count(e,'(contact 0.5 s, aucun couloir libre)')==1,'lift reason logged')
  -- Approche d'un point de freinage appris : anticipation comme avant, raison au journal.
- local e2,f2=F.scene('C',4); C.preset('Course','C',e2.profiles.C); E.changed(e2); F.tick(e2,f2,1/60)
+ local e2,f2=F.scene('C',4); C.preset('Course','C',e2.profiles.C); e2.profiles.C.firstLapCare=true; E.changed(e2); F.tick(e2,f2,1/60)
  e2.startedAt=e2.time-30; assert(FirstLap.arm(e2,f2,e2.time,'depart'))
  F.place(f2,3,12,130); F.place(f2,2,0,180); F.place(f2,1,-3000,100); F.place(f2,4,-3000,100)
  e2.fl.points[1]=(60/f2.length)%1; e2.fl.count=1; for i=2,4 do e2.states[i].nextPerception=0 end
@@ -128,7 +131,7 @@ tests.START_REAL_1309_150=function()
 end
 -- Stratégie corrigée pendant la course : avertissement levé, annonce « pitPlanOk » une fois.
 tests.PIT_PLAN_OK_150=function()
- local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); C.applyRules('F1',e.profiles); E.changed(e)
+ local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; C.applyRules('F1',e.profiles); E.changed(e)
  f.sessionLaps=11; f.leaderLaps=3
  local a=f.cars[1]; a.compoundIndex=0; a.tyresKnown=true; a.tyreNames={[0]='SS',[1]='S',[2]='M'}; a.dryList={0,1,2}; a.dryCompounds={[0]=true,[1]=true,[2]=true}
  local spinner={name='TYRES',type='compound',min=0,max=2,value=0,values={0,0,0}}
@@ -156,7 +159,7 @@ tests.PLAYER_TYRES_150=function()
 end
 -- Stratégie des stands lue après des redémarrages de session avant le vrai départ (journal du 5 novembre, 11:23).
 tests.PIT_PLAN_RESTARTS_150=function()
- local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); C.applyRules('F1',e.profiles); E.changed(e)
+ local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; C.applyRules('F1',e.profiles); E.changed(e)
  f.sessionLaps=11; f.leaderLaps=3
  local a=f.cars[1]; a.compoundIndex=0; a.tyresKnown=true; a.tyreNames={[0]='SS',[1]='S',[2]='M'}; a.dryList={0,1,2}; a.dryCompounds={[0]=true,[1]=true,[2]=true}
  local reads=0
@@ -169,7 +172,7 @@ end
 -- Rappel « changez de composé » verrouillé : un freinage dans la fenêtre ne l'éteint pas, une seule annonce ; point passé
 -- sans entrer : fini pour ce tour ; tour suivant : de nouveau, une fois.
 tests.PIT_HINT_LATCH_150=function()
- local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); C.applyRules('F1',e.profiles); E.changed(e)
+ local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; C.applyRules('F1',e.profiles); E.changed(e)
  f.sessionLaps=11; f.leaderLaps=5
  local a=f.cars[1]; a.compoundIndex=0; a.tyresKnown=true; a.tyreNames={[0]='SS',[1]='S',[2]='M'}; a.dryList={0,1,2}; a.dryCompounds={[0]=true,[1]=true,[2]=true}
  F.tick(e,f,0.5)
@@ -271,8 +274,9 @@ tests.SC_RETURN_HIDDEN_150=function()
  assert(not t.safetyHide and not e.commands[5].scHideWait,'out of sight: sent back')
 end
 tests.SC_RELAUNCH_EXIT_150=function()
- -- Tour de relance : IA retenues jusqu'à K.scExitGap s après la sortie de la voiture de sécurité de son emplacement.
- local e,f=F.scene('C',6); C.preset('Course','C',e.profiles.C); e.profiles.C.redFlagHold=20; e.g.safetyCarModel='car_6'; E.changed(e)
+ -- Tour de relance : IA retenues après la sortie de la voiture de sécurité de son emplacement (2.0.5 c, relecture :
+ -- K.scExitGap, 3 s, jamais lue par le code, supprimée ; les durées du test sont inchangées).
+ local e,f=F.scene('C',6); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.redFlagHold=20; e.g.safetyCarModel='car_6'; E.changed(e)
  F.place(f,6,0,0); f.cars[6].pit=true; f.cars[6].inPitBox=true
  F.block(f,{3,4,5},600); F.place(f,2,3000,120)
  for i=1,5 do f.cars[i].position=i end
@@ -282,8 +286,8 @@ tests.SC_RELAUNCH_EXIT_150=function()
  for _=1,200 do if not t.red then break end; F.tick(e,f,0.5) end
  assert(t.relaunch and t.safetyPhase=='exit' and e.commands[6].scRelease,'relaunch: it leaves first')
  F.tick(e,f,2); assert(e.commands[2].pitHold and t.restartState=='wait','field and player wait while it is still in its box (1.63: placed after 4 s still)')
- f.cars[6].inPitBox=false; F.tick(e,f,K.scExitGap-1); assert(e.commands[2].pitHold and t.restartState=='wait','just left: still held')
- -- Correctif 1.63 : retenus aussi tant qu'elle n'est pas en piste et à K.scExitGap s… puis 150 m de son entrée en piste.
+ f.cars[6].inPitBox=false; F.tick(e,f,2); assert(e.commands[2].pitHold and t.restartState=='wait','just left: still held')
+ -- Correctif 1.63 : retenus aussi tant qu'elle n'est pas en piste, puis à 150 m de son entrée en piste.
  F.tick(e,f,1.5); assert(t.safetyPhase=='exit' and t.restartState=='wait','1.63: still in the pit lane: still held')
  f.cars[6].pit=false; F.place(f,6,400,80); F.tick(e,f,0.2); F.place(f,6,600,80); F.tick(e,f,0.2)
  assert(t.safetyPhase=='out' and t.restartState=='go','then the player (P1) goes')
@@ -321,7 +325,7 @@ tests.SC_HOLD_150=function()
 end
 tests.RESTART_ANNOUNCE_150=function()
  local Incidents=require('src/incidents')
- local e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); E.changed(e)
+ local e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e)
  local t=e.incidents
  t.redOrder={3,1,2,4}; t.redRank={[3]=1,[1]=2,[2]=3,[4]=4}; t.redOrderN=4
  t.red=true; t.redSince=e.time; t.redMax=1e4

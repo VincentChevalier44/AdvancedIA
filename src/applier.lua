@@ -317,7 +317,7 @@ local function laneRelease(a,s,car,now,i)
   local step=K.laneReleaseRate*dt; local value=math.abs(s.offset)<=step+K.offsetEpsilon and 0 or s.offset-U.sign(s.offset)*step
   if (value~=s.offset or value==0) and Caps.restoreCall(a.caps,'offset',car.index,value,false) then
    -- Point de reprise marqué une fois, au retour à 0 (pas à chaque pas de la rampe).
-   released=released or s.offset~=0; s.offset=value; s.offsetReset=value==0; if value==0 then a.recoveryDirty=true end
+   released=released or s.offset~=0; s.offset=value; s.offsetReset=value==0; if value==0 then s.offsetSign=nil; a.recoveryDirty=true end
   end
  end
  if s.speed~=nil and Caps.restoreCall(a.caps,'speed',car.index,K.unlimitedSpeed) then s.speed=nil; released=true; a.recoveryDirty=true end
@@ -353,7 +353,7 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
   end
   if s.owned and (not pendingOnly or s.reset) then
    s.reset=true
-   if car.valid and s.id~=(car.identity or car.id) then s.owned=false; s.reset=false; s.offset=0; s.recovered=false; a.recoveryDirty=true end
+   if car.valid and s.id~=(car.identity or car.id) then s.owned=false; s.reset=false; s.offset=0; s.offsetSign=nil; s.recovered=false; a.recoveryDirty=true end
    local mine=s.owned and car.valid and car.control and not car.player and (car.identity or car.id)==s.id
    if mine and s.stop and Caps.restoreCall(a.caps,'stop',car.index,0) then s.stop=false; a.recoveryDirty=true end
    if mine and s.parked and not keepParked and Caps.restoreCall(a.caps,'park',car.index,false) then s.parked=false; s.parkAt=-math.huge; a.recoveryDirty=true end
@@ -376,11 +376,20 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
     -- Beta 1.52 : au déchargement (aucune image ne suit), décalage rendu à 0 sans condition (aux stands, hors piste, en
     -- replay ou voisin trop près) : sinon AC le gardait jusqu'à la fin de la partie.
     if not good and final then good=Caps.restoreCall(a.caps,'offset',car.index,0,false); s.offsetReset=good
-    elseif not good and driving and not frame.replay and not cool then
+    -- 2.0.6 o (relecture, tour 9, V) : voiture de la mesure du sens latéral en cours (a.calibrationIndex) : son décalage
+    -- est rendu par la mesure (Calibration.cancel, côté du retour jugé sur son déplacement mesuré) ; avant : aussi ici,
+    -- jugé avec le sens courant (s.offsetSign vide pour la mesure), vers une voiture à côté quand ce sens provisoire
+    -- était faux.
+    elseif not good and driving and not frame.replay and not cool and i~=a.calibrationIndex then
      Perception.occupancy(frame.cars,frame.count,i,a.g or C.globalDefaults,a.safety)
-     local canonical=s.offset*(a.offsetSign==0 and 1 or a.offsetSign)
+     -- 2.0.6 m (relecture, tour 7, T) : côté du retour jugé avec le sens latéral sous lequel ce décalage a été écrit
+     -- (s.offsetSign) ; sens courant s'il est inconnu (décalage de la mesure, point de reprise d'une version plus
+     -- ancienne) ; avant : sens courant toujours, faux après une nouvelle mesure qui l'a changé (retour à 0 vers une
+     -- voiture à côté).
+     local sign=s.offsetSign or a.offsetSign
+     local canonical=s.offset*(sign==0 and 1 or sign)
      local safe=not (canonical>0 and a.safety.left or canonical<0 and a.safety.right)
-     if a.offsetSign==0 then safe=not a.safety.left and not a.safety.right end
+     if sign==0 then safe=not a.safety.left and not a.safety.right end
      if safe then good=Caps.restoreCall(a.caps,'offset',car.index,0,false); s.offsetReset=good end
     end
     -- 2.0.5 (relecture, tour 2 : séance changée pendant la mesure du sens latéral, ou script rechargé) : niveau et
@@ -395,7 +404,7 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
     if s.speed~=nil then if cool then good=false elseif Caps.restoreCall(a.caps,'speed',car.index,K.unlimitedSpeed) then s.speed=nil else good=false end end
     if s.throttle~=nil then if Caps.restoreCall(a.caps,'throttle',car.index,1) then s.throttle=nil else good=false end end
     if s.rainHint~=nil or s.pitRequest or s.stop or s.parked or s.fuelRequested>=0 then good=false end
-    if good then s.owned=false; s.reset=false; s.offset=0; s.level=nil; s.aggression=nil; s.caution=nil; s.grip=nil; s.brake=0; s.speed=nil; s.recovered=false; s.restoredAt=now; s.justRestored=true; a.recoveryDirty=true end
+    if good then s.owned=false; s.reset=false; s.offset=0; s.offsetSign=nil; s.level=nil; s.aggression=nil; s.caution=nil; s.grip=nil; s.brake=0; s.speed=nil; s.recovered=false; s.restoredAt=now; s.justRestored=true; a.recoveryDirty=true end
    end
   end
   -- Beta 1.58 : voiture gardée dans la voie des stands (pas au déchargement, traité ci-dessus) : rendue à AC.
@@ -424,7 +433,7 @@ local function claim(a,s,car,now)
  s.id=car.identity or car.id
  if s.restoredAt~=now then s.originalLevel=car.aiLevel; s.originalAggression=car.aiAggression end
  s.owned=true; s.recovered=false; a.recoveryDirty=true
- s.offset=0; s.level=nil; s.aggression=nil; s.caution=nil; s.brake=0; s.grip=nil; s.speed=nil; s.offsetReset=true
+ s.offset=0; s.offsetSign=nil; s.level=nil; s.aggression=nil; s.caution=nil; s.brake=0; s.grip=nil; s.speed=nil; s.offsetReset=true
  s.rainHint=nil; if s.restoredAt~=now then s.originalRain=car.nativeRainTyres==true end; s.pitRequest=false; s.weatherAt=-math.huge; s.tyreAt=-math.huge; s.stop=false; s.stopAt=-math.huge
  s.rainAt=-math.huge; s.rainLogged=false
  s.pitAt=-math.huge; s.tyreVisit=-1
@@ -662,7 +671,9 @@ local function leftover(a,frame,value,clock)
  if a.flagLeftoverTries>=K.flagLeftoverTries then
   a.flagLeftover=false
   if Caps.call(a.caps,'flag',-1,K.flagStart) then Caps.restoreCall(a.caps,'flag',-1,K.flagNone) end
-  note(a,'WARN',string.format('panneaux lumineux du circuit: drapeau %d toujours affiche apres %d restitutions, remplace par le drapeau de depart d AC',a.flagLast,a.flagLeftoverTries),-1)
+  -- 2.0.6 x (passe 22, course du 27 novembre : quatre avertissements, chaque fois le jaune, sans effet ; décision du pilote du
+  -- 27 novembre) : le jaune resté affiché est une information ; tout autre drapeau reste un avertissement.
+  note(a,a.flagLast==K.flagCaution and 'INFO' or 'WARN',string.format('panneaux lumineux du circuit: drapeau %d toujours affiche apres %d restitutions, remplace par le drapeau de depart d AC',a.flagLast,a.flagLeftoverTries),-1)
   a.flagLast=K.flagStart
  end
 end
@@ -889,7 +900,7 @@ local function safetySkin(a,model)
  end
  return a.skinFolders[model]
 end
-local function safety(a,s,car,cmd,now)
+local function safety(a,s,car,cmd,now,started)
  if not car.valid or not car.control or car.player then return end
  -- Voiture de sécurité sans sa livrée (grille tirée au sort) : la livrée « safety » du modèle lui est appliquée, une fois.
  local identity=car.identity or car.id
@@ -933,9 +944,14 @@ local function safety(a,s,car,cmd,now)
      s.scHoldAt=now+K.scHoldPeriod; Caps.call(a.caps,'startDelay',car.index,K.scHoldTime); Caps.call(a.caps,'stop',car.index,K.scHoldStop)
      if not s.scHeld then s.scHeld=true; a.recoveryDirty=true; note(a,'INFO','voiture de securite: retenue a son emplacement (attente d AC), prete a sortir par la voie des stands',car.index+1) end
     end
-   elseif s.scHeld then
+   -- 2.0.6 x (passe 22, courses du 26 et du 27 novembre : « a quitte son emplacement malgre l attente (1 / 2) » au
+   -- placement de la grille par le jeu, avant le départ ; décision du pilote du 27 novembre) : hors de son emplacement
+   -- sans être dans la voie des stands, session pas encore commencée : placée sur la grille par le jeu, ramenée à son
+   -- stand (plus haut) sans compter de sortie.
+   elseif s.scHeld and not (started==false and not car.pit) then
     s.scHeld=false; s.scEscapes=(s.scEscapes or 0)+1
     note(a,'WARN',string.format('voiture de securite: a quitte son emplacement malgre l attente (%d / %d)%s',s.scEscapes,K.scEscapeMax,s.scEscapes>=K.scEscapeMax and ', garee sans pilote desormais' or ''),car.index+1)
+   elseif s.scHeld then s.scHeld=false
    end
   elseif now>=s.parkAt and a.caps.park.available and where and Caps.call(a.caps,'park',car.index,true) then
    if not s.parked then a.recoveryDirty=true; note(a,'INFO',cmd.parkReason=='dq' and 'IA disqualifiee: garee jusqu a la fin de la session' or cmd.parkReason=='retired' and 'IA abandonnee: garee jusqu a la fin de la session' or cmd.parkReason=='spare' and 'voiture de securite en reserve: garee sans pilote' or 'voiture de securite: garee sans pilote',car.index+1) end; s.parked=true; s.parkAt=now+K.parkPeriod
@@ -977,10 +993,13 @@ local function recover(a,s,car,cmd)
   if Caps.call(a.caps,'teleport',car.index,'PIT') then
    s.redTeleported=true
    -- Relecture : une IA lente et endommagée roule encore (jamais « immobile ») ; le déplacement la répare.
-   if cmd.recoverReason=='lente et endommagee' then note(a,'INFO',string.format('IA lente et endommagee depannee a son stand, reparee par le deplacement (lente depuis %.0f s)',cmd.recoverStill or 0),car.index+1)
+   -- 2.0.6 (passe 31) : IA jugée hors d'état de rouler (arrêtée ou roulant au pas) : une ligne par dépannage.
+   if cmd.recoverUnfit then note(a,'INFO',cmd.recoverNeutral and string.format('IA hors d etat de rouler: %s retiree de la piste (%s, depannee a son stand)',car.name,cmd.recoverNeutral) or string.format('IA hors d etat de rouler: %s retiree de la piste (depannee a son stand)',car.name),car.index+1)
+   elseif cmd.recoverReason=='lente et endommagee' then note(a,'INFO',string.format('IA lente et endommagee depannee a son stand, reparee par le deplacement (lente depuis %.0f s)',cmd.recoverStill or 0),car.index+1)
    -- Correctif 1.64 : IA encore en incident en piste au délai maximal du drapeau rouge (elle peut rouler au pas).
    elseif cmd.recoverReason=='delai maximal' then note(a,'INFO',string.format('IA encore en piste au delai maximal du drapeau rouge depannee a son stand (en incident depuis %.0f s)',cmd.recoverStill or 0),car.index+1)
    else note(a,'INFO',string.format('IA immobile depannee a son stand (%s, immobile depuis %.0f s)',cmd.recoverReason or '?',cmd.recoverStill or 0),car.index+1) end
+   return true
   end
  end
 end
@@ -1009,11 +1028,34 @@ function M.cooldown(a,frame,t,g,now)
  for i=1,frame.count do
   local c=t.cars[i]; local s=a.cars[i]; local car=frame.cars[i]
   if c.on and car.valid and car.control and not car.player and not car.pit then
+   local first=not s.cooling
    claim(a,s,car,now); s.cooling=true
+   -- 2.0.6 p (relecture, tour 10, W) : tour de décélération qui commence sur un décalage de l'app encore tenu : sa rampe
+   -- part de ce décalage, dans le repère interne (valeur écrite × sens de l'écriture, sens courant s'il est inconnu) ;
+   -- avant : de 0, soit un aller vers la ligne puis un retour vers l'extérieur devant une voiture encore en course.
+   -- Jamais pour la voiture de la mesure du sens latéral ni sans sens latéral, ni pour un décalage écrit sous un autre sens
+   -- que le sens courant (la valeur écrite changerait de signe : saut à travers la ligne ; la retenue ci-dessous s'applique).
+   if first and s.offset~=0 and g.offsetSign~=0 and (s.offsetSign==nil or s.offsetSign==g.offsetSign) and i~=a.calibrationIndex then c.offset=U.clamp(s.offset*(s.offsetSign or g.offsetSign),-1,1) end
    if a.caps.speed.available then send(a,s,'speed',car.index,c.cap,K.levelEpsilon) end
-   if g.offsetSign~=0 and a.caps.offset.available then
+   -- 2.0.6 o (relecture, tour 9, V) : voiture de la mesure du sens latéral en cours (attente de la remise à zéro, côté du
+   -- retour pris) : son décalage reste à la mesure, le plafond d'allure est servi ; avant : 0 écrit à chaque image, vers
+   -- la voiture à côté.
+   if g.offsetSign~=0 and a.caps.offset.available and i~=a.calibrationIndex then
     local offset=U.clamp(c.offset,-1,1)*g.offsetSign
-    if math.abs(offset-s.offset)>=K.offsetEpsilon and Caps.call(a.caps,'offset',car.index,offset,false) then s.offset=offset; s.offsetReset=offset==0 end
+    -- 2.0.6 m (relecture, tour 7, T) : sens latéral de l'écriture gardé (s.offsetSign, voir M.restore).
+    local move=math.abs(offset-s.offset)>=K.offsetEpsilon
+    -- 2.0.6 o (relecture, tour 9, V) : décalage de l'app encore tenu au passage de la ligne (le tour de décélération part de
+    -- 0) : gardé tant qu'une voiture est du côté où cette écriture le ramènerait, jugé comme à la restitution (sens de
+    -- l'écriture s.offsetSign, sens courant s'il est inconnu) ; avant : 0 écrit aussitôt, vers la voiture à côté.
+    if move and s.offset~=0 then
+     local d=offset*g.offsetSign-s.offset*(s.offsetSign or g.offsetSign)
+     Perception.occupancy(frame.cars,frame.count,i,g,a.safety)
+     if d<0 and a.safety.left or d>0 and a.safety.right then move=false end
+    end
+    if move and Caps.call(a.caps,'offset',car.index,offset,false) then
+     if offset~=0 and s.offsetSign~=nil and s.offsetSign~=g.offsetSign then a.recoveryDirty=true end
+     s.offset=offset; s.offsetSign=offset~=0 and g.offsetSign or nil; s.offsetReset=offset==0
+    end
    end
   elseif s.cooling then
    s.cooling=nil; s.reset=true
@@ -1140,6 +1182,16 @@ function M.blockMessages()
  local ok,d=pcall(ac.blockSystemMessages,'.'); return ok and d or nil
 end
 function M.dispose(d) if type(d)=='function' or callable(d) then pcall(d) end end
+-- 2.0.6 (passe 30) : canal partagé des apps de la suite (ac.onSharedEvent, ac.broadcastSharedEvent de CSP), protégé :
+-- fonction absente ou en erreur : nil (aucune écoute) ou false (rien d'envoyé).
+function M.listenShared(channel,fn)
+ if not callable(ac.onSharedEvent) then return nil end
+ local ok,d=pcall(ac.onSharedEvent,channel,fn); return ok and d or nil
+end
+function M.broadcastShared(channel,text)
+ if not callable(ac.broadcastSharedEvent) then return false end
+ return (pcall(ac.broadcastSharedEvent,channel,text))
+end
 -- Refonte Racing 26 (Beta 1.35) : polices livrées avec l'app (fonts/, licence OFL) et icône de l'en-tête. Dossier des
 -- polices relatif à l'app (« fonts ») s'il est complet, sinon nil (Segoe UI, noté une fois au journal) ; chemin
 -- complet de l'icône, ou nil.
@@ -1174,27 +1226,32 @@ function M.appFile(name)
 end
 -- Journal de session sur disque (Documents/Assetto Corsa/logs) : un fichier par lancement du jeu, trois précédents
 -- conservés. Un rechargement de l'app dans le même lancement (repère dans ac.store) poursuit le même fichier.
+-- 2.0.6 h (décision du pilote du 23 novembre) : décalage des fichiers gardés (AdvancedIA.log devient .1, .1 devient .2…),
+-- le même au lancement et quand le journal atteint sa taille limite (journalNext).
+local function journalShift(base)
+ -- 2.0.5 g (relecture, tour 5, N) : une place restée prise (fichier tenu ouvert par un autre programme, déplacement
+ -- refusé) n'est jamais écrasée par le fichier suivant : décalage arrêté là ; seul le plus ancien est remplacé.
+ -- 2.0.6 n (relecture, tour 8) : déplacement qui lève une erreur traité comme un déplacement refusé (pcall, comme la
+ -- 2.0.5) : au lancement, le journal est quand même ouvert (fichier précédent poursuivi) ; avant : aucun journal.
+ for n=K.journalKeep-1,1,-1 do local from,to=base..'.'..n..'.log',base..'.'..(n+1)..'.log'; if io.fileExists(from) and (n==K.journalKeep-1 or not io.fileExists(to)) then pcall(io.move,from,to,true) end end
+ if io.fileExists(base..'.log') and not io.fileExists(base..'.1.log') then pcall(io.move,base..'.log',base..'.1.log',true) end
+end
 function M.journalOpen(a)
- a.journalPath=nil; a.journalBytes=0
+ a.journalPath=nil; a.journalBytes=0; a.journalBase=nil
  local ok=pcall(function()
   if not io or type(io.open)~='function' or not ac.getFolder or not ac.FolderID or not ac.FolderID.Logs then return end
   local root=ac.getFolder(ac.FolderID.Logs)
   if type(root)~='string' or root=='' then return end
   local base=root..'/AdvancedIA'
   local continued=M.loadText(K.journalMarker)=='1' and type(io.fileExists)=='function' and io.fileExists(base..'.log')
-  if not continued and type(io.fileExists)=='function' and type(io.move)=='function' then
-   -- 2.0.5 g (relecture, tour 5, N) : une place restée prise (journal tenu ouvert par un autre programme, déplacement
-   -- refusé par Windows) n'est jamais écrasée par le journal suivant : décalage arrêté là, seul le plus ancien est
-   -- remplacé ; chaque déplacement est protégé (une erreur vaut un refus, le journal du lancement reste ouvert).
-   for n=K.journalKeep-1,1,-1 do local from,to=base..'.'..n..'.log',base..'.'..(n+1)..'.log'; if io.fileExists(from) and (n==K.journalKeep-1 or not io.fileExists(to)) then pcall(io.move,from,to,true) end end
-   if io.fileExists(base..'.log') and not io.fileExists(base..'.1.log') then pcall(io.move,base..'.log',base..'.1.log',true) end
-  end
-  -- 2.0.5 g : journal précédent resté en place (décalage refusé) : poursuivi, jamais vidé ; sans io.move (ancien CSP,
-  -- aucun décalage possible) : vidé à chaque lancement, comme avant.
-  local append=continued or type(io.move)=='function' and type(io.fileExists)=='function' and io.fileExists(base..'.log')
+  local shifted=not continued and type(io.fileExists)=='function' and type(io.move)=='function'
+  if shifted then journalShift(base) end
+  -- 2.0.5 g (relecture, tour 5, N) : fichier précédent resté en place après le décalage (déplacement refusé) : poursuivi,
+  -- jamais vidé ; sans décalage possible (ancien CSP) : comme avant.
+  local append=continued or shifted and io.fileExists(base..'.log')
   local f=io.open(base..'.log',append and 'a' or 'w'); if not f then return end
   if append and f.seek then a.journalBytes=tonumber(f:seek('end')) or 0 end
-  f:close(); a.journalPath=base..'.log'; M.storeText(K.journalMarker,'1')
+  f:close(); a.journalPath=base..'.log'; a.journalBase=base; M.storeText(K.journalMarker,'1')
  end)
  return ok and a.journalPath~=nil
 end
@@ -1203,16 +1260,42 @@ function M.clockText()
  local ok,text=pcall(os.date,'%Y-%m-%d %H:%M:%S')
  return ok and type(text)=='string' and text or '----------'
 end
+-- 2.0.6 h (décision du pilote du 23 novembre : la fin d'une longue course manquait au journal) : taille limite atteinte,
+-- le journal continue dans un nouveau fichier, avec le décalage du lancement (AdvancedIA.log, puis .1 à .3) : la place
+-- prise sur le disque reste bornée par les fichiers gardés ; le lot qui dépasse est écrit en entier dans le nouveau
+-- fichier. Jamais pour un fichier vide (lot plus gros que la limite) ni sans le nom posé par M.journalOpen ; décalage
+-- ou ouverture impossible : arrêt comme avant, avec l'avis de taille ; fichier du moment pas déplacé (tenu ouvert par un
+-- autre programme) : jamais rouvert pour écriture, il serait vidé.
+local function journalNext(a)
+ local base=a.journalBase
+ if type(base)~='string' or a.journalPath~=base..'.log' or not (a.journalBytes>0) or type(io.fileExists)~='function' or type(io.move)~='function' then return false end
+ -- 2.0.6 i (relecture, tour 3) : fichier du moment mis de côté d'abord (déplacement refusé : rien n'est décalé, aucun
+ -- fichier plus ancien perdu), puis décalage et remise en .1.
+ -- 2.0.6 k (relecture, tour 5, N) : .1 pas libéré par le décalage (fichier tenu ouvert) : part du moment remise en place
+ -- et arrêt à la taille limite, comme quand le premier déplacement est refusé ; aucun fichier récent écrasé (au plus le
+ -- plus ancien est supprimé, 2.0.6 l : relecture, tour 6, Q).
+ local held=base..'.next.log'
+ -- 2.0.6 j (relecture, tour 4 ; décision du pilote du 23 novembre : ne jamais rien perdre) : part d'un changement
+ -- précédent restée de côté (dernier renommage refusé) : jamais écrasée ; arrêt à la taille limite avec l'avis de
+ -- taille, comme quand un déplacement est refusé.
+ if io.fileExists(held) then return false end
+ local ok=pcall(function() io.move(base..'.log',held,true); if io.fileExists(base..'.log') or not io.fileExists(held) then error('journal') end; journalShift(base); if io.fileExists(base..'.1.log') then io.move(held,base..'.log',true); error('journal') end; io.move(held,base..'.1.log',true); local f=io.open(base..'.log','w'); if not f then error('journal') end; f:close() end)
+ if not ok then return false end
+ a.journalBytes=0
+ note(a,'INFO',string.format('journal: suite dans un nouveau fichier (%d Mo atteints)',math.floor(K.journalMaxBytes/1048576+0.5)),-1)
+ return true
+end
 function M.journalWrite(a,text)
  if not a.journalPath or type(text)~='string' or text=='' then return false end
  local full=a.journalBytes+#text>K.journalMaxBytes
+ if full and journalNext(a) then full=false end
  if full then text='=== journal limite a '..K.journalMaxBytes..' octets pour ce lancement ===\n' end
  -- Relecture 2.0.4 (F2) : le fichier est refermé même si l'écriture échoue (disque plein, fichier verrouillé).
  local f
  local ok=pcall(function() f=io.open(a.journalPath,'a'); f:write(text) end)
  if f then pcall(f.close,f) end
  if ok then a.journalBytes=a.journalBytes+#text else a.journalFailures=(a.journalFailures or 0)+1 end
- if full or not ok and a.journalFailures>=K.capabilityFailures or a.journalBytes>=K.journalMaxBytes then a.journalPath=nil end
+ if full or not ok and a.journalFailures>=K.capabilityFailures or a.journalBytes>=K.journalMaxBytes and not a.journalBase then a.journalPath=nil end
  return ok
 end
 -- Beta 1.56 (décision du pilote, option coupée par défaut) : rapport de course en CSV à côté du journal
@@ -1444,7 +1527,7 @@ function M.apply(a,frame,commands,g,now)
   weather(a,s,car,cmd,now)
   startTyre(a,s,car,cmd,now)
   pitRequest(a,s,car,cmd,now)
-  safety(a,s,car,cmd,now)
+  safety(a,s,car,cmd,now,frame.started)
   startDelay(a,s,car,cmd)
   place(a,s,car,cmd,now)
   -- 2.0.4 : recalage exact sur sa place de la grille (src/grid.lua, M.snap) : une écriture par grille et par voiture.
@@ -1454,18 +1537,21 @@ function M.apply(a,frame,commands,g,now)
    local h=math.sqrt(math.max(0,1-snap.ly*snap.ly))
    Caps.call(a.caps,'position',car.index,vec3(snap.x,snap.y,snap.z),vec3(snap.lx*h,snap.ly,snap.lz*h))
   end
-  recover(a,s,car,cmd)
+  -- 2.0.5 e (relecture) : IA ramenée à son stand dans cette image : l'instantané la croit encore en piste ; aucune commande de
+  -- pilotage n'est écrite ensuite (règle D12), elle est rendue à AC dès l'image suivante comme toute voiture des stands.
+  local towed=recover(a,s,car,cmd)
   hold(a,s,car,cmd,now)
   -- Départ arrêté (Beta 1.34) : extinction des feux, IA réveillées (aux stands : départ immédiat).
   if cmd.gridWake and car.valid and car.control and not car.player then Caps.call(a.caps,'awake',car.index); if car.pit then Caps.call(a.caps,'startDelay',car.index,0) end end
   -- Affinage 1.63 (Bakou) : IA de la grille protégée du renvoi aux stands d'AC (appel à chaque image, src/grid.lua).
-  GridMod.retireGuard=a.caps.noRetire~=nil and a.caps.noRetire.available==true
+  -- 2.0.6 g (décision du pilote du 23 novembre) : protection jugée sans effet dans la session (src/grid.lua) : plus reposée.
+  GridMod.retireGuard=a.caps.noRetire~=nil and a.caps.noRetire.available==true and not GridMod.guardVoid
   if cmd.noRetire and car.valid and car.control and not car.player then Caps.call(a.caps,'noRetire',car.index) end
   flash(a,s,car,cmd,now)
   local limit=math.min(cmd.speedLimit or K.unlimitedSpeed,cmd.yellowLimit or K.unlimitedSpeed)
   local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
   if not wanted and s.owned and i~=a.caps.probeIndex and i~=a.calibrationIndex then s.reset=true end
-  local driven=car.valid and car.control and not car.player and not car.pit and not car.offtrack and cmd.active and wanted and i~=a.caps.probeIndex and not s.reset
+  local driven=car.valid and car.control and not car.player and not car.pit and not car.offtrack and cmd.active and wanted and i~=a.caps.probeIndex and not s.reset and not towed
   if driven then
    claim(a,s,car,now)
    if U.finite(cmd.offset) and g.offsetSign~=0 then
@@ -1474,7 +1560,11 @@ function M.apply(a,frame,commands,g,now)
     -- même à zéro ; réécrite quand ce mode change (rendu à l'extinction).
     local strict=offset~=0 and g.overrideAwareness or cmd.gridStrict==true
     if math.abs(offset-s.offset)>=K.offsetEpsilon or s.reset or strict~=(s.offsetStrict or false) then
-     if Caps.call(a.caps,'offset',car.index,offset,strict) then if U.sign(s.offset)~=U.sign(offset) then a.recoveryDirty=true end; s.offset=offset; s.reset=false; s.offsetReset=offset==0 and not strict; s.offsetStrict=strict end
+     -- 2.0.6 m (relecture, tour 7, T) : sens latéral de l'écriture gardé (s.offsetSign, voir M.restore).
+     if Caps.call(a.caps,'offset',car.index,offset,strict) then
+      if U.sign(s.offset)~=U.sign(offset) or offset~=0 and s.offsetSign~=nil and s.offsetSign~=g.offsetSign then a.recoveryDirty=true end
+      s.offset=offset; s.offsetSign=offset~=0 and g.offsetSign or nil; s.reset=false; s.offsetReset=offset==0 and not strict; s.offsetStrict=strict
+     end
     end
    elseif not U.finite(cmd.offset) then a.rejected=a.rejected+1 end
    if now-s.lastWrite>=K.writePeriod then
@@ -1490,6 +1580,12 @@ function M.apply(a,frame,commands,g,now)
     field(a,s,'caution',car.index,cmd.cautionOwned,U.number(cmd.caution,K.minCaution,K.maxCaution,K.defaultCaution),K.cautionEpsilon,K.defaultCaution)
     local grip=K.gripBase; local gripOwned=false
     if g.useGripBoost and a.caps.levelMode=='grip' then grip=grip*(1+math.max(0,U.number(cmd.level,0,K.nativeLevelMax,1)*100-100)*g.gripPerLevelPct); gripOwned=true end
+    -- 2.0.6 (passe 34, essai du pilote du 30 novembre : bonus coché sans effet, le mode automatique restant natif ;
+    -- décision « un vrai bonus ») : niveau natif en service et bonus coché : grip en plus, par-dessus le niveau, au
+    -- prorata de la part du niveau ÉCRIT (facteur des modules compris, borne K.nativeLevelMax) au-dessus de 100 % ;
+    -- seulement quand l'app tient le niveau de cette IA. Bonus décoché : rien ne change. Le mode « bonus de grip » garde
+    -- son sens (repli quand le niveau natif est refusé), ligne du dessus.
+    if g.useGripBoost and a.caps.levelMode=='native' and cmd.levelOwned~=false then grip=grip*(1+math.max(0,level*100-100)*g.gripPerLevelPct); gripOwned=true end
     if cmd.weatherManaged and (cmd.weatherGrip or 1)>1 then grip=grip*U.number(cmd.weatherGrip,1,K.weatherGripMax,1); gripOwned=true end
     if gripOwned and a.caps.grip.available then
      send(a,s,'grip',car.index,grip,K.gripEpsilon)
@@ -1605,10 +1701,12 @@ function M.checkpoint(a,frame,force)
    -- sans demande) et voiture de sécurité retenue par l'attente d'AC ; rendus à AC par l'instance suivante.
    local flags=rowFlags(s); local fuel=s.fuelRequested>=0 and math.floor(s.fuelRequested) or -1
    local c=cache[i]
-   if not c or c.id~=s.id or c.level~=s.originalLevel or c.aggression~=s.originalAggression or c.offset~=s.offset or c.flags~=flags or c.fuel~=fuel then
+   -- 2.0.6 m (relecture, tour 7, T) : sens latéral d'écriture du décalage en dernière colonne (0 : inconnu).
+   local sign=s.offsetSign or 0
+   if not c or c.id~=s.id or c.level~=s.originalLevel or c.aggression~=s.originalAggression or c.offset~=s.offset or c.flags~=flags or c.fuel~=fuel or c.sign~=sign then
     if not c then c={}; cache[i]=c end
-    c.id=s.id; c.level=s.originalLevel; c.aggression=s.originalAggression; c.offset=s.offset; c.flags=flags; c.fuel=fuel
-    c.row=string.format('%d,%s,%.9g,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d',i,s.id,s.originalLevel,s.originalAggression,s.offset,s.level and 1 or 0,s.aggression and 1 or 0,s.caution and 1 or 0,s.grip and 1 or 0,s.brake>0 and 1 or 0,s.speed and 1 or 0,s.rainHint~=nil and 1 or 0,s.rainHint==true and 1 or 0,s.originalRain and 1 or 0,s.pitRequest and 1 or 0,s.stop and 1 or 0,s.parked and 1 or 0,fuel,s.scHeld and 1 or 0)
+    c.id=s.id; c.level=s.originalLevel; c.aggression=s.originalAggression; c.offset=s.offset; c.flags=flags; c.fuel=fuel; c.sign=sign
+    c.row=string.format('%d,%s,%.9g,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d',i,s.id,s.originalLevel,s.originalAggression,s.offset,s.level and 1 or 0,s.aggression and 1 or 0,s.caution and 1 or 0,s.grip and 1 or 0,s.brake>0 and 1 or 0,s.speed and 1 or 0,s.rainHint~=nil and 1 or 0,s.rainHint==true and 1 or 0,s.originalRain and 1 or 0,s.pitRequest and 1 or 0,s.stop and 1 or 0,s.parked and 1 or 0,fuel,s.scHeld and 1 or 0,sign)
    end
    rows[#rows+1]=c.row
   end
@@ -1628,13 +1726,16 @@ function M.recover(a,frame)
  if head:find(';D',1,true) then a.drsRelease=true end
  local session=text:match('^(%d+)')
  if tonumber(session)~=frame.session then return end
- for slot,id,level,aggression,offset,lc,ag,ca,gr,br,sp,rh,rv,ro,pr,st,pk,fu,sh in text:gmatch('\n(%d+),([%w_%-]*),([%d.eE+%-]+),([%d.eE+%-]+),([%d.eE+%-]+),([01]),([01]),([01]),([01]),([01]),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?(%-?%d*),?([01]?)') do
+ for slot,id,level,aggression,offset,lc,ag,ca,gr,br,sp,rh,rv,ro,pr,st,pk,fu,sh,ws in text:gmatch('\n(%d+),([%w_%-]*),([%d.eE+%-]+),([%d.eE+%-]+),([%d.eE+%-]+),([01]),([01]),([01]),([01]),([01]),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?(%-?%d*),?([01]?),?(%-?%d?)') do
   local i=tonumber(slot); local l,aggressionValue,o=tonumber(level),tonumber(aggression),tonumber(offset)
   if i and i>=1 and i<=K.maxCars and U.finite(l) and l>=0 and l<=K.levelReadMax and U.finite(aggressionValue) and aggressionValue>=0 and aggressionValue<=1 and U.finite(o) and math.abs(o)<=1 then
    local s=a.cars[i]; s.owned=true; s.reset=true; s.recovered=true; s.id=id; s.originalLevel=l; s.originalAggression=aggressionValue; s.offset=o
    s.level=lc=='1' and l or nil; s.aggression=ag=='1' and aggressionValue or nil; s.caution=ca=='1' and K.defaultCaution or nil; s.grip=gr=='1' and K.gripBase or nil; s.brake=br=='1' and K.brakeMax or 0
    s.speed=sp=='1' and K.unlimitedSpeed or nil
    s.offsetReset=o==0
+   -- 2.0.6 m (relecture, tour 7, T) : sens latéral d'écriture du décalage ; colonne absente (version plus ancienne) ou
+   -- autre valeur : inconnu, la restitution prend le sens courant.
+   s.offsetSign=o~=0 and (ws=='1' and 1 or ws=='-1' and -1) or nil
    -- Relecture : accélérateur peut-être laissé limité par l'instance d'avant (coupure des gaz) : rendu.
    s.throttle=K.throttleMin
    if rh=='1' then s.rainHint=rv=='1' end; s.originalRain=ro=='1'; s.pitRequest=pr=='1'; s.stop=st=='1'; s.parked=pk=='1'

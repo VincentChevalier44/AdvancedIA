@@ -1,5 +1,8 @@
 -- Beta 1.47 : premier tour attentif (idée du pilote, départs de Monza à 24 IA du 4 novembre : bouchons, vagues de
 -- freinage, chocs par l'arrière au premier freinage, évitements dans le peloton). Chargé par tests/extended.lua.
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : premier tour attentif coupé par défaut) : scènes réglées par le
+-- préréglage Course : premier tour attentif coché exprès (firstLapCare=true), comme avec l'ancien défaut ; assertions
+-- inchangées.
 local F=require('tests/fixture')
 local E=require('src/engine')
 local C=require('src/config')
@@ -9,7 +12,7 @@ local tests={}
 local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
 -- Course : grille puis départ (front montant de la session), le mode s'arme au départ.
 local function race(n,setup)
- local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C)
+ local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true
  if setup then setup(e,f) end
  E.changed(e); F.tick(e,f,1/60)
  f.started=false; F.tick(e,f,1/60)
@@ -18,7 +21,7 @@ local function race(n,setup)
 end
 -- Mode armé en pleine course (comme une relance), hors fenêtre de départ.
 local function careful(n,plain)
- local e,f=F.scene('C',n); if not plain then C.preset('Course','C',e.profiles.C) end; E.changed(e); F.tick(e,f,1/60)
+ local e,f=F.scene('C',n); if not plain then C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true end; E.changed(e); F.tick(e,f,1/60)
  assert(FirstLap.arm(e,f,e.time,'relance'))
  return e,f
 end
@@ -40,14 +43,14 @@ tests.FIRST_LAP_ARMS_AND_ENDS_147=function()
  assert(not e.fl.on and count(e,'premier tour: fin du mode attentif')==1,'end logged once')
  assert(count(e,'ligne franchie 2, peloton etire 1, delai 0, stands 1')==1,'reasons counted')
  -- Jamais armé : app chargée en pleine course, réglage coupé, onglet Départ décoché, hors course.
- local m,fm=F.scene('C',3); C.preset('Course','C',m.profiles.C); E.changed(m); F.tick(m,fm,1)
+ local m,fm=F.scene('C',3); C.preset('Course','C',m.profiles.C); m.profiles.C.firstLapCare=true; E.changed(m); F.tick(m,fm,1)
  assert(not m.fl.on and count(m,'premier tour:')==0,'app loaded during the race: not armed')
  local o=race(3,function(e) e.profiles.C.firstLapCare=false end); assert(not o.fl.on,'setting off')
  local q=race(3,function(e) e.profiles.C.section_start=false end); assert(not q.fl.on,'start section off')
  local j,fj=F.scene('J',3); j.profiles.J.firstLapCare=true; E.changed(j); F.tick(j,fj,1/60); fj.started=false; F.tick(j,fj,1/60); fj.started=true; F.tick(j,fj,1/60)
  assert(not j.fl.on,'track day: never, even with the setting')
  j.incidents.restartSerial=(j.incidents.restartSerial or 0)+1; F.tick(j,fj,1/60); assert(not j.fl.on,'track day: no restart arming either')
- assert(C.defaults('C').firstLapCare==true and C.defaults('J').firstLapCare==false and C.defaults('Q').firstLapCare==false,'race default only')
+ assert(C.defaults('C').firstLapCare==false and C.defaults('J').firstLapCare==false and C.defaults('Q').firstLapCare==false,'off by default everywhere (2.0.6, pass 32, owner decision of 30 Nov)')
 end
 -- Délai maximal : K.firstLapMax s, même dans un peloton serré (Nordschleife, île de Man).
 tests.FIRST_LAP_TIME_CAP_147=function()
@@ -57,7 +60,7 @@ tests.FIRST_LAP_TIME_CAP_147=function()
 end
 -- Relance derrière la voiture de sécurité ou fin du tour de relance : le moteur arme le mode (compteur des incidents).
 tests.FIRST_LAP_RESTART_147=function()
- local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); E.changed(e); F.tick(e,f,1/60)
+ local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e); F.tick(e,f,1/60)
  assert(not e.fl.on)
  e.incidents.restartSerial=(e.incidents.restartSerial or 0)+1; F.tick(e,f,1/60)
  assert(e.fl.on and e.fl.kind=='relance' and count(e,'(relance)')==1,'armed at the restart')
@@ -67,7 +70,7 @@ end
 tests.FIRST_LAP_RADAR_LIFT_FIRST_147=function()
  local function run(mode,ahead,behind,pedal,narrow)
   local e,f
-  if mode then e,f=careful(4) else e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); E.changed(e); F.tick(e,f,1/60) end
+  if mode then e,f=careful(4) else e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e); F.tick(e,f,1/60) end
   F.place(f,1,-3000,100); F.place(f,2,0,150); F.place(f,3,ahead,100); F.place(f,4,behind or -3500,behind and 150 or 100)
   -- Beta 1.50 : piste étroite (pas de couloir libre à côté) : la levée de pied de la ligne droite reste possible.
   if narrow then f.cars[2].leftWidth=2; f.cars[2].rightWidth=2 end
@@ -101,7 +104,7 @@ end
 tests.FIRST_LAP_AVOID_SLOW_ONLY_147=function()
  local function run(mode,kmh)
   local e,f
-  if mode then e,f=careful(3) else e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); E.changed(e); F.tick(e,f,1/60) end
+  if mode then e,f=careful(3) else e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e); F.tick(e,f,1/60) end
   F.place(f,1,-3000,150); F.place(f,2,0,150); F.place(f,3,60,kmh); f.cars[3].slip=60; e.states[2].nextPerception=0
   -- Beta 1.59 : glissade tenue (K.spinTime s) pour une voiture en travers.
   F.tick(e,f,0.7)
@@ -200,7 +203,7 @@ end
 tests.START_LAUNCH_NO_AVOID_147=function()
  for _,care in ipairs({true,false}) do
   -- Beta 1.49 : attente au départ de 1 s (défaut de la 1.47, celui de cette scène) ; 2 s couvriraient toute la scène.
-  local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=care; e.profiles.C.startDelay=1; E.changed(e)
+  local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.firstLapCare=care; e.profiles.C.startDelay=1; E.changed(e)
   F.place(f,1,-3000,0); F.place(f,2,0,0); F.place(f,3,20,0)
   F.tick(e,f,1/60); f.started=false; F.tick(e,f,12)
   f.started=true; F.tick(e,f,1/60)
@@ -215,7 +218,7 @@ tests.FIRST_LAP_CAUTION_CAP_147=function()
  local ok,err=pcall(function()
   local function run(mode)
    local e,f
-   if mode then e,f=careful(3) else e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); E.changed(e); F.tick(e,f,1/60) end
+   if mode then e,f=careful(3) else e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e); F.tick(e,f,1/60) end
    F.place(f,1,-3000,100); F.place(f,2,0,150); F.place(f,3,14,100); for i=2,3 do e.states[i].nextPerception=0 end
    -- Beta 1.50 : en courbe (en ligne droite, plus de prudence de suivi à plafonner).
    f.cars[2].yawRate=e.p.cornerYawRef*0.5
@@ -298,7 +301,7 @@ end
 -- intactes qui attendent dans la file derrière l'accident ne comptent pas ; une voiture de la file endommagée, oui.
 tests.RED_FLAG_BLOCKED_ONLY_147=function()
  local function scene(place)
-  local e,f=F.scene('C',6); C.preset('Course','C',e.profiles.C); e.profiles.C.redFlagHold=20; E.changed(e)
+  local e,f=F.scene('C',6); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.redFlagHold=20; E.changed(e)
   for i=2,6 do F.place(f,i,(i-1)*300,120) end; F.place(f,1,-3000,100)
   F.tick(e,f,1/60); place(e,f); return e,f
  end

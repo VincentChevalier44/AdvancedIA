@@ -189,7 +189,7 @@ tests.DAMAGE_PIT_THRESHOLDS_159HB=function()
   assert(e.commands[2].damageCalled and e.commands[2].rulePit,'threshold reached')
  end
  local e,f=bench(); local a=f.cars[2]
- a.damageBody=K.damagePitBody-1; a.damageSuspension=K.damagePitSuspension-0.01; a.damageGearbox=K.damagePitGearbox-0.01; a.engineLife=K.damagePitEngine+1
+ a.damageBody=K.damagePitBody-1; a.damageSuspension=K.damagePitSuspension-0.01; a.damageGearbox=0.29; a.engineLife=K.damagePitEngine+1 -- 2.0.5 c (relecture) : K.damagePitGearbox (0,3, jamais lue) supprimée
  run(e,f,0,WAIT)
  assert(not e.commands[2].damageCalled,'below every threshold: not called')
  -- Confirmation : pas avant K.damagePitConfirm s au-dessus du seuil.

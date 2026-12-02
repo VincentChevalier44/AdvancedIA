@@ -84,7 +84,7 @@ tests.LOCK_GRID_SNAP_VERIFIED_204=function()
  local e,f=scene(4); local g=e.grid; local fr={}
  assert(g.source=='AC_START' and g.slotOf[2]==2,'scene: AC_START places')
  hold(f,2,-1.2,0.4,6,fr); hold(f,3,-1.0,-0.3,-4,fr)
- local w=run(e,f,3,-1,-0.49,0,fr)
+ g.aiRef[2]=0.5; local w=run(e,f,3,-1,-0.49,0,fr)
  local d2,c2=residual(e,f,2); local d3,c3=residual(e,f,3)
  assert(w[2]==1 and w[3]==1,'one write per car ('..tostring(w[2])..', '..tostring(w[3])..')')
  assert(d2<0.01 and c2>0.999 and d3<0.01 and c3>0.999,string.format('exactly on the pose, same heading (%.3f m, %.3f m)',d2,d3))
@@ -156,6 +156,14 @@ tests.LOCK_GRID_SNAP_GUARDS_204=function()
   if e6.grid.snapAt[2] then waited=waited+1; busy=busy and e6.grid.snapBusy==true end
  end
  assert(waited>=10 and busy,'between the write and its check: the lights wait ('..waited..' frames)')
+ local e9,f9=scene(4); local fr9={}
+ hold(f9,2,-1.2,0.4,6,fr9); hold(f9,3,0,0,0,fr9); hold(f9,4,0,0,0,fr9); park(f9,1,0,0,0)
+ local verified=nil
+ for _=1,12*60 do
+  run(e9,f9,0.02,-1,-0.49,0,fr9)
+  if e9.grid.phase~='grid' then verified=e9.grid.snapped[2]==true; break end
+ end
+ assert(verified==true,'the lights come only once the pending snap is verified ('..tostring(verified)..', '..tostring(e9.grid.phase)..')')
  -- Applicateur : une écriture par commande, avec la position et la direction données ; jamais le joueur.
  local host=require('tests/host').create(true)
  local A=require('src/applier'); local a=A.new(); assert(A.access(a))
@@ -421,6 +429,16 @@ tests.LOCK_GRID_ORDER_BY_COLUMN_204=function()
  local order={1,2,3,4,5,6,7,8,10,9}; local g3={backN=2}
  local m3=G.orderCars(g3,fr,order,10,1,0,log,nil)
  assert(m3==1 and g3.backN==3 and order[8]==10 and (order[9]==4 or order[9]==6) and order[10]==9,'kept, sent back (10), moved, late (9) : '..table.concat(order,','))
+ local e8,f8=F.scene('C',7); C.preset('Course','C',e8.profiles.C); E.changed(e8); e8.gridCaps=true; f8.length=L
+ for i=1,7 do f8.cars[i].position=i end
+ e8.grid.nodes=nil
+ local rankOnTrack={[1]=1,[2]=2,[5]=3,[4]=4,[3]=5,[6]=6,[7]=7}
+ for i=1,7 do F.place(f8,i,-200-rankOnTrack[i]*15,60) end
+ F.tick(e8,f8,0.2)
+ local t8=e8.incidents; t8.formationRank={1,2,3,4,5,6,7}; t8.formationRankN=7; t8.formationAt=e8.time-30; t8.formationNode={1,2,3,4,5,6,7}
+ t8.standing='grid'; F.tick(e8,f8,0.1)
+ local g8=e8.grid
+ assert(g8.backN==1 and (g8.slotOf[3]==8 or g8.slotOf[5]==8) and logged(e8,'plus a sa place dans la file a la fin du tour de formation')==1,'applied when the grid forms: one car of the odd column behind the last place, one line ('..tostring(g8.backN)..', '..tostring(g8.slotOf[3])..', '..tostring(g8.slotOf[5])..')')
  local J=require('src/journal')
  local line='grille: Driver_3 part de l arriere de la grille (plus a sa place dans la file a la fin du tour de formation)'
  assert(J.english(line)=='grid: Driver_3 starts from the back of the grid (no longer in its place in the queue at the end of the formation lap)',tostring(J.english(line)))

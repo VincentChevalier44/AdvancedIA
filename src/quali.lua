@@ -11,7 +11,7 @@ local K=require('src/config').K
 local Delta=require('src/delta')
 -- Beta 1.52 : avis au joueur (message de l'overlay), résolu une fois (aucune dépendance circulaire).
 local Incidents=require('src/incidents')
-local max,min=math.max,math.min
+local max,min,abs=math.max,math.min,math.abs
 local M={}
 -- Beta 1.51 : planned (refroidissement prévu d'une IA, niveau abaissé), pushLaps (tours lancés de suite), lapSeen (tour
 -- vu à l'image d'avant), wasPush, coolAt et coolEnd (début du refroidissement prévu, fin et retour du niveau).
@@ -84,11 +84,21 @@ function M.fastBehind(t,frame,a,i)
  end
  return false
 end
+-- 2.0.6 (passe 33) : écart (m) à la voiture que la voiture i laisse passer (s.target), derrière elle ; inconnue : 0.
+function M.targetGap(e,i,s)
+ local row=e.perception and e.perception.rows[i]
+ if not row or (s.target or 0)<=0 then return 0 end
+ for j=1,row.count do local r=row.neighbors[j]; if r.index==s.target then return r.long<0 and r.gap>=0 and r.gap or 0 end end
+ return 0
+end
 -- Part de la baisse de niveau rendue (0 à 1) : virage ou sortie de virage avec une voiture rapide derrière.
-function M.relax(t,e,frame,a,c,i,now,dt)
+-- 2.0.6 (passe 33) : hold : la voiture cède à une voiture lancée (s.yieldQuali) : rien n'est rendu, la baisse revient
+-- par la rampe (K.slowLapRelaxOut s) ; elle garde l'allure de chauffe, la voiture lancée passe à côté.
+function M.relax(t,e,frame,a,c,i,now,dt,hold)
  if not K.slowLapRelax then c.relax=0; return 0 end
  if a.corner<K.passCornerC then c.cornerAt=now end
  local want=(now-(c.cornerAt or -math.huge)<=K.slowLapExitTime) and M.fastBehind(t,frame,a,i)
+ if hold then want=false end
  local r=c.relax or 0
  if want then r=min(1,r+dt/K.slowLapRelaxIn) else r=max(0,r-dt/K.slowLapRelaxOut) end
  if want and (c.relax or 0)==0 then e.stats.slowLapRelax=(e.stats.slowLapRelax or 0)+1 end
@@ -141,7 +151,9 @@ function M.update(t,e,frame,now,dt)
    if now-c.exitAt<K.qualiOutGrace then c.outLap=lap else c.out=false; c.outEnd=now; c.outLogged=false; c.outPit=false end
   end
   -- Beta 1.62 (décision 3 du pilote) : tour lancé passé sous drapeau jaune (relevé pour le tour en cours).
-  if c.wasPush and not a.player and s.yellow then c.yellowLap=lap end
+  -- 2.0.6 l (relecture, tour 6, Q) : jaune vu à l'image du passage de la ligne : compté pour le tour qui finit (zone jaune
+  -- sur la ligne : avant, relevé pour le nouveau tour, le tour lancé fini sous jaune n'était pas refait).
+  if c.wasPush and not a.player and s.yellow then c.yellowLap=c.lapSeen>=0 and lap>c.lapSeen and c.lapSeen or lap end
   -- Tour de refroidissement (ou tour abandonné) : nettement plus lente que sa référence ici, jusqu'à la ligne.
   local prevLap=c.lapSeen
   local crossed=c.lapSeen>=0 and lap>c.lapSeen
@@ -196,7 +208,11 @@ function M.update(t,e,frame,now,dt)
   elseif now-c.coolEnd<K.qualiCoolRelease then drop=K.qualiCoolLevel*(1-(now-c.coolEnd)/K.qualiCoolRelease) end
   -- Affinage 2.0.1 : voiture rapide derrière, virage ou sortie de virage : baisse rendue (rythme normal), gardée en
   -- ligne droite.
-  local relax=(a.control and not a.player and not a.pit) and M.relax(t,e,frame,a,c,i,now,dt) or 0
+  local hold=K.qualiOutYield and t.active and s.yieldQuali==true and (s.state=='YIELD_IN' or s.state=='YIELD_HOLD')
+  -- Jamais sur la ligne devant la voiture lancée proche : tenue une fois écartée de la moitié du décalage voulu
+  -- (s.yWant, src/director.lua), ou la voiture lancée encore à plus de K.yieldExitGap m derrière.
+  if hold and abs(s.offset or 0)<0.5*(s.yWant or 0) then hold=M.targetGap(e,i,s)>=K.yieldExitGap end
+  local relax=(a.control and not a.player and not a.pit) and M.relax(t,e,frame,a,c,i,now,dt,hold) or 0
   drop=drop*(1-relax)
   if drop>0 and a.control and not a.player then cmd.levelScale=(cmd.levelScale or 1)*(1-drop) end
   -- Beta 1.60 (lot 3, demande du pilote : tours de chauffe impossibles à distinguer des tours lancés) : tour de sortie

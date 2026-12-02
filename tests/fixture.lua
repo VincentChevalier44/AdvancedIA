@@ -13,6 +13,9 @@ function M.scene(profile,count)
  -- 2.0.3 a : arrêt obligatoire tel que réglé (choix du pilote) ; le défaut selon la distance a ses propres tests
  -- (tests/review203a.lua).
  g.mandatoryManual=true
+ -- 2.0.6 (passe 32) : premier tour attentif coché dans les scènes de course, comme avant (défaut jusqu'à la passe 31) ;
+ -- le nouveau défaut (coupé, points appris quand même) a ses propres tests (tests/review206n.lua).
+ profiles.C.firstLapCare=true
  local e=E.new(g,profiles); local f=S.new()
  f.count=count or 3; f.player=1; f.session=0; f.type=profile=='C' and 3 or profile=='Q' and 2 or 1
  -- Essais : session d'essais déclarée dans race.ini, hors Journée circuit.

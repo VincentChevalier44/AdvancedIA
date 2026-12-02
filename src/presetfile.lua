@@ -8,6 +8,8 @@
 local C=require('src/config')
 local Presets=require('src/presets')
 local Adapter=require('src/applier')
+-- 2.0.6 g (relecture) : coupe linéaire des espaces (même fonction que les fichiers par circuit).
+local TrackFile=require('src/trackfile')
 local K=C.K
 local M={}
 -- Clés globales qui voyagent : celles des préréglages, sans la graine ni le journal détaillé.
@@ -78,7 +80,9 @@ function M.parse(text)
  local doc={sections={},order={}}
  local current=nil
  for line in (text..'\n'):gmatch('([^\n]*)\n') do
-  line=line:gsub('\r$',''):gsub('^%s+',''):gsub('%s+$','')
+  -- 2.0.6 g (relecture) : espaces coupés en temps linéaire (avant : gsub('%s+$','') quadratique sur une longue suite
+  -- d'espaces suivie d'un caractère : 22 s pour une ligne de 64 Ko, jeu figé pendant l'import).
+  line=TrackFile.trim((line:gsub('\r$','')))
   if line=='' or line:sub(1,1)==';' or line:sub(1,1)=='#' then
   elseif line:match('^%[[%w%._]+%]$') then
    local name=line:sub(2,-2)
@@ -133,7 +137,10 @@ function M.prepare(doc,g)
   if ok and present>0 then staged.globals={}; for _,key in ipairs(M.globalKeys) do staged.globals[key]=checked[key] end; staged.corrected=staged.corrected+errors end
  end
  for _,name in ipairs(doc.order) do
-  if name:match('^preset%.%d+$') then
+  -- 2.0.6 g (relecture) : au-delà de K.maxPresets préréglages gardés, les sections suivantes sont comptées ignorées sans
+  -- être relues (avant : chacune décodée et validée, puis ignorée).
+  if name:match('^preset%.%d+$') and #staged.presets>=K.maxPresets then staged.skipped=staged.skipped+1
+  elseif name:match('^preset%.%d+$') then
    local ok,entry,errors=pcall(Presets.decode,store(doc.sections[name],g))
    if ok and entry and #staged.presets<K.maxPresets then staged.presets[#staged.presets+1]=entry; staged.corrected=staged.corrected+errors
    else staged.skipped=staged.skipped+1 end

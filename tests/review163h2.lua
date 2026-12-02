@@ -129,7 +129,9 @@ tests.GRID_NO_RETIRE_163H2=function()
   assert(went,'lights out '..sign)
   for i=1,4 do assert(not e.commands[i].noRetire,'cleared after the start '..i) end
  end
- assert(GK.stillMaxGuarded>GK.stillMax and GK.waitFirstGuarded>K.gridWaitFirstMax,'longer waits only with the protection')
+ -- 2.0.5 c (relecture) : attente après la première en place que le code lit vraiment (GK.fillGuarded ; GK.waitFirstGuarded,
+ -- jamais lue, supprimée).
+ assert(GK.stillMaxGuarded>GK.stillMax and GK.fillGuarded>K.gridWaitFirstMax,'longer waits only with the protection')
  Grid.retireGuard=true
  local ok,err=pcall(function()
   local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); e.profiles.C.redRestart='standing'; E.changed(e); e.gridCaps=true

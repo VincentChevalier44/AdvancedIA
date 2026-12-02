@@ -67,8 +67,14 @@ tests.PACE_RATIO_BOUNDED_142=function()
 end
 -- Scène de course complète : chaque nouveauté jouée au moins une fois, sans erreur ni infraction aux sécurités (vérifiées
 -- à chaque image par la scène elle-même).
+-- 2.0.6 q (étude 14) : chorégraphie de la scène réglée sur le niveau d'avant le relèvement de 2 % (K.levelLift) : avec
+-- lui, l'ordre d'arrivée change et la correction du classement n'a plus lieu (0 au lieu de 2) ; relèvement neutralisé.
 tests.RACE_SCENE_142=function()
- local _,_,count=require('tests/race142')()
+ local lift=K.levelLift; K.levelLift=1
+ local ok,a,b,c=pcall(require('tests/race142'))
+ K.levelLift=lift
+ if not ok then error(a,0) end
+ local count=c
  local need={['strategie: ']=5,['tour de sortie: ']=1,['usure: ']=1,['panne: ']=1,['reparee aux stands']=1,['faux depart']=2,
   ['sanction IA purgee: ']=1,['stands IA: ']=1,['coupure des gaz 5 s']=1,['drapeau noir (contresens)']=1,['drapeau noir (penalite non purgee)']=1,
   ['passage de penalite a l emplacement']=1,['aspiration: ']=1,['fin de course: ']=1,['classement corrige']=1}

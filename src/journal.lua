@@ -82,6 +82,8 @@ function M.summary(e)
  local pCommit,lHeld,pReopen,pNoRoom=c('passCommit'),c('lineHeld'),c('passReopen'),c('passNoRoom')
  local c160t=c('troubleCar')
  local c160f,c160fl,c160o=c('frankPass'),c('frankLift'),c('qualiOut')
+ local c205s=c('frankStuck') -- 2.0.5 d (relecture) : levers de pied prolongés (2.0.5 a), comptés mais jamais écrits
+ local cFloor=c('cornerCautionFloor') -- 2.0.6 (passe 34) : temps cumulé des IA tenues au plancher de prudence en virage (s), compté mais jamais écrit
  local c160by,c160bl,c160sy=c('blueAiYield'),c('blueAiLate'),c('slowYield')
  -- Relecture 1.62 (S11) : compteurs des règles par session (1.62), écrits seulement s'il y en a eu.
  local r162v={c('passFree'),c('lapEndHold'),c('qualiRedo'),c('qualiGap'),c('trackDayOut'),c('trackDayCool'),c('formationStrung'),c('blueIgnored')}
@@ -92,6 +94,7 @@ function M.summary(e)
  local rCorner,rBudget,rfSide,rCorr,rClose,rAdv,rOther,soonRoom=c('refCorner'),c('refBudget'),c('refSide'),c('refCorridor'),c('refClosing'),c('refAdv'),c('refOther'),c('passSoonRoom')
  local rAll=rRoom+rShort+rSusp+rFirst+rZone+rFlag+rStart+rCorner+rBudget+rfSide+rCorr+rClose+rAdv+rOther
  local seekN=c('slipSeek') -- Affinage 1.62 : recherche de l'aspiration en ligne droite
+ local towLaunch=c('towLaunch') -- 2.0.6 t (passe 17) : aspiration relevée au lancement (temps cumulé des IA, s)
  local pushN=c('attackPush') -- Affinage 1.63 (lot 3) : attaques poussées
  local diveN,slowN=c('diveOpen'),c('slowOpen') -- Premier tour 1.63 : attaques au freinage, voiture devant qui ralentit
  for key in pairs(n) do n[key]=0 end
@@ -134,7 +137,7 @@ function M.summary(e)
   ..(pReopen+pNoRoom>0 and string.format(' | depassements rejuges %d, tentatives sans place %d',pReopen,pNoRoom) or '')
   ..(sAway+sRoom>0 and string.format(' | changements de cote : a l oppose de la cession %d, vers la place %d',sAway,sRoom) or '')
   ..(c160t>0 and string.format(' | voitures en difficulte sous drapeau %d',c160t) or '')
-  ..(c160f+c160fl>0 and string.format(' | passages francs %d, levers de pied francs %d',c160f,c160fl) or '')
+  ..(c160f+c160fl+c205s>0 and string.format(' | passages francs %d, levers de pied francs %d, levers prolonges %d',c160f,c160fl,c205s) or '')
   ..(c160o>0 and string.format(' | tours de chauffe %d',c160o) or '')
   ..(c160by+c160bl>0 and string.format(' | drapeaux bleus entre IA : cedes %d, sans cession %d',c160by,c160bl) or '')
   ..(c161w+c161t+c161u+c161c+c161h+nHold+bPlayer>0 and string.format(' | retardataires : cessions reportees %d, treves %d, dedoublements %d, attaques retenues par la nuance %d ; classes : attentes %d, lignes tenues %d ; drapeaux bleus au joueur %d',c161w,c161t,c161u,nHold,c161c,c161h,bPlayer) or '')
@@ -142,8 +145,12 @@ function M.summary(e)
   ..(rAll>0 and string.format(' | departs de depassement refuses : pas de place %d, ligne droite trop courte %d, paire suspendue %d, premier tour attentif %d, zone interdite %d, sous drapeau %d, phase de depart %d, virage ou freinage %d, budget de direction %d, cote occupe %d, couloir occupe %d, rapprochement insuffisant %d, avance insuffisante %d, autre raison %d',rRoom,rShort,rSusp,rFirst,rZone,rFlag,rStart,rCorner,rBudget,rfSide,rCorr,rClose,rAdv,rOther) or '')
   ..(soonRoom>0 and string.format(' | departs du cote qui s ouvre %d',soonRoom) or '')
   ..(seekN>0 and string.format(' | aspirations recherchees %d',seekN) or '')
+  ..(towLaunch>0 and string.format(' | aspiration relevee au lancement %.1f s (cumul des IA)',towLaunch) or '')
   ..(pushN>0 and string.format(' | attaques poussees %d',pushN) or '')
   ..((diveN>0 or slowN>0) and string.format(' | attaques au freinage %d, voiture lente devant %d',diveN,slowN) or '')
+  ..(cFloor>0 and string.format(' | plancher de prudence en virage %.1f s (cumul des IA)',cFloor) or '')
+  -- 2.0.6 (passe 34) : meilleur tour vraiment roulé du plateau dans cette session (src/engine.lua bestLaps), dès qu'il existe.
+  ..(e.bestLap and e.bestLap.field>0 and string.format(' | meilleur tour reel : %s, %s',e.bestLap.fieldText,e.bestLap.fieldName) or '')
   ..(r162>0 and string.format(' | regles des sessions : attaquant libre %.1f s, fin de tour gardee %d, tours refaits %d, ecart de sortie %d, chauffes en journee circuit %d, refroidissements en journee circuit %d, file de formation etiree %d, penalites drapeaux bleus %d',r162v[1],r162v[2],r162v[3],r162v[4],r162v[5],r162v[6],r162v[7],r162v[8]) or '')
  -- Fusion 1.61 : zones (tranche A), mémoire du circuit (tranche B), météo en direct (tranche E) ; compteurs de la minute
  -- remis à zéro après l'écriture (attaques attendues, lignes alternatives, anticipations, paris).

@@ -1,15 +1,15 @@
 -- Beta 1.52 (relecture) : couleurs des panneaux rangées par valeur ac.FlagType (K.flag..., src/config).
 local K=require('src/config').K
 return {
- -- Beta 1.42 : stratégie et sanctions des IA (étape de schéma) ; sous-tables aero142, strategy142 et sanctions142
- -- réservées aux fourches de comportement.
+ -- Beta 1.42 : stratégie et sanctions des IA (étape de schéma) ; sous-table sanctions142 (2.0.5 d : les sous-tables
+ -- vides aero142 et strategy142, jamais lues, sont retirées).
  qualiOnlySetting='Essais et qualifications seulement : sans effet dans ce profil.',qualifyingOnlySetting='Qualifications seulement : sans effet dans ce profil.',trackDayOnlySetting='Journée circuit seulement : ces réglages sont sans effet dans ce profil.',notInRaceSetting='Hors course seulement : en course, ce sont les drapeaux bleus qui font céder.',raceOnlySetting='En course seulement : ces réglages sont sans effet dans ce profil.',
  strategyOnlyRace='Stratégie, pannes, aspiration cassée et urgence des derniers tours : n’agissent qu’en course.',
  sanctionsWeekend='Sanctions : seulement en essais, qualifications et course.',
  sanctionsPractice='Essais et qualifications : tours invalidés aux limites de piste et contresens, et avertissements pour les contacts si « Collisions et drapeaux bleus » est actif ; les autres sanctions n’agissent qu’en course.',
  aiRaceHeading='COURSE DES IA',aiRaceNote='stratégies et sanctions',
  throttleLabel='Limite d’accélérateur des IA',tyreKmLabel='Usure des pneus des IA (distance virtuelle)',
- sanctionTexts={contactWarning='%s : avertissement, contact (%d / %d)',contactThrottle='%s : coupure des gaz %.0f s (contact)',warning='%s : avertissement, limites de piste (%d / %d)',lapInvalid='%s : tour invalidé (limites de piste)',lapNotice='%s : sortie des limites de piste (avertissement)',throttle='%s : coupure des gaz %.0f s (virage coupé)',
+ sanctionTexts={contactWarning='%s : avertissement, contact (%d / %d)',contactThrottle='%s : coupure des gaz %.0f s (contact)',limitsThrottle='%s : coupure des gaz %.0f s (limites de piste)',warning='%s : avertissement, limites de piste (%d / %d)',lapInvalid='%s : tour invalidé (limites de piste)',lapNotice='%s : sortie des limites de piste (avertissement)',throttle='%s : coupure des gaz %.0f s (virage coupé)',
   drive='%s : drive-through (%s)',stopgo='%s : stop-and-go de %.0f s (%s)',time='%s : +%.0f s (%s)',served='%s : pénalité purgée',blackFlag='%s : drapeau noir (%s)',
   giveBack='%s doit rendre la place à %s',given='%s a rendu la place',classification='Classement corrigé : %s',
   reasons={trackLimits='limites de piste',cut='virage coupé',jumpStart='faux départ',pitSpeed='excès de vitesse dans les stands',pitExit='ligne de sortie des stands',wrongWay='contresens',ignored='pénalité non purgée',giveBack='place non rendue',contact='contact',blueFlags='drapeaux bleus ignorés'}},
@@ -22,7 +22,7 @@ return {
   causes={tyres='pneus',fuel='carburant',undercut='undercut',overcut='overcut',weather='météo',failure='panne',cover='couverture',neutral='neutralisation'},
   kinds={leak='fuite',battery='batterie',overheat='surchauffe',puncture='crevaison lente'},
   planNone='%s : sans arrêt jusqu’à l’arrivée',repaired='%s : réparée aux stands'},
- aero142={},strategy142={},sanctions142={reasons={repeated='trop d’infractions'},classRow='P%d : %s (+%.0f s, P%d chez AC)'},
+ sanctions142={reasons={repeated='trop d’infractions'},classRow='P%d : %s (+%.0f s, P%d chez AC)'},
  -- Fenêtre de réglages (Beta 1.9).
  panicShort='PANIQUE',resumeShort='REPRENDRE',
  -- Beta 1.16 : nombres à virgule décimale, badge de l'en-tête, profils abrégés (boutons).
@@ -37,6 +37,7 @@ return {
  
  patternsHeading='MOTIFS DE CLASSES',journalHeading='JOURNAL DE SESSION',
  sectionOff='Section inactive pour ce profil : ses réglages ne s’appliquent pas. Activez-la avec son interrupteur dans la liste.',
+ generalOff='Section inactive pour ce profil : chaque IA garde son niveau et son agressivité de Content Manager. Le début de session (sorties des stands étalées, répartition des IA) s’applique toujours. Activez la section avec son interrupteur dans la liste.',
  rulesOff='Règles de course inactives pour ce profil : ces réglages ne s’appliquent pas. Activez-les avec l’interrupteur en haut à gauche.',
  restoreShort='RESTAURER ',noWarnings='Aucun point à vérifier.',
  
@@ -86,7 +87,7 @@ return {
  levelMode='Mode de niveau : ',cspMissingFields='Champs de CSP absents (version plus ancienne, lus comme absents) : session %s ; voitures %s',probe='Vérification >100 % en attente',levelNativePending='natif (CSP 0–2), relecture en attente',levelNativeRead='natif (CSP 0–2), relecture : %.2f',levelNativeClamped='natif (CSP 0–2), relecture plafonnée à %.2f (bonus de grip non autorisé)',grip='Autoriser le bonus de grip',brake='Radar avant (léger freinage d’appoint)',sectionReset='RÉINITIALISER LA SECTION',overlayReset='RÉINITIALISER L’OVERLAY',sectionResetDone='%s : réglages par défaut du profil',
  awareness='Remplacer la conscience native des IA',globals='Réglages globaux',seed='Graine des personnalités',debugLog='Journal détaillé',trackMemory='Mémoire des circuits',
  capabilities='Capacités CSP',level='Niveau',aggression='Agressivité',caution='Prudence',offset='Décalage',flash='Appels de phares',gripLabel='Grip',brakeLabel='Freinage',
- safetyCar='Voiture de sécurité : ',safetyNone='aucune choisie',safetyFilter='Filtrer la base des voitures',safetyPick='Choisir dans la base des voitures',
+ safetyCar='Voiture de sécurité : ',safetyNone='aucune choisie',safetyFilter='Filtrer la base des voitures',
  safetyModel='Modèle (dossier content/cars)',safetyMissing='absente de la grille : ajoutez ce modèle à la grille dans Content Manager (repli FCY).',
  safetyPhases={none='—',parked='garée aux stands',call='appelée : peloton sous FCY',exit='sort des stands : peloton sous FCY',place='posée en piste : peloton sous FCY',out='en piste',['in']='rentre ce tour',parking='rentre aux stands'},
  
@@ -96,9 +97,9 @@ return {
  capStates={present='Disponible, non encore utilisée',missing='Absente',ready='Appel réussi',failures='Désactivée après trois échecs'},speedLabel='Espacement : limite de vitesse',rainLabel='Pneus pluie natifs',tyresLabel='Composés aux stands',pitLabel='Demande de passage aux stands',
  conflict='Autre app IA détectée (activité à vérifier) : ',enduranceSuggestion='Session longue : la surcouche Endurance est disponible.',
  learn='Apprendre les appels de phares (6 s)',learning='Pendant %d secondes, effectuer plusieurs appels brefs.',field='Champ : ',unlearned='non calibré',
- event='Dernier événement : ',signs='Calibration des signes',calibrate='Relancer la calibration des signes',
+ event='Dernier événement : ',signs='Calibration des signes',
  calibration={waiting='En attente de deux IA isolées, alignées et en ligne droite',running='Mesure en cours',ready='Signes confirmés',waiting_reset='Remise à zéro différée : côté occupé',inconclusive='Sans conclusion (mouvement insuffisant, ou mesure contraire au sens habituel à répéter) : nouvelle mesure à la prochaine ligne droite',aborted='Interrompue pour sécurité'},
- zones='Zones du circuit',markStart='Marquer début',markEnd='Marquer fin (sans manœuvres)',export='Copier les zones',
+ zones='Zones du circuit',export='Copier les zones',
  
  logs='Journal circulaire',logLevels={'TOUS','ERROR','WARN','INFO','DEBUG'},
  performance='Performances',runtimeTiming='Chronomètre natif indisponible ; voir le benchmark hors jeu.',
@@ -134,7 +135,7 @@ return {
  mandatoryAuto='Par défaut : arrêt obligatoire seulement pour une course de plus de %.0f km (l’interrupteur garde votre choix)',mandatoryAutoOff='Par défaut : désactivé, course de %.0f km (%.0f km ou moins)',mandatoryAutoOn='Par défaut : activé, course de %.0f km (plus de %.0f km)',mandatoryManualNote='Réglé par vous : gardé quelle que soit la distance (un jeu de règles revient au défaut)',pitStatus='Arrêt obligatoire : fenêtre %s (%s) · IA en règle : %d / %d',pitStates={off='inactive',pending='à venir',open='ouverte',closed='fermée'},pitSourceRules='réglage',pitSourceCsp='CSP',
  pitProgressUnknown='Avancement de la course inconnu : arrêts obligatoires suspendus (relais maximal et temps minimal actifs).',
  accidentStatus='Incidents : %d | zones jaunes : %d | IA arrêtées : %d | neutralisation : %s',redStatus='Drapeau rouge en cours : IA aux stands %d / %d.',
- deltaLabel='DELTA',deltaPill='DELTA %s',giveBack='RENDEZ LA PLACE À %s (%d s)',pitPill='PIT : RENTREZ AUX STANDS',pitClosedPill='STANDS FERMÉS',blueGap='À %s s DERRIÈRE',panelVersion='%s',drsBlocked='DRS interdit sous drapeau',drsWet='DRS COUPÉ : PISTE HUMIDE',drsLapsLeft='DRS AUTORISÉ DANS %d TOUR(S)',noPassing='Dépassement interdit',passMade='Dépassement interdit : vous avez doublé !',
+ deltaLabel='DELTA',deltaPill='DELTA %s',giveBack='RENDEZ LA PLACE À %s (%d s)',pitPill='PIT : RENTREZ AUX STANDS',pitClosedPill='STANDS FERMÉS',blueGap='À %s s DERRIÈRE',drsBlocked='DRS interdit sous drapeau',drsWet='DRS COUPÉ : PISTE HUMIDE',drsLapsLeft='DRS AUTORISÉ DANS %d TOUR(S)',noPassing='Dépassement interdit',passMade='Dépassement interdit : vous avez doublé !',
  penaltyNotice={jump='PÉNALITÉ : faux départ, gaz coupés %.0f s',delta='PÉNALITÉ : delta négatif, gaz coupés %.0f s',pass='PÉNALITÉ : dépassement sous drapeau, gaz coupés %.0f s',dq='DRAPEAU NOIR : disqualifié après %.0f infractions',red='PÉNALITÉ : pas rentré aux stands, gaz coupés %.0f s',stop='PÉNALITÉ : arrêt obligatoire manqué, gaz coupés %.0f s'},
  infractionCount=' (infractions : %d / %d)',
  flagTitles={countdown='3',resumeGo='GO',start='DÉPART',rolling='DÉPART LANCÉ',standing='DÉPART ARRÊTÉ',lights='FEUX DE DÉPART',go='DÉPART',jump='FAUX DÉPART',clear='PISTE LIBRE',finish='COURSE TERMINÉE',red='DRAPEAU ROUGE',sc='VOITURE DE SÉCURITÉ',scIn='VOITURE DE SÉCURITÉ',fcy='FULL COURSE YELLOW',vsc='VIRTUAL SAFETY CAR',yellow='DRAPEAU JAUNE',yellow2='DOUBLE DRAPEAU JAUNE',zone='DOUBLE DRAPEAU JAUNE',zone1='DRAPEAU JAUNE',slippery='PISTE GLISSANTE',native='DRAPEAU JAUNE',blue='DRAPEAU BLEU',green='DRAPEAU VERT',restart='DRAPEAU VERT',vscEnd='FIN DE VSC',pit='ARRÊT OBLIGATOIRE',drs='DRS',black='DRAPEAU NOIR',penalty='PÉNALITÉ',checkered='DRAPEAU À DAMIER',white='DERNIER TOUR',slow='VÉHICULE LENT',slowWarn='DRAPEAU JAUNE',warning='AVERTISSEMENT',meatball='VOITURE ENDOMMAGÉE',update='MISE À JOUR DISPONIBLE'},

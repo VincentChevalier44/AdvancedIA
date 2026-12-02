@@ -311,7 +311,15 @@ end
 -- complète), abandon d'une reprise précédente rappelé tant que la même version reste installée.
 function M.start(u,port,recovered)
  local backup=port.sourceVersion('backup')
- u.previous=backup~=u.installed and port.sourceComplete('backup') and backup or nil
+ -- 2.0.6 (relecture, premier tour ; absent de la 2.0.5 publiée) : la version précédente ne garde que les fichiers
+ -- remplacés par la version installée par-dessus
+ -- elle (Beta 1.37) : proposée seulement si cette version est toujours celle du disque (une version installée à la main
+ -- depuis donnerait un mélange de deux versions) ; inconnue (gardée par une version d'avant la 2.0.6) : comme avant.
+ local over=type(port.sourceFor)=='function' and port.sourceFor('backup') or nil
+ local disk=port.installedVersion() or u.installed
+ local stale=over~=nil and over~=disk
+ u.previous=backup~=u.installed and not stale and port.sourceComplete('backup') and backup or nil
+ if stale and backup and backup~=u.installed then event(u,'INFO','mise a jour: version precedente '..backup..' non proposee (gardee pour la '..over..', version installee '..disk..')') end
  local note=port.failed()
  if note then
   local version=note:match('\ninstalled ([^\n]+)')
@@ -458,6 +466,8 @@ function M.rollback(u,port,stopped)
  if M.busy(u) or not u.previous then return false end
  if not stopped then fail(u,'driving'); return false end
  if port.sourceVersion('backup')~=u.previous or not port.sourceComplete('backup') then fail(u,'write',0,'version precedente incomplete',true); return false end
+ local over=type(port.sourceFor)=='function' and port.sourceFor('backup') or nil
+ if over~=nil and over~=(port.installedVersion() or u.installed) then fail(u,'write',0,'version precedente gardee pour une autre version',true); return false end
  u.phase='rollbackReady'; u.serial=u.serial+1
  event(u,'INFO','mise a jour: retour a la '..u.previous..' demande')
  return true

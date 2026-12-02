@@ -12,6 +12,9 @@ local function clear(c)
  -- passages servis sans arrêt compté pendant une même demande d'arrêt obligatoire (borne : jamais redemandée en boucle),
  -- premier passage à l'emplacement de ce passage dans la voie des stands (un seul service par passage), dépannage de l'app.
  c.usedDry={}; c.usedCount=0; c.requestServices=0; c.requestAbandoned=false; c.laneVisit=nil; c.laneStopped=false; c.reboxLogged=false; c.appTowAt=nil
+ -- 2.0.6 (passe 35) : retour en piste attendu après un dépannage de l'app ou un retour à l'emplacement sans sortie de la
+ -- voie (src/engine.lua, M.towBack) : début, dernière retenue de l'app, diagnostic écrit, dépannage ou non.
+ c.backAt=nil; c.backFree=nil; c.backNoted=false; c.backTow=false
  -- Beta 2.0.4 : tour de la demande d'arrêt en cours (nil : aucune) et demande ignorée par le jeu (abandonnée).
  c.askLap=nil; c.askLaps=0; c.requestIgnored=false
 end
@@ -36,10 +39,13 @@ function M.reset(t,now)
  t.entrySpline=-1; t.playerNotice=''; t.playerNoticeUntil=-math.huge; t.hintFor=-2
  -- Beta 1.59 : rappel et avis par tour du joueur oubliés avec la session.
  t.remindLap=nil; t.remindAt=nil; t.hintLap=nil; t.hintAt=nil
+ -- 2.0.5 c (relecture) : retenue à la sortie de l'emplacement (M.releaseGuard) oubliée avec la session.
+ t.release=nil
 end
 function M.rebase(t,amount)
  -- Relecture 1.52 : dépannage récent (towedAt) décalé aussi.
  for i=1,K.maxCars do local c=t.cars[i]; c.boxSince=c.boxSince-amount; c.lastStop=c.lastStop-amount; c.lapAt=c.lapAt-amount; if c.pendingUntil then c.pendingUntil=c.pendingUntil-amount end; if c.towedAt then c.towedAt=c.towedAt-amount end; if c.appTowAt then c.appTowAt=c.appTowAt-amount end end
+ for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.backFree then c.backFree=c.backFree-amount end end -- 2.0.6 (passe 35)
  if t.playerNoticeUntil>-math.huge then t.playerNoticeUntil=t.playerNoticeUntil-amount end
  if t.openedAt>-math.huge then t.openedAt=t.openedAt-amount end
  if t.remindAt then t.remindAt=t.remindAt-amount end; if t.hintAt then t.hintAt=t.hintAt-amount end
@@ -168,7 +174,13 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
  -- Affinage 1.63 (course courte) : fenêtre des règles fermée avant le dernier tour, au moins un tour ouvert, appel des
  -- IA au plus tard un tour avant la fermeture ; course trop courte : arrêt obligatoire levé (fenêtre de CSP inchangée).
  local short,callBy=false,nil
- if not csp then opening,closing,short,callBy=M.effective(opening,closing,frame,M.refLap(t,frame)) end
+ -- 2.0.5 c (relecture) : durée de tour de référence (une table et un tri) calculée seulement quand M.effective la lit
+ -- (session au temps de durée connue) ; course aux tours : jamais lue, plus de tri à chaque image.
+ local lapRace=frame.sessionLaps>0 and not frame.timedRace
+ -- 2.0.6 i (relecture, tour 3) : durée de référence gardée pour l'appel de l'arrêt obligatoire plus bas (un seul tri par
+ -- image en course au temps).
+ local refLap=(csp or lapRace or frame.sessionMinutes<=0) and 0 or M.refLap(t,frame)
+ if not csp then opening,closing,short,callBy=M.effective(opening,closing,frame,refLap) end
  t.csp=csp; t.position=position; t.open=opening; t.close=closing; t.callBy=callBy
  -- Beta 1.64, lot 4 (décision du pilote du 13 novembre) : course de K.sprintMaxKm km ou moins = course sprint : arrêt
  -- obligatoire levé (aucun appel, aucun arrêt compté, aucun composé imposé, aucune pénalité du joueur), dit au départ.
@@ -195,16 +207,20 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    -- Relecture 164e (A3) : course au temps sans meilleur tour exploitable (ancien CSP, tour de moins de
    -- K.fuelLapTimeMin s) quand le meneur a bouclé K.sprintLapsSeen+1 tours : arrêt maintenu, distance inconnue (avant :
    -- fenêtre « en attente » jusqu'à sa fermeture, aucun appel, aucune pénalité, arrêts de stratégie retenus).
-   if km<0 and timed and (frame.leaderLaps or 0)>=K.sprintLapsSeen+1 then t.sprint=false; t.sprintKm=-1; t.sprintLap=0; t.dirty=true end
+   if km<0 and timed and M.leaderLaps(frame)>=K.sprintLapsSeen+1 then t.sprint=false; t.sprintKm=-1; t.sprintLap=0; t.dirty=true end
   end
  end
  t.sprintSeen=true
- local sprint=t.sprint==true and not csp
+ -- 2.0.5 c (relecture) : la décision selon la distance ne vaut que tant que la distance décide (byDistance) : le joueur
+ -- qui allume lui-même l'arrêt obligatoire après elle (course de K.sprintMaxKm km ou moins, arrêt levé à la première
+ -- image) retrouve son arrêt aussitôt (avant : levé jusqu'à la session suivante, interrupteur allumé).
+ local sprint=byDistance and t.sprint==true and not csp
  -- Relecture 164d : course au temps encore indécise (estimation possible, fenêtre pas ouverte) : avis de la fenêtre
  -- ajustée et de la course trop courte attendus (jamais donnés avant la décision, jamais avec celui du sprint).
  local undecided=byDistance and t.sprint==nil and timed and active and p.mandatoryStops>0 and not csp and not t.opened and frame.length>0 and frame.sessionMinutes>0
  if not csp and not short and not sprint and active and p.mandatoryStops>0 and (opening~=p.pitWindowOpenPct/100 or closing~=p.pitWindowClosePct/100) and not undecided then
-  local key=string.format('%.3f|%.3f',opening,closing)
+  -- 2.0.5 c (relecture) : clé numérique (au millième, comme avant) : plus de chaîne fabriquée à chaque image.
+  local key=math.floor(opening*1000+0.5)*10000+math.floor(closing*1000+0.5)
   if t.effectiveKey~=key then
    t.effectiveKey=key
    if t.note then t.note('INFO',string.format('fenetre d arret ajustee a la longueur de la course: %.0f a %.0f %% (reglee %.0f a %.0f %%), fermee avant le dernier tour',opening*100,closing*100,p.pitWindowOpenPct,p.pitWindowClosePct),-1) end
@@ -226,7 +242,7 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
  waived=waived or short
  t.waived=waived
  -- Beta 1.64, lot 4 : décision dite une fois, course lancée (journal ; message si course sprint).
- if t.sprint~=nil and not t.sprintSaid and frame.started==true and not csp then
+ if byDistance and t.sprint~=nil and not t.sprintSaid and frame.started==true and not csp then
   t.sprintSaid=true
   t.dirty=true
   if t.note and t.sprint and t.sprintLap>0 then t.note('INFO',string.format('arret obligatoire leve: course sprint estimee a %.1f km (%.0f min, meilleur tour %.1f s, %.0f km au plus)',t.sprintKm,frame.sessionMinutes,t.sprintLap,K.sprintMaxKm),-1) end
@@ -261,11 +277,25 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   if p.pitMessage and announce and not playerDone then if csp then announce('pitOpenCsp') else announce('pitOpen',opening*100,closing*100) end end
  end
  t.heldOpen=t.state=='pending' and position>=opening
+ -- 2.0.6 g (décision du pilote du 23 novembre : courses de 5 tours avec arrêt obligatoire, 9 IA sur 19 jamais arrêtées) :
+ -- fenêtre ouverte, IA appelées en même temps pour l'arrêt obligatoire : assez pour que celles qui le doivent encore
+ -- (comptées à l'image précédente) le fassent dans les tours qui restent avant la fermeture (au moins K.pitConcurrent, au
+ -- plus K.pitConcurrentMax) ; fenêtre de CSP, durée du tour inconnue ou peu d'IA à appeler : K.pitConcurrent, comme avant.
+ local owing=t.total-t.done
+ local callLimit=K.pitConcurrent
+ if owing>K.pitConcurrent and t.state=='open' and not csp then
+  local laps=nil
+  if lapRace then laps=(closing-position)*frame.sessionLaps
+  elseif frame.sessionMinutes>0 then local ref=refLap; if ref>0 then laps=(closing-position)*frame.sessionMinutes*60/ref end end
+  if laps then callLimit=math.min(K.pitConcurrentMax,math.max(K.pitConcurrent,math.ceil(owing/math.max(1,laps)))) end
+ end
  t.done=0; t.total=0
  -- Relecture 1.52 : relais maximal compté depuis le départ (front montant de frame.started), jamais depuis l'attente sur
  -- la grille.
+ -- 2.0.5 c (relecture) : durée du premier tour comptée depuis le départ elle aussi (c.lapAt ; avant : depuis le chargement
+ -- de la session, attente sur la grille comprise : tours restants d'une course au temps et fenêtre sous-estimés).
  local started=frame.started==true
- if started and not t.wasStarted then for i=1,K.maxCars do t.cars[i].lastStop=now end end
+ if started and not t.wasStarted then for i=1,K.maxCars do t.cars[i].lastStop=now; t.cars[i].lapAt=now end end
  t.wasStarted=started
  -- Appels simultanés limités : les IA déjà appelées gardent leur place, les nouvelles attendent.
  local requested=0
@@ -321,6 +351,9 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    local appTowed=c.appTowAt~=nil and now>=c.appTowAt and now-c.appTowAt<=K.towWindow
    if t.note and active and not a.player then t.note('DEBUG',string.format('arrivee a l emplacement: %s, passage %d, demande d arret AC %s, demande de l app %s, deplacee %s',a.name,c.visit,a.requestingPit and 'oui' or 'non',c.wanted and 'oui' or 'non',towed and 'oui' or 'non'),i) end
    if rebox and not flicker and not c.reboxLogged and t.note and not a.player then c.reboxLogged=true; t.note('INFO',string.format('emplacement de nouveau sans sortie de la voie des stands: %s, aucun nouveau service',a.name),i) end
+   -- 2.0.6 (passe 35) : arrivée après un dépannage de l'app, ou de nouveau à l'emplacement sans sortie de la voie : suivie
+   -- jusqu'à sa sortie de la voie des stands (src/engine.lua, M.towBack) ; un suivi déjà en cours garde son début.
+   if (appTowed or rebox and not flicker) and not a.player and not a.safetyCar and c.backAt==nil then c.backAt=now; c.backFree=now; c.backNoted=false; c.backTow=appTowed end
    -- Voiture ramenée à son stand par l'app (dépannage, Beta 1.24) ou voiture de sécurité : aucun arrêt compté ; sous
    -- drapeau rouge, toutes les voitures rentrent aux stands : compté comme avant.
    -- Beta 1.58 (course du pilote, fn_imola) : une IA dont l'arrêt est demandé, ramenée à son emplacement (déplacée par
@@ -421,7 +454,8 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    if served then want=false end
    -- Au plus quelques IA appelées en même temps hors de la voie des stands : pas de bouchon à l'entrée.
    c.deferred=false
-   if want and not a.pit and not c.wanted then if requested<K.pitConcurrent then requested=requested+1 else want=false; c.deferred=true end end
+   -- 2.0.6 g : arrêt obligatoire encore dû : limite adaptée à la fenêtre (callLimit) ; autres appels : K.pitConcurrent.
+   if want and not a.pit and not c.wanted then if requested<K.pitConcurrent or mandatory and c.windowStops<p.mandatoryStops and requested<callLimit then requested=requested+1 else want=false; c.deferred=true end end
    if want and not c.wanted and t.note then t.note('INFO',string.format('arret demande: %s, %s',mandatory and c.windowStops<p.mandatoryStops and 'obligatoire' or 'fin de relais',a.name),i) end
    c.wanted=want
    if not want and not served then c.requestServices=0 end

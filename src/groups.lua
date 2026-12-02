@@ -4,6 +4,8 @@
 -- « Autres réglages » : aucun réglage ne peut disparaître de la fenêtre.
 -- Règles de course : trois vues (règles actives, arrêt obligatoire, voiture de sécurité).
 local M={}
+-- 2.0.6 t (passe 17) : intertitres appliqués même section décochée (fenêtre : jamais voilés).
+M.liveOff={general={generalStart=true}}
 M.sections={
  general={{'generalPace',{'levelPct','aggressionPct','caution','brakeZonePct'}},
   {'generalSpread',{'paceSpreadPct','aggrSpreadPct','cautSpreadPct'}},

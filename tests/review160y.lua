@@ -34,9 +34,10 @@ local function deployed(setup)
 end
 
 tests.K_160Y=function()
- assert(K.passIgnoreMaxRace==180 and K.passIgnoreMaxRace<K.passIgnoreMax and K.scFreeGap<K.scLeadGap and K.scFreeMargin>0 and K.scBunchMax==420)
+ assert(K.passIgnoreMaxRace==180 and K.passIgnoreMaxRace<K.passIgnoreMax and K.scFreeGap<K.scLeadGap and K.scBunchMax==420)
  assert(K.scGiveFloor>K.trafficMinSpeed and K.scGiveStuck<K.scPassedMax and K.troubleAheadGap==30 and K.planSpreadLaps==2)
- assert(K.scNominalKmh+K.scCatchUp-K.scFreeMargin>K.scLeadKmh,'free pace with unknown pace: above the slow pace, under the catch-up of the field')
+ -- 2.0.5 c (relecture) : K.scFreeMargin (jamais lue par le code) supprimée ; l'allure libre bornée est vérifiée par
+ -- SC_FREE_PACE_BOUNDED_160Y.
 end
 -- Tentative en cours de l'IA 2 sur la voiture 3 qui s'échappe : « cible plus rapide ».
 local function failed(profile,already,lapsAhead)

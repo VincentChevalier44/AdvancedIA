@@ -81,7 +81,8 @@ tests.LOCK_CORNER_GRIP_GUARD_164=function()
   K.cornerLevelMax=0.9; K.maxCaution=0.6; K.minCaution=0.5
   for _,lat in ipairs({0.5,-0.5}) do
    local cmd,s=guard(1.5,lat)
-   assert(cmd.level<=0.9+1e-6,lat..': level capped in a corner ('..cmd.level..')')
+   -- 2.0.6 (passe 34, accord du pilote du 30 novembre) : plus aucun plafond de niveau en virage (assertion réécrite).
+   assert(cmd.level>0.9+0.05,lat..': no level cap in a corner, owner approval 30 Nov ('..cmd.level..')')
    assert(cmd.caution>=math.min(0.8,s.baseCaution or 0.8)-1e-6,lat..': caution floor in a corner ('..cmd.caution..')')
    cmd=guard(0,lat)
    assert(cmd.caution<0.8,lat..': no caution floor on a straight ('..cmd.caution..')')
@@ -178,6 +179,6 @@ tests.LOCK_WAKE_ALIGN_TIGHT_164=function()
  end
 end
 tests.K_164O1=function()
- assert(K.exitPassEnabled==true and K.exitPassGap==15 and K.exitPassSa==12 and K.exitPassWindow>0 and K.exitPassRadarTTC<=0.6 and K.exitPassHold>0 and K.cornerGuardEnabled==true and K.cornerLevelMax<=1.03 and K.cornerCautionMin>=0.8 and K.mistakePassEnabled==true and K.blueCornerClear>=15 and K.blueNoAttack>=5,'constants')
+ assert(K.exitPassEnabled==true and K.exitPassGap==15 and K.exitPassSa==12 and K.exitPassWindow>0 and K.exitPassRadarTTC<=0.6 and K.exitPassHold>0 and K.cornerGuardEnabled==true and K.cornerLevelMax==nil and K.cornerCautionMin>=0.8 and K.mistakePassEnabled==true and K.blueCornerClear>=15 and K.blueNoAttack>=5,'constants')
 end
 return tests

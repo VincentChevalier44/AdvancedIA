@@ -25,9 +25,9 @@ local M={}
 -- tour, jamais un écart de la file) ; ralentissement de la tête progressif (FK.slowRate km/h par seconde au plus).
 local FK={slowRate=4,
  -- Affinage 1.63 (demande du pilote, 13 novembre : « ils ont l'air de limiter leur vitesse ») : au milieu du tour, l'allure
- -- de la tête varie d'un tronçon de bandSeg m à l'autre entre bandLo et bandHi fois l'allure du tour (100 km/h par
- -- défaut : de 90 à 140 km/h), d'après la graine ; plus jamais une limite plate tout le tour.
- bandSeg=400,bandLo=0.9,bandHi=1.4,bandSalt=911,
+ -- de la tête varie d'un tronçon de bandSeg m à l'autre, d'après la graine ; plus jamais une limite plate tout le tour
+ -- (2.0.5 c, relecture : bandLo et bandHi, remplacées par les parts libre / chauffe / vive ci-dessous, supprimées).
+ bandSeg=400,bandSalt=911,
  -- Affinage 1.63 (Bakou, 13 novembre : file étirée à 46-53 m jusqu'au bout, 35 s pour remplir la grille) : sur les
  -- compactFrom derniers mètres de la tête, la file est regroupée plus serrée (compactGap m, compactTime s).
  compactFrom=1600,compactGap=24,compactTime=1.5,
@@ -40,7 +40,8 @@ local FK={slowRate=4,
 M.FK=FK
 function M.new() return {session=-1,phase='none',kind='',called=false,report=false,begun=0,refused=0,prog={},strungFor=0,strungLogged=false} end
 function M.reset(f) f.session=-1; f.phase='none'; f.kind=''; f.called=false; f.report=false; f.strungFor=0; f.strungLogged=false; f.slowKmh=nil end -- (f,now)
-function M.rebase() end -- (f,amount) : aucune date gardée
+-- 2.0.5 c (relecture) : date de la dernière ligne « appel des files » (2.0.4) décalée ; aucune autre date gardée.
+function M.rebase(f,amount) if f.rollLogAt then f.rollLogAt=f.rollLogAt-amount end end
 -- Fin de tout état de formation dans les incidents (neutral : la neutralisation de la formation est levée aussi).
 local function clear(t,neutral)
  if neutral and (t.formation or t.formationAborted) then t.neutral=false; t.relaunch=false; t.ending=false end
@@ -213,11 +214,14 @@ local function desc(x,y) return x>y end
 -- Correctif 1.63 : abscisses seules (0 à 1), triées ; écarts sur le cercle ; le plus grand est la partie vide du tour
 -- (devant la tête, derrière la dernière). Renvoie le plus grand des autres écarts (m), l'abscisse de la voiture juste
 -- devant lui et la part de tour de cette voiture jusqu'à la tête (voitures de devant : de l'une à l'autre).
-function M.worstGap(f,frame)
+-- 2.0.6 g (relecture) : inc (facultatif) : une voiture immobile que la file n'attend plus (formStuck, src/convoy.lua) ne
+-- compte pas (avant : l'écart entre elle et la queue du peloton faisait ralentir la tête tout le tour de formation).
+function M.worstGap(f,frame,inc)
  local prog=f.prog; local n=0
+ local stuck=inc and inc.cars
  for i=1,frame.count do
   local a=frame.cars[i]
-  if a.valid and not a.player and i~=frame.player and not a.pit and not a.finished and not a.safetyCar and a.splineValid then n=n+1; prog[n]=(a.spline or 0)%1 end
+  if a.valid and not a.player and i~=frame.player and not a.pit and not a.finished and not a.safetyCar and a.splineValid and not (stuck and stuck[i] and stuck[i].formStuck) then n=n+1; prog[n]=(a.spline or 0)%1 end
  end
  for k=n+1,#prog do prog[k]=nil end
  if n<2 then return 0,nil,0 end
@@ -237,7 +241,7 @@ function M.worstGap(f,frame)
 end
 function M.bunch(f,e,frame,now,dt)
  local t=e.incidents
- local gap,ahead,span=M.worstGap(f,frame)
+ local gap,ahead,span=M.worstGap(f,frame,t)
  local late=(t.relaunchTravel or 0)>=K.relaunchTravel and (t.relaunchToLine or math.huge)<=FK.compactFrom
  local limit=late and FK.compactGap or K.formationMaxGap
  if gap>limit then f.strungFor=f.strungFor+(dt or 0) else f.strungFor=0; f.strungLogged=false; f.slowKmh=nil end
@@ -315,8 +319,8 @@ function M.step(f,e,frame,now,dt)
    f.called=true
    local pl=frame.player; local a=pl>0 and frame.cars[pl] or nil
    if a and a.valid and not a.pit then
-    local place=(a.position or 0)>=1 and a.position or 0; local ahead=-1
-    if place>1 then for j=1,frame.count do local b=frame.cars[j]; if j~=pl and b.valid and not b.pit and not b.safetyCar and b.position==place-1 then ahead=j-1; break end end end
+    local pos=(a.position or 0)>=1 and a.position or 0; local place=pos>=1 and 1 or 0; local ahead=-1; local best=0
+    if pos>1 then for j=1,frame.count do local b=frame.cars[j]; local q=b.position or 0; if j~=pl and b.valid and not b.pit and not b.safetyCar and not b.finished and q>=1 and q<pos then place=place+1; if q>best then best=q; ahead=j-1 end end end end
     if place>=1 then Incidents.message(t,'rollStart',place,ahead) end
    end
   end

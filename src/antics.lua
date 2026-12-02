@@ -69,6 +69,13 @@ function M.rebase(t,amount)
  if U.finite(t.at) then t.at=t.at-amount end
  if t.launchSeen then t.launchSeen=t.launchSeen-amount end
  for i=1,K.maxCars do t.brakeAt[i]=t.brakeAt[i]-amount; if U.finite(t.brakeUntil[i]) then t.brakeUntil[i]=t.brakeUntil[i]-amount end; t.dropAt[i]=t.dropAt[i]-amount; if t.drop[i]>0 then t.drop[i]=t.drop[i]-amount end end
+ -- 2.0.5 c (relecture) : dates de la 2.0.4 décalées aussi (mesure du zigzag, écart tenu, files serrées, burnout).
+ for i=1,K.maxCars do
+  if t.sampleAt and U.finite(t.sampleAt[i]) then t.sampleAt[i]=t.sampleAt[i]-amount end
+  if t.okSince and t.okSince[i] then t.okSince[i]=t.okSince[i]-amount end
+  if t.burnUntil and t.burnUntil[i] then t.burnUntil[i]=t.burnUntil[i]-amount end
+ end
+ if t.compactAt then t.compactAt=t.compactAt-amount end
 end
 -- Grade d'un faux départ sur la grille de l'app. moved : avance depuis l'arrêt (m) ; kmh : vitesse la plus haute avant
 -- l'extinction ; lead : avance du départ sur l'extinction (s, 0 sans départ franc) ; still : à l'arrêt à l'extinction ;
@@ -213,9 +220,10 @@ local function playerBehind(frame,back,clear,i)
  return gap>0 and gap<clear+(a.length or K.length)
 end
 -- Correctif 1.61 (demande du pilote, 11 novembre) : freinages appuyés de chauffe pendant le tour de formation (IA
--- seulement) : brefs (K.formBrakeTime s), en ligne droite là où le zigzag est permis, jamais avec une voiture à moins de
+-- seulement) : brefs (AK.brakeTime s), en ligne droite là où le zigzag est permis, jamais avec une voiture à moins de
 -- K.formBrakeClear m derrière (ni ailleurs dans le voisinage : K.weaveClear), un toutes les K.formBrakeEveryMin à
--- K.formBrakeEveryMax s (graine). Une baisse de la limite d'allure de K.formBrakeDrop km/h, jamais sous K.formBrakeFloor.
+-- K.formBrakeEveryMax s (graine). Une baisse de la limite d'allure de AK.brakeDrop km/h, jamais sous K.formBrakeFloor,
+-- seulement au-dessus de K.formBrakeFloor + K.formBrakeDrop km/h (2.0.5 c, relecture : commentaire corrigé).
 local function warm(t,e,frame,now)
  local inc=e.incidents
  if not (t.active and inc.formation==true and not inc.rollCall) then return end
@@ -486,7 +494,7 @@ function M.weave(t,e,frame,now,dt)
  local seed=e.runtimeG.seed or 0; local sign=(e.g.offsetSign or 0)<0 and -1 or 1
  local files=lap and inc.rollCall==true
  -- Correctif 1.61 (décision du pilote, 11 novembre) : pendant le tour de formation, zigzag très marqué, d'un bord à
- -- l'autre (K.formWeaveAmp, rampe K.formWeaveRate) ; borne latérale propre au zigzag (src/director.lua, s.formWeave).
+ -- l'autre (K.formWeaveAmp, rampe AK.weaveRate) ; borne latérale propre au zigzag (src/director.lua, s.formWeave).
  -- Derrière la voiture de sécurité : zigzag d'avant.
  local weave=lap and not files
  -- Beta 2.0.4 : mesure du zigzag (remise à zéro au début du tour, ligne au journal à sa fin ou à l'appel des files).
@@ -555,8 +563,8 @@ function M.weave(t,e,frame,now,dt)
     and not (weave and t.bend[i]>=0 and now-(t.okSince[i] or now)<AK.weaveSettle) then
     local period=t.period[i]
     if period<=0 then period=weave and U.lerp(AK.weavePeriodMin,AK.weavePeriodMax,U.unit(seed,i,K.anticSalt+6)) or U.lerp(K.weavePeriodMin,K.weavePeriodMax,U.unit(seed,i,K.anticSalt+6)); t.period[i]=period end
-    -- Relecture 1.62 (S6) : amplitude du tour de formation réduite avec la vitesse (pleine sous K.formWeaveFullKmh,
-    -- K.formWeaveFastShare à K.formWeaveFastKmh et au-delà) ; accélération latérale du zigzag lui-même : la cible du
+    -- Relecture 1.62 (S6) : amplitude du tour de formation réduite avec la vitesse (pleine sous AK.weaveFullKmh,
+    -- K.formWeaveFastShare à AK.weaveFastKmh et au-delà) ; accélération latérale du zigzag lui-même : la cible du
     -- moment est tenue (pas de retour brusque à zéro).
     -- Affinage 2.0.4 (pilote, 17 novembre : un droite franc, un gauche franc, enchaînés) : vague en trapèze (sinus
     -- multiplié par K.formWeaveFlat, borné à 1) : la voiture tient chaque côté puis traverse d'un coup ; seulement après

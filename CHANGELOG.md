@@ -2,6 +2,312 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.0.6 — November 2026
+
+A big one: the AI race more like humans. They go flat out in the slipstream from the start to the first braking, attack
+on the inside of the coming corner and bring out fewer neutralisations, the level you choose now applies in corners too,
+and the careful first lap is now off by default for more natural starts. The whole app was also reviewed again from top
+to bottom, with many small fixes, plus a few things you asked for (more AI called in when the pit window is short, a
+session log that keeps the end of long races, staggered pit exits without the General section, AI towed to their pit
+box no longer retired by CSP while they wait there).
+Thanks a lot to everyone who sent a log!
+
+### Driving level
+- **A little more challenge.** The same Level setting now gives the AI 2% more level (still capped at 110%, or at 100% when the
+  level is capped there).
+  Presets and saved settings are unchanged, and the AI make mistakes as often as before.
+- **With General off, the AI keep their Content Manager level even when their names show the level.** It no
+  longer drifts down to 30% (or up to 110%) during a session, and it is given back when the app stops.
+- **The level you choose now applies everywhere on the lap, corners included.** Levels above 100% were held at 103% in
+  every corner, so a higher setting made the AI barely faster. The caution floor in corners is kept.
+- **The grip bonus now really adds grip on top of the level:** when it is allowed, the AI get extra grip in proportion
+  to the part of their level above 100%, also while the native level is in use (before, it only acted when the native
+  level was refused).
+
+### Starts and formation lap
+- **Starts more natural by default.** The careful first lap is now off by default and stays available in the Start
+  settings. The AI learn the braking points of the first lap either way, without changing how they drive it, so from
+  their second lap they keep their pace on the straights and in fast bends as they did with it on.
+- **Flat out and in the slipstream from the launch to the first braking.** From the green to its first braking each AI
+  now gets the slipstream boost behind the car ahead, with no braking anticipation before that first braking; with the
+  careful first lap on, it also keeps its grid file until then. This works from the first start of a session, before
+  the straights are learnt, up to 150 m before the next known braking point (no boost while no braking point is known).
+  The session log counts the boost given at the launch.
+- **First lap: a car that has spun is now avoided** by the cars arriving behind while it slides, and while it is still
+  crawling afterwards, as on the other laps. A car that only slides at the pace of the pack is still not avoided.
+- **First lap: an overtake left halfway across before a braking zone is given up** when the side has no more room: the
+  attacker drops back behind its target instead of braking half across the lane of the car behind.
+- **First lap: no abrupt lift with a faster car right behind.** An AI avoiding a car on the first lap now slows down
+  more gently when a faster car is close behind it, so that car has time to react (careful first lap on).
+- **A car stopped well away from the racing line is no longer avoided** by the AI arriving on the straight before it;
+  before, they could lift and brake hard from far away.
+- **A car that never moves off is no longer waited for.** During the formation lap, a car that stays stopped for 20 s
+  with a clear track ahead of it (an AI that failed to launch, or you waiting on the grid) is no longer waited for: the
+  others drive past it, it never leads the lap and the head of the field no longer slows down for it. It counts again
+  as soon as it moves. Before, the whole field could stay behind it for up to 10 minutes.
+- **A leader in trouble is replaced.** When the car leading the formation lap or a restart lap stops in an incident or
+  is held, the next car leads, so the lap still ends at the grid. Before, the lap only ended after 10 minutes, with the
+  green flag given wherever the pack was. During the two-file call of a rolling start, the new leader keeps the call.
+- **Rolling start: no green with a stopped car just before the line.** An incident between the leader and the line now
+  adds one more lap, like an incident just after the line.
+- **Rolling start: pairs and call.** A car in the pit lane no longer breaks the pair of the two AI behind it, and the
+  two-file call gives you your real place among the cars on track (before, with the car ahead of you in the pit lane,
+  you could be told you lead the field).
+- **Grid.** The last AI to reach its grid place is set exactly on it too, and the lights wait for that check. A car the
+  app cannot move on the grid no longer shifts where the next cars are set. The red flag rule no longer counts the AI
+  waiting on their grid places as stopped cars.
+- **When the game sends the AI back to the pits from the grid.** On some installations the game sent every waiting AI
+  back to the pits after a few seconds, although CSP said it could prevent it. Now, as soon as the game sends back an AI
+  already waiting on its place while that protection is on, the app stops relying on it for the rest of the session:
+  the lights go out within the usual time limit (never before the end of the light sequence) instead of waiting for
+  cars that would be sent back. One line in the log says so.
+- **No sanction at lights out for an old place.** A place an AI owed from the restart lap is dropped when the grid of a
+  standing restart forms, and a place given back is now recognised even at its deadline.
+- **No more lifting at the spot of a light brake at the start.** With the careful first lap on or off, a light brake at
+  a standing start (before an AI's first real braking, one that takes at least 25 km/h and 15% off its speed) no longer
+  becomes a braking point, so the AI no longer treat that spot on the straight as a braking zone and no longer lift there
+  behind another car on the following laps. Such a light brake no longer counts as
+  the first braking of the field either, so the cars behind keep their flat-out launch, with its slipstream gain, up to
+  the real first braking zone. Real braking zones are learnt at the same place as before, and a brief dip of the AI's
+  brake pedal inside a real braking (under 0.3 s) is not taken for a release, so the first braking zone keeps its place
+  and timing.
+
+### Passing and yielding
+- **Attacks on the inside of the coming corner.** In a race with the automatic overtaking side, when the car ahead is
+  almost on the same line and a real corner is coming, the AI now attacks on the inside of that corner if the track
+  leaves room there; a side already taken, a car that has moved aside or no room still decide as before.
+- **A pass that stays stuck alongside.** Outside the race, and for blue-flag and faster-class yields in a race: when the
+  passing car stays alongside a car that has moved off the line for it for more than 2 s, the yielding car now lifts a
+  little more, step by step (up to 18 % of its level), corners included, so the pass can be completed. Never a brake,
+  never for a car that keeps its line, never with a car close behind it; its level comes back within 2 s once the other
+  car has gone. The minute summary counts these lifts.
+- **« Keep line » yield (outside the race).** The faster car may now pass on either side of a car that holds its line
+  for it, and takes the wide side. With this setting, a yield to a faster class goes to the side set for blue flags
+  instead of always the right.
+- **Blue flag, side « auto ».** The lapped AI no longer moves to the wide side when the car lapping it, you included, is
+  already on that side.
+- **Pit exit behind a stopped car.** With avoidance on, an AI leaving the pits behind a stopped or crawling car now
+  drives around it like any other AI, instead of stopping on the track next to it.
+- **Multi-class.** An AI of a faster class behind a slower one no longer waits for an attack zone before passing.
+- **Pit straight.** AI standing in their pit boxes no longer hide a car on the track from the AI around it.
+- **A fresh start after a reset.** An AI moved by the game (teleport, pit exit, session change) keeps nothing of a pass
+  or a yield it was making.
+- **No lift for a car that is not in the way.** An AI going past a stopped or slow car that is clear of its path no
+  longer lifts, even with a car alongside it on the other side (before, it could lose 40 % of its pace in front of the
+  cars following it).
+- **Slow cars recognised with a car alongside.** A damaged AI crawling with another car beside it is now recognised as
+  a slow car, and the healthy car alongside is no longer taken for the slow one. A car pulling away from a hold-up is
+  never judged slow while it accelerates hard, so it is no longer pinned to the edge or called to the pits for nothing.
+- **No more giving way in a bend taken flat out.** With nobody braking and the next braking point still well ahead,
+  two cars side by side both keep their line and their speed; the car behind no longer lifts and loses its attack.
+  Into a real corner (braking, or a braking point close ahead) the corner-entry priority is unchanged.
+- **Under a yellow, no early braking on the straight before a corner.** When the AI brake for a slower corner between
+  them and the zone anyway, the approach braking now starts after that corner, and they still reach the zone speed at
+  the zone start.
+- **In a race, no more lifting behind a car on a straight.** An AI following another car on a straight, with no corner
+  and no braking close ahead, keeps its pace behind a car going as fast as it. Closing in, at the start and on the
+  careful first lap, it keeps its caution as before.
+- **One-class fields stay one class.** In multi-class mode every car is now compared over the same places of the lap,
+  so a car that has only learnt the fast parts is no longer taken for a faster class, and cars on the same lap no longer
+  move aside for it as if it were lapping them.
+- **A car that has moved aside no longer comes back across a car closing in.** In a race, after letting a lapping car
+  or a faster class through, it waits while a car behind is coming up on its way back to the line, and a car behind
+  missed for an instant is not given up.
+
+### Practice and qualifying
+- **Staggered pit exits without the General section.** Staggered pit exits and the AI distribution at the session
+  start now also work with the General section unticked, for players who keep the level and aggression set in Content
+  Manager. The qualifying warm-up and cool-down laps still need the General section.
+- **A flying lap that ends under a yellow at the line is redone.** The yellow seen as the AI crosses the line now
+  counts for the lap it has just finished, not for the next one.
+- **An AI on an out or warm-up lap now moves aside, slows and lets a car on a flying lap through:** while the faster car
+  is behind, it keeps its warm-up pace instead of speeding up after a corner, holds its line in a corner and moves aside
+  on the exit, and it no longer gives up before the faster car has passed. The level shown after a driver's name now
+  includes the warm-up cut.
+- **Runs are planned from real lap times.** A practice or qualifying run is now planned from the AI's best real lap
+  of the session, or else the best real lap of its class (or of the field), never from a lap that includes a wait in
+  the box, so a lap time inflated by the AI's own box wait no longer keeps it in the pits while a run still fits. The
+  pit request of the in-lap is now lifted 2 s before the planned wait ends, once AC has finished its service, instead
+  of only after the car has left its box.
+
+### Neutralisations in races
+- **Fewer neutralisations for a car that leaves the racing line free.** A car stopped off the AI line now gets a local
+  yellow (double when it is on the track within 5 m of the racing line, or just beyond its edge) while the app tries to restart it or tows it away. A
+  VSC, FCY or Safety Car comes only for a car stopped on the line, for several cars stopped, or for a car still there
+  30 s after the usual delay. The session log says when a stopped car does not neutralise the race.
+- **A car that can no longer drive after an accident is removed from the track at once.** Once an AI is judged unable
+  to drive (engine, suspension or gearbox broken, or no restart after its attempts), it stays so until it is towed,
+  even if it moves off again; it is towed to its pit box as soon as no car is about to arrive on it, within 3 s. For a
+  broken car in a race with neutralisations on, a Virtual Safety Car starts at once, wherever the car stands, and ends
+  as usual once the track is clear; the car retires, as before. An intact car that could not restart is towed without a
+  neutralisation, repaired, and races again. Outside the race the car is towed without a neutralisation and repaired in
+  its box. A damaged car that can still drive rejoins carefully, as before.
+- **A car cleared well off the track no longer keeps the yellow flag after it:** once the app clears an AI stopped off
+  the track, far from the racing line, its yellow zone ends at once instead of being held a few more seconds; every
+  other yellow is held as before.
+- **Safety Car only for real danger:** from three cars stopped on the AI line, or for a car stopped a long time under
+  VSC or FCY. Cars stopped off the line no longer count towards those three.
+- **Green again sooner:** a neutralisation now ends 10 s after the track is clear (still at least its minimum time).
+- **A car stopped on the track but well away from the racing line gets a single yellow**: the double yellow is kept
+  for a car stopped on or near the line (within 5 m) and for a car stopped just beyond the edge on its side.
+- **No more green flag a few seconds before a new VSC for the same stopped car:** while a car stopped off the racing
+  line is still waiting (the app trying to restart it, or the usual delay not over), the neutralisation goes on.
+- **The Safety Car no longer counts an escape when the game places it on the grid before the start:** it is brought
+  back to its box as before, and a real escape still counts.
+
+### Race
+- **More AI called in when the window is short.** For the mandatory stop the app calls at least three AI at once, as
+  before, and more when few laps are left in the window for the cars that still owe the stop (eight at most). A wide
+  window gives the same calls as before. A window declared by CSP is unchanged.
+- **Your own mandatory stop switch.** Turned on in a race of 100 km or less, after the distance waived the stop, it now
+  applies at once (before: waived until the next session, with the switch shown on).
+- **Timed races.** The first lap time is now counted from the start, not from the session load (the wait on the grid
+  made the race look shorter). On installations where the game reports no leader laps, the mandatory stop of a timed
+  race is still decided from the cars' own laps (before, the window could stay pending all race).
+- **No more useless tyre stops.** With a low tyre-wear threshold and tyres not changed at the stop, an AI makes one
+  useless stop at most (before: called in every lap).
+- **Cool-down lap.** After the chequered flag, a finished AI with a car still racing behind it moves to the wide side of
+  the track (before, it went to the narrow side). **PANIC** after the chequered flag now stops the cool-down lap too.
+- **An AI crossing the finish line with a car alongside** (an AI or you): if it still holds an overtaking or defending
+  move, it no longer steers back towards that car at once; it waits until the side is free.
+- **Cool-down lap after a pass or a defence.** An AI that crosses the finish line still holding an overtaking or
+  defending move now starts its cool-down lap from where it already is (before, it first swung back towards the racing
+  line, then moved aside again).
+- **Delta cleared.** When the race ends under a VSC or FCY, or the app is switched off, the last delta no longer stays
+  on the overlay next to the chequered flag.
+- **Live weather.** A dry session after a wet one no longer starts each AI with the old wetness.
+- **Long sessions (beyond 24 hours of game time).** A red flag no longer waits for its maximum delay before the restart,
+  old incidents no longer count as recent, a car being passed side by side on a straight no longer keeps its throttle
+  limited past the usual few seconds, and the timers of passes, yields and starts follow the app's 24-hour clock reset
+  (before, an attack push could start again and a yield could lose its reference).
+- **Restart after a red flag.** A car that stays still in its pit box no longer holds the cars behind it in the
+  order: they leave after a few seconds instead of waiting up to 20 s (45 s behind you). The Safety Car comes in one
+  lap after the last car has left the pit lane, even if the field is not bunched up; if the last lap starts during
+  that lap, the race finishes behind the Safety Car in single file, as after any Safety Car period.
+- **Under a red flag, passing a car in obvious trouble is no longer penalised**, as under yellow; passing a healthy
+  car still is.
+- **An AI that passes the Safety Car gives the place back first** and is penalised only if it does not give it back
+  in time, as for any pass under a neutralisation (before: penalised at once as well).
+- **RACE OVER no longer stays on screen when the next race begins in the same session**, online or offline (servers
+  that run two races in a row, or a restarted race): the summary, the chequered flag and the starting place start again
+  for the new race, and its corrected classification, track limits, disqualification and race report are its own (the
+  previous race's report is still written first). Your offence count and the AI's start again from zero, and an AI
+  disqualified or retired in the previous race races again. The session log says when that happens.
+- **An AI the app tows to its pit box is now kept from CSP's AI retirement** from the moment it stops until it is
+  back on track, so it can leave its box again once repaired (every session): an intact AI also while it waits for
+  the tow (at most 60 s standing still). A broken AI the app retires in a race stays parked, as before.
+- **Danger zones kept for a track now only slow the AI at the start, on the first lap and at restarts:** no more
+  slowdowns at the same places lap after lap. Such a zone is still counted and kept, so it still protects the next
+  start, and inside that window the AI no longer slow down more and more just past it. A difficult spot found during
+  the race still slows the AI there for a while, as before.
+- **The speed a kept danger zone uses at the start now comes from free laps:** it is measured on later laps where the AI
+  drive freely past the zone, never on the lap of the incidents, so the next start is no longer slowed far below the
+  usual pace there. At the start where a zone is born, the pace of the field at that spot is used for that start only.
+- **No more danger zones on flat-out straights.** A difficult spot and its danger zone are no longer set where the AI
+  are flat out (no corner and no braking on the stretch the zone would slow down), so the field no longer lifts there
+  every lap. A danger zone already kept for the track at such a place, including one kept after a start or first-lap
+  pile-up, is ignored once the AI have learnt the places just before and after it (the stretch it slows down is judged
+  from those places and from the speed recorded at the zone), and fades out of the track's file after five quiet
+  launches. Corner exits and braking zones keep their zones.
+- **A pile-up behind one accident counts as one incident:** cars that stop or spin behind a car whose incident is still
+  in progress no longer turn that place into a difficult spot on their own.
+
+### Lateral direction
+- **Rerun no longer waits for a car off the track.** Each lateral offset the app writes now keeps the direction it was
+  written with, also across a script reload, and is given back on the right side. So **Rerun** (DIAGNOSTICS › Sign
+  calibration) starts at once, even when it changes the direction. Before, in 2.0.5, such a Rerun waited for any AI
+  stranded off the track, with every AI handed back to AC meanwhile.
+- **The measured direction wins.** When the measurement finds or confirms the direction, an AI off the track that still
+  holds an app offset is judged with that measured direction when it rejoins, never with the guess the offset was
+  written under.
+- **Rerun after the end of a session** no longer releases the safety car and the other cars the app keeps parked.
+- **The AI being measured is never steered back towards a car alongside** when the app is switched off, Rerun is
+  clicked or that AI finishes the race during the measurement: the measurement gives its offset back once the side is
+  free.
+
+### Session log
+- **The end of a long race is logged.** When the log reaches 4 MB, it goes on in a new `AdvancedIA.log` and the older
+  files shift as at each launch, so at most four files are kept. If an older log is held open by another program, no
+  recent log is overwritten: the log stops at 4 MB with a notice, as before. In the rare case where Windows refuses the
+  switch halfway, the part set aside stays as `AdvancedIA.next.log` and is never overwritten.
+- **Warnings and errors kept in busy seconds.** The limit of 20 lines per second now counts WARN and ERROR lines apart,
+  so a second full of INFO lines (session start, race start) no longer drops them.
+- **Clearer lines.** A track folder name that cannot be used as a file name is said once; the defence line names the
+  real side; a few lines (light panels, pit strategy, update failures) are now fully translated in English DIAGNOSTICS.
+- **New lines:** each avoidance names the AI, the car it avoids, the gap and how far both are from the racing line;
+  each neutralisation says which car(s) and which rule started it; after a red flag, a released AI still in its pit
+  box says what holds it; a pass sanctioned under a red flag says « red flag ».
+- **More useful lines:** the slow-car line says whether CSP has retired the AI (or that it cannot tell); a yellow zone
+  that becomes single again is logged; a pair of cars still touching at walking pace is no longer logged again every
+  10 s; the lines written at the start of a session (each car's pace, the Safety Car held in its box) are no longer cut
+  by the log limit; the app's yellow left on the light panels is logged as an information, not a warning.
+- **Corner priority logged once:** the corner-priority line is written once per pair and episode, not every few seconds
+  when the same two cars keep giving way in a jam.
+- **Danger zones and yields explained:** one line when a danger zone is refused or a kept one is ignored at a flat-out
+  place, and the end of a yield now says which test ended it when the car behind is « lost ».
+- **Light brakes at the start explained:** one line when an AI's light brake at the start is not taken as a braking
+  point or as the first braking of the field.
+- **New line with each AI's best lap** in practice, qualifying and race, with the mean level, grip and caution in
+  corners on that lap. Only laps really driven while the app runs count, and the minute summary gives the field's best
+  real lap. The level line is also written when the app is switched on in the middle of a session.
+- **New line when an AI towed to its pit box rejoins**, or, if it is still in the pits long after the app released
+  it, one line with what keeps it there.
+
+### Updates
+- **Roll back only to a matching version.** After a manual install over a version installed with the **Update**
+  button, the previous version is no longer offered for a roll back (it would mix two versions); the log says why. A
+  previous version kept by 2.0.5 or older is still offered.
+
+### Window and overlay
+- **Overlay at the screen edge.** The overlay, or a detached element, dragged past the left or top edge of the screen
+  now stays at the edge (before, it jumped back to its default place).
+- **Overlay off.** While CSP still hides AC's messages, only the message is drawn, never the session values beside AC's
+  own session box.
+- **Language switch.** The tooltips of the in-game compact view, the companion-app warning, the window scale and the
+  pit-request warning now follow the new language at once.
+- **In-game compact view.** The Flag row goes back to « None » as soon as the flag is over, the AI row shows the full
+  status with the profile, and the Preset row shows « - » when no preset is loaded.
+- **Zones.** A driver attack zone is refused when the track already keeps the maximum (8), instead of being saved and
+  then dropped at the next launch.
+- **DIAGNOSTICS.** The AI race block keeps its panel and heading when it is only partly scrolled into view; online, an
+  empty server slot is no longer counted as rejected data.
+
+### Companion apps
+- **AI Line Studio support.** When AI Line Studio is installed, AdvancedIA reloads the zones it writes into the track's
+  zones file as soon as it asks, with no relaunch (the zones learnt during the session and your unsaved marks are
+  kept), keeps those zones when AdvancedIA saves the file itself, answers each of its hellos once, and notes in the
+  session log when its own AI lines are in use (distances to the AI line are still measured on the track's line).
+  Without it, nothing changes.
+- **Bridge.** The delta infraction and pit window closing counters count each event once, also when the game is paused
+  or the session ends right after it; stint times stay published through the 24-hour clock reset; the AI sanction
+  notice carries its own texts, in the same frame as its number.
+- **Session key.** A restarted session starts its AI lap average from zero (before, it kept the laps of the run before
+  the restart). When the next race begins in the same session, the previous race's last lap is no longer reported as
+  just completed: the lap data start again as at a new session.
+
+### Robustness
+- **Damaged files no longer freeze the game.** A per-track file, a track light configuration or a presets file holding
+  a long run of spaces is now read quickly (before, up to about 20 s frozen); extra preset sections beyond the limit are
+  skipped without being read.
+- **A damaged sanctions save no longer stops the app from loading**: the bad line is dropped.
+- **A new session forgets the old one.** The strict single file report and the pit box release guard of the previous
+  session are no longer carried into a restarted one.
+- A little less work every frame (pit window, passing, formation lap), and an AI towed to its pit box gets no driving
+  command in that same frame.
+
+### Texts
+- Tooltips now say what the app really does: the four race-control values (cool-down lap level, gap to a flying car
+  that is let by, time stopped before a red flag, extra waiting on a track day); a rule set leaves the mandatory stop
+  to the race distance (none up to 100 km, one above); a window set to close at 100 % closes before the last lap; the
+  DRS badge, the flag panel, the section reset, the zone buttons and the damage pit stop are described as they work;
+  two tooltips no longer name a track.
+- Your track-limits throttle cut is now announced as a track-limits penalty, not as a corner cut.
+- README: labels and numbers checked against the window and the code (rule-set table, session log, roll back, weather
+  stops, formation lap, zones, overlay settings, the companion bridge).
+
+### Verification
+1744 unit checks, 244 integration cases, 3943 of 3943 mutations detected, endurance run with 0 errors, and the in-game update replayed with the updater of 2.0.5, 2.0.4, 2.0.3, 2.0.2, 2.0.1, 2.0.0, 1.62, 1.59.1 and 1.58 (package accepted, every file in place, fonts held open as in the game).
+
 ## Beta 2.0.5 — November 2026
 
 A short fix for chaotic starts on some installations, plus a few small fixes. Thanks a lot to everyone who sent a log,
@@ -391,8 +697,8 @@ guide shows how it all works: https://vincentchevalier44.github.io/AdvancedIA/
   keep their own rules. Journal: « IA accidentee: redemarrage demande », « IA accidentee repart (redemarree, …) »,
   « IA accidentee ne peut plus rouler: <reason> ».
 
-#### Tuning for single-seaters
-- **Attack push between AI (race):** an AI attacking a car less than about 1 s ahead (in the tow, pulling out or alongside) pushes like a real driver: level +3 % and normal caution on the straight and under braking, at most 10 s per attempt, not again on the same car for 20 s; never on the careful first lap, under a flag or against you. The F1 races showed 17 attempts and no completed pass between identical cars.
+#### Closer racing between evenly matched cars
+- **Attack push between AI (race):** an AI attacking a car less than about 1 s ahead (in the tow, pulling out or alongside) pushes like a real driver: level +3 % and normal caution on the straight and under braking, at most 10 s per attempt, not again on the same car for 20 s; never on the careful first lap, under a flag or against you.
 - **No hesitation when a pass is on (race):** with a car less than about 1 s ahead, the attack arms after 0.2 s instead of the usual confirmation and needs half the ground gained; it can arm at a corner exit (no brake, throttle down, not on the careful first lap); « no closing » now ends an attempt only when the gap has really grown (3 m), an attempt at equal speed carries on (at most 30 s before being side by side).
 - **Turn-1 pile-ups (careful first lap):** in a braking zone, a driver already braking with a car less than 6 m ahead gets a dosed brake (at most 0.3) instead of a lift that did nothing, even with a car right behind; a car touching close ahead in a corner (under 2.5 m, closing slowly) is now seen by the front radar.
 - **Crashed AI under a neutralisation:** an AI that can still drive restarts under a VSC, an FCY or the Safety Car too (it was towed after 20 s); never under a red flag.

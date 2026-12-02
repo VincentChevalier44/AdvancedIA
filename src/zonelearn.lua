@@ -137,7 +137,9 @@ local function cars(t,e,frame,now,dt,zones)
       if d and d*length<=max(a.speed,K.firstLapSpeedMin)*K.attackWaitTime then
        local o=frame.cars[fr.index]
        local lapping=a.lapValid and o.lapValid and (a.lap or 0)>(o.lap or 0)
-       local class=e.run.multiClass and a.classified and o.classified and a.class<o.class
+       -- 2.0.6 g (relecture) : classes lues sur les états (src/classes.lua), comme le pilotage et le panneau (avant :
+       -- lues sur les voitures de l'image, toujours absentes : l'exception ne s'appliquait jamais).
+       local class=e.run.multiClass and os and s.classified and os.classified and s.class<os.class
        -- Jamais d'attente : rapprochement franc, voiture retenue depuis longtemps, voiture à un tour, classe plus lente.
        if not (fr.sa>K.attackNoWaitSa or s.zlStuck>=K.attackStuckTime or lapping or class) then wait=true end
       end

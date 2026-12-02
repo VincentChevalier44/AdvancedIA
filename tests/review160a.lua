@@ -298,7 +298,10 @@ tests.DEFENDER_HOLDS_LINE_160A=function()
  s.state='DRIVE'; s.target=0; F.tick(e,f,1/60)
  assert((s.committed or 0)==0 and Priority.held(o,e.time)==0,'released with the attempt')
 end
-tests.ATTACKER_BONUS_BOUNDED_160A=function()
+-- 2.0.6 q (étude 14) : relèvement de 2 % du niveau réglé (K.levelLift) neutralisé aussi : dans ces scènes de 0,2 s, le
+-- niveau commandé monte encore vers le niveau relevé (lissage depuis le niveau natif), sans aucune aide ; K rendus même
+-- en cas d'échec.
+local function attackerBonusBounded()
  -- Affinage 1.63 : l'attaque poussée (K.pushLevel) est coupée ici, ce test juge l'aide au dépassement seule.
  local pushOld=K.pushLevel; K.pushLevel=0
  local function level(on,target,seconds)
@@ -322,6 +325,13 @@ tests.ATTACKER_BONUS_BOUNDED_160A=function()
  assert(s3.aidPairUntil==0 and e.commands[2].level<=before+1e-12,'after K.passAidMax s: no more bonus')
  K.pushLevel=pushOld
 end
+local function withoutLift(fn)
+ local push,lift=K.pushLevel,K.levelLift; K.levelLift=1
+ local ok,err=pcall(fn)
+ K.pushLevel=push; K.levelLift=lift
+ if not ok then error(err,0) end
+end
+tests.ATTACKER_BONUS_BOUNDED_160A=function() withoutLift(attackerBonusBounded) end
 tests.PASS_AID_NO_ABORT_SLOW_160A=function()
  local function run(on)
   local e,f,s=passScene('C',on,12,2,107)
@@ -345,7 +355,7 @@ tests.PASS_AID_NO_ABORT_SLOW_160A=function()
  -- Relecture finale 1.61 : le délai gagné est réel (le minuteur ne compte pas pendant l'engagement).
  assert(reason~='abort_slow' or t>=tOff+1.5,'committed: the attempt lasts clearly longer than without the aid ('..tOff..' -> '..t..')')
 end
-tests.PASS_AID_CORNER_PRIORITY_WINS_160A=function()
+tests.PASS_AID_CORNER_PRIORITY_WINS_160A=function() withoutLift(function()
  local e,f,s,o=passScene('C',true,5,2); F.tick(e,f,1/60)
  assert(s.committed==3)
  -- Au virage : plus de ligne tenue rafraîchie ni de gain ; la priorité au virage de la 1.59 décide.
@@ -354,7 +364,7 @@ tests.PASS_AID_CORNER_PRIORITY_WINS_160A=function()
  F.tick(e,f,K.holdLineTime+0.2)
  assert(Priority.held(o,e.time)==0,'hold not refreshed in the corner')
  assert(e.commands[2].level<=level+1e-9,'no bonus in the corner')
-end
+end) end
 tests.PLAYER_ATTACKER_HELD_LINE_160A=function()
  local function run(on)
   local e,f=scene('C',3,function(p) p.passAid=on; p.startDelay=0; p.startRelax=0 end)

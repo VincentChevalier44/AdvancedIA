@@ -101,6 +101,8 @@ tests.LOCK_YELLOW_GIVE_BACK_LOGGED_204=function()
  Pe.update=real
  assert(ok,tostring(err))
  assert(logged(e,'place a rendre: le joueur a double Driver_3')==1,'one line per pass ('..logged(e,'place a rendre')..')')
+ -- 2.0.5 d (relecture) : la ligne entière (type de jaune, délai, les deux vitesses), une seule ligne « place a rendre ».
+ assert(logged(e,'place a rendre: le joueur a double Driver_3 sous drapeau jaune (jaune simple), 5 s pour la rendre (100 km/h, elle 100 km/h)')==1 and logged(e,'place a rendre')==1,'one line per pass, with the yellow type, the delay and both speeds ('..logged(e,'place a rendre')..')')
 end
 
 -- G3 : classe plus rapide collée derrière à la même allure.
@@ -157,7 +159,7 @@ tests.LOCK_CLASSES_LOGGED_204=function()
  local e,f=F.scene('C',3); e.p.multiClass=true; e.p.section_endurance=true; E.changed(e)
  e.p.classPatterns='Car_2:1'; E.changed(e)
  F.tick(e,f,1)
- local n=logged(e,'classes reconnues:')
+ local n=logged(e,'classes reconnues:'); assert(n==1,'class map logged once ('..n..')')
  F.tick(e,f,K.classPeriod*2+1)
  assert(logged(e,'classes reconnues:')==n,'same map: no new line ('..n..')')
 end

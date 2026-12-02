@@ -27,12 +27,13 @@ local M={}
 -- l'extinction ne dépasse jamais GK.stillMax s après elle. Tant que des voitures sont encore loin de leur place (plus de
 -- GK.creepSpread m), une IA qui arrive près de la sienne (GK.creepZone m) s'en approche au pas (GK.creepKmh km/h) au lieu
 -- de s'y arrêter tôt.
-local GK={stillMax=10,lightsMargin=0.5,creepZone=25,creepKmh=5,creepSpread=25,stillMaxGuarded=40,waitFirstGuarded=30,
+local GK={stillMax=10,lightsMargin=0.5,creepZone=25,creepKmh=5,creepSpread=25,stillMaxGuarded=40,
  -- Affinage 1.63 (Imola, 13 novembre : « feux apres 61 s de grille, premiere IA immobile depuis 30.0 s (8 / 22 IA en
  -- place) » : avec la protection, la première IA n'était retenue qu'après 31 s, toute la file avançant au pas derrière
  -- les IA déjà près de leur place) : protection active (M.retireGuard), plus d'approche au pas ni de feux à la limite
  -- d'immobilité ; les feux attendent toutes les IA, au plus stallGuarded s sans nouvelle arrivée ou fillGuarded s
  -- après la première en place (le délai maximal K.gridMax reste). Aux feux, IA pas en place : une ligne (missMax noms).
+ -- fillTarget : objectif de remplissage (s), lu seulement par le test LOCK_GRID_FILL_163 (gardé pour lui, 2.0.5 c).
  stallGuarded=20,fillGuarded=60,missMax=6,fillTarget=20,
  -- Avec la protection : approche plus vive (approachKmh au plus, freinage prévu à approachDecel m/s²) : la file, encore
  -- à 500 m de la ligne quand la grille commence (K.gridFormFrom), rejoint ses places sans traîner.
@@ -55,7 +56,7 @@ local GK={stillMax=10,lightsMargin=0.5,creepZone=25,creepKmh=5,creepSpread=25,st
  -- et décalage corrigés d'après l'écart mesuré, nouvelle écriture (snapTries au plus par voiture). Les feux attendent la
  -- fin des vérifications, snapWait s au plus. snapDir et snapFwd : convention de départ ; décalage appris en jeu le
  -- 18 novembre à 13:05 (-0,49 m après une correction sur la première voiture, écart restant 0,02 m au plus).
- snapCheck=0.4,snapTol=0.05,snapTries=3,snapWait=4,snapDir=-1,snapFwd=-0.49,
+ snapCheck=0.4,snapTol=0.05,snapUnmoved=0.01,snapTries=3,snapWait=4,snapDir=-1,snapFwd=-0.49,
  -- 2.0.4 (décision du pilote du 18 novembre) : voiture à plus de lateGap m du peloton quand la grille se forme : elle
  -- perd sa place (arrière de la grille) et n'est pas attendue.
  lateGap=500,
@@ -74,9 +75,17 @@ M.GK=GK
 -- appelle alors à chaque image physics.preventAIFromRetiring (CSP : « If not moving, they will still retire some time
 -- after this function is called, unless you'll keep calling it »), la protection prévue par CSP contre ce renvoi.
 -- Quand l'applicateur la sait disponible (M.retireGuard, posé par lui), la grille attend toutes les IA (au plus
--- GK.waitFirstGuarded s après la première en place, extinction au plus GK.stillMaxGuarded s après elle) ; sinon, la
+-- GK.stallGuarded s sans nouvelle arrivée ou GK.fillGuarded s après la première en place, immobilité bornée à
+-- GK.stillMaxGuarded s ; 2.0.5 c, relecture : GK.waitFirstGuarded, jamais lue, supprimée) ; sinon, la
 -- borne de temps de la 1.63 (GK.stillMax) reste la seule défense.
 M.retireGuard=false
+-- 2.0.6 g (décision du pilote du 23 novembre : un joueur, protection donnée disponible par CSP, les 21 IA de la grille
+-- « ramenee aux stands par AC (a l arret depuis 7 s) » malgré « 21 IA protegees du renvoi aux stands ») : la première IA
+-- tenue à sa place et ramenée aux stands par le jeu alors que la protection est donnée active la marque sans effet pour le
+-- reste de la session (M.guardVoid, remis à faux à chaque nouvelle session par le moteur ; la capacité elle-même n'est
+-- pas touchée) : M.retireGuard retombe à faux (l'applicateur ne le repose plus), la grille reprend les bornes de la 1.63
+-- (GK.stillMax : feux sans attendre les IA qui seraient ramenées) ; une ligne au journal, une fois.
+M.guardVoid=false
 local function stillMax() return M.retireGuard and GK.stillMaxGuarded or GK.stillMax end
 function M.new()
  return {phase='none',slots={},slotOf={},held={},pit={},order={},source='',since=0,lightsAt=0,outAt=0,goUntil=-math.huge,
@@ -118,6 +127,15 @@ function M.rebase(g,amount)
  if g.aiReadyAt then g.aiReadyAt=g.aiReadyAt-amount end
  if g.movingAt then g.movingAt=g.movingAt-amount end
  for i=1,K.maxCars do if g.heldAt[i] then g.heldAt[i]=g.heldAt[i]-amount end; if g.burstUntil[i] then g.burstUntil[i]=g.burstUntil[i]-amount end end
+ -- 2.0.5 c (relecture) : dates de la 2.0.4 décalées aussi (recalage en cours de vérification, immobilité avant le
+ -- recalage, arrêt trop court, début d'un faux départ, image précédente).
+ for i=1,K.maxCars do
+  if g.snapAt and g.snapAt[i] then g.snapAt[i]=g.snapAt[i]-amount end
+  if g.stillAt and g.stillAt[i] then g.stillAt[i]=g.stillAt[i]-amount end
+  if g.shortAt and g.shortAt[i] then g.shortAt[i]=g.shortAt[i]-amount end
+ end
+ if g.jumpLaunchAt then g.jumpLaunchAt=g.jumpLaunchAt-amount end
+ if g.lastNow then g.lastNow=g.lastNow-amount end
 end
 -- Ordre du classement de la course (positions inconnues à la fin, départage par indice) : un seul comparateur, sans
 -- fermeture créée à chaque tri (aussi pour la sortie des stands après un drapeau rouge).
@@ -471,16 +489,16 @@ local function approach(g,frame,i,cmd,offsetSign,still,now)
  -- Colonne de la place (repère du SDK, +1 à droite) dans le repère latéral interne calibré.
  -- Affinage 2.0.4 (pilote, 17 novembre, capture de la grille de Monza : voitures de travers sur leur place ; replay :
  -- l'écart restant, corrigé au pas dans les derniers mètres, tournait la voiture de 11 à 15 degrés) : colonne prise dès
- -- K.gridColumnEarly m (hors de la zone de l'entrée des stands), et dans les K.gridSteerFreeze derniers mètres, au pas,
- -- décalage tenu à l'écart réel de la voiture (elle s'aligne, ne braque plus) ; le même écart est gardé à l'extinction.
+ -- K.gridColumnEarly m (hors de la zone de l'entrée des stands). 2.0.5 c (relecture) : le décalage figé des derniers
+ -- mètres (constantes gridSteerFreeze, gridFreezeKmh, gridFreezeTol) a été retiré le 18 novembre (plus bas) ; g.frozen ne
+ -- porte plus que le décalage de la colonne après un recalage.
  local entry=g.pitEntry or -1
  local de=entry>=0 and a.splineValid and frame.length>0 and U.spline(a.spline-entry)*frame.length or nil
  local atEntry=de~=nil and de>=-K.pitEntryBefore and de<=K.pitEntryAfter
  local from=K.gridColumnEarly and math.max(K.gridColumnFrom,K.gridColumnEarly) or K.gridColumnFrom
  g.frozen=g.frozen or {}
  -- Affinage 2.0.4 (Monza, 16 h 24 : une IA arrivée de l'autre colonne, figée à mi-chemin, 2 m à côté de sa place et de
- -- travers) : figée seulement déjà dans sa colonne (à moins de K.gridFreezeTol m de la place) ; sinon elle finit de s'y
- -- ranger.
+ -- travers) : figée seulement déjà dans sa colonne ; sinon elle finit de s'y ranger (règle retirée avec le décalage figé).
  -- Affinage 2.0.4 (Monza, 16 h 59 : voitures arrêtées droites par rapport à la trajectoire, mais la trajectoire traverse
  -- la ligne droite de la grille en biais : toutes tournées vers la droite) : la colonne suit la ligne des places de la même
  -- colonne (place k et la place k+2, ou k-2 pour la dernière), jamais un écart fixe à la trajectoire : la voiture arrive
@@ -565,6 +583,10 @@ local function lostCars(g,frame,now,log)
    if not a.player and a.valid and a.pit then
     g.lost[i]=true; g.pit[i]=true
     U.log(log,now,'WARN',string.format('grille: %s ramenee aux stands par AC (%s), part de la voie des stands',a.name,g.heldAt[i] and string.format('a l arret depuis %.0f s',now-g.heldAt[i]) or 'pas encore en place'),i)
+    if M.retireGuard and g.heldAt[i] and not M.guardVoid then
+     M.guardVoid=true; M.retireGuard=false
+     U.log(log,now,'INFO','grille: protection du renvoi aux stands sans effet, feux sans attendre',-1)
+    end
    end
   end
  end
@@ -719,13 +741,13 @@ local function snapClear(frame,i,pose)
  end
  return true
 end
-local function snapWrite(g,commands,i,pose,now,offsetSign)
+local function snapWrite(g,commands,i,pose,now,offsetSign,a)
  local c=conv(g)
  g.snapSeq=(g.snapSeq or 0)+1
  -- Repère de la pose : avant (lx, lz), droite (-lz, lx).
  commands[i].gridSnap={id=g.snapSeq,x=pose.x+c.fwd*pose.lx-c.lat*pose.lz,y=pose.y,z=pose.z+c.fwd*pose.lz+c.lat*pose.lx,
   lx=c.dir*pose.lx,ly=c.dir*pose.ly,lz=c.dir*pose.lz}
- local o=g.snapOff[i] or {}; g.snapOff[i]=o; o.fwd=c.fwd; o.lat=c.lat
+ local o=g.snapOff[i] or {}; g.snapOff[i]=o; o.fwd=c.fwd; o.lat=c.lat; o.x=a and a.x or nil; o.z=a and a.z or nil
  g.snapAt[i]=now; g.snapTry[i]=(g.snapTry[i] or 0)+1; g.aiRef[i]=nil
  local k=g.slotOf[i]; local s=g.slots[k]; if s then g.frozen[i]=offsetSign<0 and -s.lateral or s.lateral end
 end
@@ -741,6 +763,9 @@ function M.snapVerify(g,i,a,pose)
  local rf,rl,flipped=M.snapResidual(a,pose)
  if flipped then c.dir=-c.dir; c.fwd=rf-o.fwd; c.lat=rl-o.lat; return false,rf,rl,true end
  if math.sqrt(rf*rf+rl*rl)<=GK.snapTol then return true,rf,rl,false end
+ -- 2.0.5 c (relecture) : voiture restée où elle était à l'écriture (écriture refusée ou sans effet, à GK.snapUnmoved m
+ -- près) : rien n'est appris de son écart (il passait dans la convention partagée et décalait les voitures suivantes).
+ if o.x and o.z and (a.x-o.x)^2+(a.z-o.z)^2<=GK.snapUnmoved^2 then return false,rf,rl,false end
  c.fwd=o.fwd-rf; c.lat=o.lat-rl
  return false,rf,rl,false
 end
@@ -761,7 +786,7 @@ function M.snap(g,frame,commands,now,offsetSign)
       g.snapMaxD=math.max(g.snapMaxD or 0,d); if flipped then g.snapMaxA=180 end
      else
       g.snapFixes=(g.snapFixes or 0)+1
-      snapWrite(g,commands,i,pose,now,offsetSign); g.snapBusy=true
+      snapWrite(g,commands,i,pose,now,offsetSign,a); g.snapBusy=true
      end
     else g.snapBusy=true end
    elseif not g.snapped[i] and g.phase=='grid' then
@@ -771,7 +796,7 @@ function M.snap(g,frame,commands,now,offsetSign)
     if dist<=GK.snapMax and ang<=GK.snapAngle and snapClear(frame,i,pose) then
      if g.stillAt[i] and now-g.stillAt[i]>=GK.snapStill then
       g.snapSum=(g.snapSum or 0)+dist; g.snapMoves=(g.snapMoves or 0)+1
-      snapWrite(g,commands,i,pose,now,offsetSign)
+      snapWrite(g,commands,i,pose,now,offsetSign,a)
      end
      g.snapBusy=true
     end
@@ -850,11 +875,15 @@ function M.step(g,t,frame,now,commands,offsetSign,seed,log,states,dq)
   local timeout=now-g.since>=K.gridMax
   lostCars(g,frame,now,log)
   g.creep=not M.retireGuard and farthest(g,frame,dq)>GK.creepSpread
+  local heldBefore=g.heldCount
   for i=1,frame.count do
    local a=frame.cars[i]
    if g.slotOf[i]>0 and not a.player and a.valid and not a.pit and not g.lost[i] then approach(g,frame,i,commands[i],offsetSign,timeout,now)
    elseif g.pit[i] then pitStarter(a,commands[i]) end
   end
+  -- 2.0.5 c (relecture) : IA retenue à cette image : son recalage est jugé à l'image suivante (M.snap passe avant les
+  -- retenues) : les feux l'attendent aussi (avant : la dernière arrivée n'était jamais reposée, joueur déjà en place).
+  if g.heldCount>heldBefore and g.pose and g.source=='AC_START' and not timeout then g.snapBusy=true end
   local n,held=expected(g,frame,dq)
   -- Affinage 1.63 : une ligne par grille sur la protection contre le renvoi d'AC (vérification en jeu).
   if not g.guardLogged then g.guardLogged=true; U.log(log,now,'INFO',string.format(M.retireGuard and 'grille: %d IA protegees du renvoi aux stands, tenue sans limite de temps' or 'grille: %d IA sans protection du renvoi aux stands, attente bornee',n),-1) end
@@ -898,6 +927,9 @@ function M.step(g,t,frame,now,commands,offsetSign,seed,log,states,dq)
  end
  if g.phase=='lights' then
   lostCars(g,frame,now,log)
+  -- 2.0.6 i (relecture, tour 3) : protection jugée sans effet pendant les feux : extinction ramenée à la borne de la 1.63
+  -- (GK.stillMax après la première IA immobile encore tenue, jamais avant la fin de la séquence des feux).
+  if M.guardVoid then local first=firstStill(g,frame); if first then g.outAt=max(g.lightsAt+K.lightStep*(K.gridLights-1)+K.lightsOutMin,math.min(g.outAt,first+stillMax())) end end
   -- Extinction : avant toute retenue de cette image (elles ne sont plus reposées).
   if now>=g.outAt then
    U.log(log,now,'INFO',string.format('feux eteints apres %.1f s: depart',now-g.lightsAt),-1)

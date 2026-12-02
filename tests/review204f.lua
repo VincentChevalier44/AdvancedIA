@@ -42,6 +42,13 @@ tests.LOCK_GRID_KEPT_OFF_GRID_204=function()
  local e2,f2=scene(); f2.cars[10].pit=true; F.tick(e2,f2,0.2)
  spin(e2,f2,10,-400)
  assert(e2.grid.phase=='grid' and count(e2,'depart arrete annule: nouvel incident')==0,'never cancelled for a car in the pit lane')
+ local e4,f4=scene(); f4.cars[10].pit=true; F.tick(e4,f4,0.2); f4.cars[10].pit=false
+ spin(e4,f4,10,-300)
+ assert(e4.incidents.cars[10].incident and e4.grid.phase=='grid' and count(e4,'depart arrete annule: nouvel incident')==0 and count(e4,'dans la voie des stands')==1,'car started from the pit lane, incident on the track: start kept, one line')
+ local e5,f5=scene(); spin(e5,f5,9,-560-K.pitEntryBefore+30)
+ assert(e5.incidents.cars[9].incident and e5.grid.phase=='grid' and count(e5,'depart maintenu: incident de ')==1,'kept from K.pitEntryBefore m before the pit entry')
+ local e6,f6=scene(); spin(e6,f6,9,-560+K.pitEntryAfter+30)
+ assert(e6.incidents.standing=='none' and count(e6,'depart arrete annule: nouvel incident')==1,'cancelled beyond K.pitEntryAfter m after the pit entry')
  -- Ailleurs (300 m avant la ligne) : annulé comme avant.
  local e3,f3=scene()
  spin(e3,f3,8,-300)
@@ -106,6 +113,7 @@ tests.LOCK_ROLLING_PAIRS_204=function()
   end
   local e,f,t=scene(2)
   assert(t.rollCall and e.states[2].rollPaired and e.states[3].rollPaired,'pairs formed once the files are apart')
+  assert(math.abs(e.commands[3].yellowLimit-(80+(12-5-K.rollRowGap)*K.rollCloseRate))<1e-6,'odd place K.rollRowGap m behind the car of its own file ('..e.commands[3].yellowLimit..')')
   -- Côte à côte, une demi-longueur derrière la voisine : jamais renvoyée derrière elle (comparée plus bas à la file
   -- d'avant, qui la fait reculer).
   -- Files pas encore écartées (0,5 m) : file d'avant, la place 2 qui chevauche la voiture de devant recule.
@@ -253,6 +261,37 @@ tests.LOCK_FORMATION_BURNOUT_204=function()
  local t2,e2,f2=scene(3); local any=false
  for k=1,60*10 do e2.commands[1].speedLimit=K.unlimitedSpeed; Antics.burn(t2,e2,f2,k/60); if e2.commands[1].speedLimit<=K.burnSlowKmh then any=true end end
  assert(not any,'never with a car right behind')
+ local t3,e3,f3=scene(nil); e3.incidents.relaunchLeader=1; any=false
+ for k=1,60*10 do e3.commands[1].speedLimit=K.unlimitedSpeed; Antics.burn(t3,e3,f3,k/60); if e3.commands[1].speedLimit<=K.burnSlowKmh then any=true end end
+ assert(not any,'never the leader of the lap')
+ for _,m in ipairs({K.burnTo-100,K.burnFrom+100}) do
+  local t4,e4,f4=scene(nil); f4.cars[1].spline=1-m/7000; any=false
+  for k=1,60*10 do e4.commands[1].speedLimit=K.unlimitedSpeed; Antics.burn(t4,e4,f4,k/60); if e4.commands[1].speedLimit<=K.burnSlowKmh then any=true end end
+  assert(not any,'only between K.burnFrom and K.burnTo m from the line ('..m..' m)')
+ end
+ local t5,e5,f5=scene(40); f5.player=3; f5.cars[3].player=true; f5.cars[3].control=false; any=false
+ for k=1,60*10 do e5.commands[1].speedLimit=K.unlimitedSpeed; Antics.burn(t5,e5,f5,k/60); if e5.commands[1].speedLimit<=K.burnSlowKmh then any=true end end
+ assert(not any,'never with the player close behind')
+ local t6,e6,f6=scene(nil); local hard=false
+ for k=1,60*10 do
+  e6.commands[1].speedLimit=K.unlimitedSpeed; e6.commands[1].brake=0
+  if k==60*3 then e6.perception.rows[1].neighbors[1].gap=K.burnGap+5 end
+  if k==60*4 then local row=e6.perception.rows[1]; row.count=2; row.back=2; row.neighbors[2]={index=3,long=-5,lat=0,gap=5} end
+  if k==60*5 then e6.perception.rows[1].neighbors[1].gap=K.burnGoGap-2 end
+  Antics.burn(t6,e6,f6,k/60)
+  if (e6.commands[1].brake or 0)>=K.burnBrake then hard=true end
+ end
+ assert(not hard,'no hard braking once a car has arrived right behind')
+ local t7,e7,f7=scene(nil); local after,before=0,0
+ for k=1,60*10 do
+  e7.commands[1].speedLimit=K.unlimitedSpeed; e7.commands[1].brake=0
+  if k==60*3 then e7.perception.rows[1].neighbors[1].gap=K.burnGap+5 end
+  if k==60*5 then e7.perception.rows[1].neighbors[1].gap=K.burnGoGap-2 end
+  if k==60*5+10 then local row=e7.perception.rows[1]; row.count=2; row.back=2; row.neighbors[2]={index=3,long=-5,lat=0,gap=5} end
+  Antics.burn(t7,e7,f7,k/60)
+  if (e7.commands[1].brake or 0)>=K.burnBrake then if k>60*5+10 then after=after+1 else before=before+1 end end
+ end
+ assert(before>0 and after==0,'hard braking released when a car arrives right behind ('..before..' frames before, '..after..' after)')
 end
 
 -- F9 (Monza, 16 h 29 : rangées de tête jamais formées, voiture de sécurité et joueur aux stands comptés dans le
@@ -268,6 +307,13 @@ tests.LOCK_ROLLING_PLACES_ON_TRACK_204=function()
  assert(e.states[2].rollPlace==nil,'never a car in the pits')
  inc.rollCall=false; Antics.weave(t,e,f,e.time+2/60,1/60)
  assert(e.states[3].rollPlace==nil,'cleared after the call')
+ inc.rollCall=true; f.cars[4].safetyCar=true; Antics.weave(t,e,f,e.time+3/60,1/60)
+ assert(e.states[4].rollPlace==nil and e.states[3].rollPlace==2 and e.states[5].rollPlace==3,'never the safety car')
+ f.cars[3].pit=true; Antics.weave(t,e,f,e.time+4/60,1/60)
+ assert(e.states[3].rollPlace==nil and e.states[1].rollPlace==1 and e.states[5].rollPlace==2,'a car entering the pits after the call leaves the places, order kept')
+ f.cars[3].pit=false; f.cars[4].safetyCar=false; inc.rollCall=false; Antics.weave(t,e,f,e.time+5/60,1/60); inc.rollCall=true
+ for k=6,600 do Antics.weave(t,e,f,e.time+k/60,1/60) end
+ assert(math.abs(t.form[3]-0.5)<1e-6 and math.abs(t.form[4]+0.5)<1e-6,'two files a quarter of the width on each side of the track middle ('..t.form[3]..', '..t.form[4]..')')
 end
 
 -- F10 (Monza, 16 h 59 : voitures tournées vers la droite sur la grille ; la trajectoire traverse la ligne droite en biais) :
@@ -285,6 +331,8 @@ tests.LOCK_GRID_COLUMN_LINE_204=function()
  assert(math.abs(Grid.columnLateral(g,1,80,L)-0.14)<1e-9,'beyond the column: its last place, never extended')
  assert(math.abs(Grid.columnLateral(g,4,16,L)-0.64)<1e-9,'last slot: its own lateral')
  assert(Grid.columnLateral(g,1,1e5,L)<=K.gridLatClamp,'bounded')
+ local gb={slots={{spline=(-10/L)%1,lateral=0.80},{spline=(-18/L)%1,lateral=0},{spline=(-26/L)%1,lateral=0.95}}}
+ assert(math.abs(Grid.columnLateral(gb,1,12,L)-K.gridLatClamp)<1e-9,'bounded between the places of a column ('..Grid.columnLateral(gb,1,12,L)..')')
 end
 
 -- F11 (pilote, 17 h 40 : « le premier beaucoup trop loin devant », retardataires pas recollés au vert) : appel des files,
@@ -302,6 +350,7 @@ tests.LOCK_ROLLING_LEADER_WAITS_204=function()
  assert(cap(1)<=math.max(K.rollWaitMinKmh,100*K.rollWaitPct/100)+1e-6,'the leader waits ('..cap(1)..')')
  assert(cap(2)<=math.max(K.rollWaitMinKmh,100*K.rollWaitPct/100)+1e-6,'the first place of the files never runs away ('..cap(2)..')')
  assert(cap(3)>=125,'the others catch up ('..cap(3)..')')
+ t.formationKmh=60; assert(math.abs(cap(1)-K.rollWaitMinKmh)<1e-6 and math.abs(cap(2)-K.rollWaitMinKmh)<1e-6,'never below K.rollWaitMinKmh km/h ('..cap(1)..')'); t.formationKmh=100
  t.rollCompact=true
  assert(cap(1)>=99 and cap(2)<=101,'grouped: lap pace for the head, no catch-up for the first place')
 end

@@ -12,6 +12,9 @@
 --    d'accélérateur, limite de vitesse (zone jaune, file), décalage latéral.
 -- Contacts : par paire, au début du contact (pare-chocs qui se touchent dans la même file) ; « dû à l'app » quand la
 -- voiture touchée avait, dans la seconde précédente, un frein, un lever de pied ou une limite de vitesse de l'app.
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : premier tour attentif coupé par défaut) : scènes réglées par le
+-- préréglage Course : premier tour attentif coché exprès (firstLapCare=true), comme avec l'ancien défaut ; assertions
+-- inchangées.
 local F=require('tests/fixture')
 local E=require('src/engine')
 local C=require('src/config')
@@ -43,7 +46,7 @@ return function(trackName,setName,opts)
  local T=TRACKS[trackName]; local L=T.length
  local n=0; for _,g in ipairs(SETS[setName]) do n=n+g[1] end
  local app=opts.mode~='off'
- local e,f=F.scene('C',n+1); C.preset('Course','C',e.profiles.C); E.changed(e)
+ local e,f=F.scene('C',n+1); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; E.changed(e)
  if opts.tune then opts.tune(e) end
  f.length=L; f.started=false
  -- Virages : rayon d'après la vitesse d'une F1.

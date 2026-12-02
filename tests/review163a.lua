@@ -12,7 +12,7 @@ local function logged(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]
 tests.K_163A=function()
  assert(K.rejoinStill==3 and K.rejoinWedged==8 and K.rejoinTries==3 and K.rejoinGap==6 and K.rejoinMaxTime==40)
  assert(K.coolPace==0.70 and K.coolDecel==3 and K.coolMinKmh==50 and K.coolRoomRange==150 and K.coolOffset==0.5 and K.coolOffsetRate==0.3)
- assert(C.release=='Beta 2.0.5')
+ assert(C.release=='Beta 2.0.6')
 end
 
 -- Tour de décélération : IA arrivée, en course : plafond à 70 % de son allure apprise, atteint sans freinage brusque ;
@@ -58,7 +58,8 @@ tests.COOLDOWN_ROOM_163A=function()
   F.place(f,3,-60,200)
   local t=Cooldown.new()
   for _=1,300 do Cooldown.step(t,f,e.states,e.delta.bins,true,1/60,nil,e.runtimeG) end
-  assert(math.abs(t.cars[2].offset-K.coolOffset)<1e-6,sign..': towards the wider side ('..t.cars[2].offset..')')
+  -- 2.0.5 d (relecture) : décalage dans le repère interne : écrit × sens latéral, vers la largeur de droite (la plus large).
+  assert(math.abs(t.cars[2].offset-K.coolOffset*sign)<1e-6,sign..': towards the wider side ('..t.cars[2].offset..')')
   F.place(f,3,-3000,200)
   for _=1,300 do Cooldown.step(t,f,e.states,e.delta.bins,true,1/60,nil,e.runtimeG) end
   assert(t.cars[2].offset==0,sign..': back to the line once nobody is behind')

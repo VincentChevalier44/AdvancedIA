@@ -152,6 +152,9 @@ function M.output(l,inc,on)
  if on then return l.value,l.reason end
  return inc.playerFlag and K.flagCaution or K.flagNone,''
 end
+-- 2.0.5 c (relecture) : espaces coupés aux deux bouts en temps linéaire (avant : '(.-)%s*$' coûtait un temps quadratique
+-- sur une longue suite d'espaces suivie d'un caractère : 19 s pour une ligne de 64 Ko dans une configuration de circuit).
+local function trim(s) local first=s:find('%S'); return first and s:match('^.*%S',first) or '' end
 -- Lecture d'une configuration de circuit : conditions lues sur FLAG_TYPE (sections [CONDITION_...]), conditions dont
 -- se servent les autres sections actives (CONDITION=...), fichiers inclus. out : cumul de plusieurs fichiers.
 function M.scan(text,out)
@@ -172,17 +175,19 @@ function M.scan(text,out)
    local header=line:match('^%s*%[([^%]]+)%]')
    if header then
     close(); section=header:upper()
-    local include=header:match('^%s*[Ii][Nn][Cc][Ll][Uu][Dd][Ee]%s*:%s*(.-)%s*$')
+    local include=header:match('^%s*[Ii][Nn][Cc][Ll][Uu][Dd][Ee]%s*:%s*(.*)$')
+    if include then include=trim(include) end
     if include and include~='' then out.includes[#out.includes+1]=include end
    else
-    local key,value=line:match('^%s*([%w_]+)%s*=%s*(.-)%s*$')
+    local key,value=line:match('^%s*([%w_]+)%s*=%s*(.*)$')
     if key then
+     value=trim(value)
      key=key:upper()
      if key=='NAME' then name=value:upper()
      elseif key=='INPUT' then input=value:upper()
      elseif key=='ACTIVE' then active=value~='0'
      elseif key=='CONDITION' then used=value:upper()
-     elseif key=='INCLUDE' then for item in value:gmatch('[^,]+') do local f=item:match('^%s*(.-)%s*$'); if f~='' then out.includes[#out.includes+1]=f end end end
+     elseif key=='INCLUDE' then for item in value:gmatch('[^,]+') do local f=trim(item); if f~='' then out.includes[#out.includes+1]=f end end end
     end
    end
   end

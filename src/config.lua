@@ -1,5 +1,5 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.0.5',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local M={version=3,release='Beta 2.0.6',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
 M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
@@ -237,8 +237,10 @@ n('start','startAggrMult','Agressivité au départ',0.2,1,1,1,0.8)
 n('start','startRelax','Détente après départ (s)',2,30,12,12,25)
 b('start','startLaneHold','Maintien de ligne au départ',false,false,false)
 -- Beta 1.47 (idée du pilote) : premier tour attentif, en course, au départ et à chaque relance (src/firstlap.lua).
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : départs plus réalistes sans lui) : coupé par défaut en course
+-- aussi ; les points de freinage du premier tour sont appris quand même (K.firstLapLearnQuiet).
 newKeys.open=true
-b('start','firstLapCare','Premier tour attentif (départ et relances)',false,false,true)
+b('start','firstLapCare','Premier tour attentif (départ et relances)',false,false,false)
 newKeys.open=nil
 -- Accidents : mêmes clés d'obstacle qu'en 1.2.0 (onglet Départ), pour un retour arrière sans perte.
 b('accidents','obstacleEnabled','Évitement des voitures arrêtées ou accidentées',true,true,true)
@@ -473,8 +475,12 @@ M.K={maxCars=61,paceBins=400,logLines=200,logRate=20,logDedup=5,maxZones=64,maxZ
  updateDelay=10,bootFrames=10,bootUIFrames=3,updateNotes=8,updateNotice=6,
  queueGap=15,pillFontMin=11,deltaBoxMin=12,deltaStart=1,laneMin=0.5,laneBias=0.3,laneRelease=1,deltaCap=3,deltaJump=150,deltaMinKmh=30,miniSectorLength=250,miniSectorsMin=8,miniSectorsMax=60,fleetBinsPerFrame=4,scMergeMargin=30,singleYellowPct=15,passGiveBack=10,giveBackMin=5,giveBackDrop=25,queueKeep=15,queueClose=0.5,aiDeltaMarginMin=0.02,aiDeltaMarginMax=0.06,slipperyShow=30,slipperyGrace=30,lightsHold=1.5,lightsFiles=64,lightsBytes=4194304,slowVehicleRange=300,slowVehicleBehind=10,slowVehicleTime=3,slowVehicleRatio=0.5,meatballShow=20,meatballBody=100,meatballSuspension=0.2,meatballEngine=600,meatballGearbox=0.4,playerDamagePeriod=1,warningShow=10,safetySkinPattern='safety',drsLateLoad=60,drsLapsMax=99,drsAiBrake=0.2,drsAiCorner=0.5,drsAiKmh=80,drsAiRetry=1,drsAiCloseRetry=0.1,mistakeCheck=1,mistakeStartMin=60,mistakeArm=15,mistakeCooldown=180,mistakeGap=60,mistakeCalm=180,mistakeLapse=4,mistakeWet=2,mistakeWetCause=0.3,mistakeSkill=5,mistakeSkillMin=0.5,mistakeSkillMax=3,mistakeWeak=0.95,mistakePlayerGap=40,mistakeMinKmh=50,mistakeBrakePedal=0.6,mistakeBrakeKmh=120,mistakeGasPedal=0.8,mistakeCorner=0.6,mistakeTractionKmh=180,mistakeSeverity=1.4,mistakeSalt=80000,mistakeBrakeMin=0.4,mistakeBrakeMax=0.9,mistakeTractionMin=0.3,mistakeTractionMax=0.7,deltaBeepFile='sounds/delta-beep.wav',deltaBeepNegative=0.15,deltaBeepNear=0.2,deltaBeepFast=0.3,deltaBeepMid=0.5,deltaBeepMedium=0.6,deltaBeepFar=1,deltaBeepSlow=1.2,slipperyStripes=6,flagBlinkTime=5,pitRemindTime=15,pitCompoundGrace=3,pitNoticeCounted=4,pitNoticeSame=8,pitPlanPeriod=2,pitPlanNotice=8,heldMessageMax=5,pitHintTime=20,pitHintMinSpeed=15,pitHintSector=0.67,pitEntryMinKmh=40,pitRemindLate=0.2,aiPenaltyDecel=3,inviteLatMax=6,inviteCurve=0.001,passArmMax=20,carNameMax=96,passStallSa=2,passStallTime=8,pullOutTargetLat=1,pitGuardTime=15,pitGuardGap=80,pitGuardMin=12,pitGuardAllowance=15,pitGuardBack=5,pitGuardCaution=1.5,inviteLat=2,inviteGap=40,inviteTime=0.6,inviteSa=3,inviteClear=60,inviteRespite=20,aiPenaltyFactor=0.7,penaltyBlackFlag=4,penaltyReleaseBlackFlag=5,journalMarker='.AdvancedIA.journal',drsBeepFile='sounds/drs-available-beep.wav',penaltyBrakeMargin=2.5,incidentStopSpeed=10,obstacleClosing=15,penaltyCooldown=20,passWatch=40,noticeTime=8,penaltySlowDown=3,avoidClearMargin=10,avoidRecheck=1,crashWindow=30,neutralMax=600,neutralRecoverTime=20,stuckRecoverTime=30,trackRecoverTime=8,brokenRecoverTime=3,ruleDecision=5,calibrationRetry=60,laneMaxOffset=0.7,hudMessageTime=5,hudMessageMin=2,hudMessageMax=10,recapPassGap=40,recapPeriod=0.1,hudStripPeriod=0.25,hudFuelWarn=2,hudLapTime=5,hudWidth=600,hudTop=0.07,hudStripH=26,hudBandH=82,hudExplainLine=16,hudPillH=24,hudPad=8,hudHandle=18,hudGhost=0.5,scKickPeriod=2,startCareRise=4,startCareFall=0.6,radarLaunchTTC=0.8,brokenSuspension=0.5,brokenEngine=50,brokenGearbox=0.9,damageReadSpeed=25,
  -- Correctif 1.64 (décision du pilote, 13 novembre) : redClearWait, attente (s) au délai maximal du drapeau rouge du dépannage des IA encore en piste avant la reprise forcée (src/incidents.lua).
- redFlagMax=300,compactWidth=900,compactHeight=700,fuelReserveLaps=0.6,fuelMargin=1.03,fuelAlpha=0.3,fuelLapShare=0.5,fuelLapTimeMin=20,fuelStep=1,redFlagMaxCap=1800,redLapFactor=1.25,redPitMargin=60,redRecoverTime=8,redStopSpeed=5,redStopTime=5,redClearWait=15,greenShow=5,greenZoneShow=3,panelPeriod=0.25,panelWrap=58,
- bopGain=0.5,bopPeriod=60,scCatchUp=40,scQueueGap=60,scCallTime=10,scEscalateCars=2,scEscalateTime=30,scMinOut=60,scExitMax=90,scStuckTime=20,scInMax=300,scPlaceJunction=200,scPlaceFirstOut=250,scPlaceOnTrack=30,scPlaceLeader=200,scPlaceFree=80,scPlaceStep=50,scPlaceSteps=8,scPlaceMax=15,scLeadKmh=80,scLeadGap=120,scParkingMax=90,redExitWait=20,redExitWaitPlayer=45,redExitClear=10,restartRetakeRange=300,scPlaceReach=100,parkPeriod=2,maxCarList=4000,carReadMax=24,carReadBudget=0.004,uiSlowFrame=0.05,uiSlowFirst=0.5,uiSlowLogs=8,pitSpread=0.85,pitSalt=8152,pitConcurrent=3,pitLastStint=0.95,gradeSalt=70000,gradeLevel={1,0.99,0.975,0.96},gradeCaution={1,1,1.05,1.1},
+ redFlagMax=300,compactWidth=900,compactHeight=700,fuelReserveLaps=0.6,fuelMargin=1.03,fuelAlpha=0.3,fuelLapShare=0.5,fuelLapTimeMin=20,fuelStep=1,redFlagMaxCap=1800,redLapFactor=1.25,redPitMargin=60,redRecoverTime=8,redStopSpeed=5,redClearWait=15,greenShow=5,greenZoneShow=3,panelPeriod=0.25,panelWrap=58,
+ -- 2.0.6 r (passe 15, décision du pilote du 25 novembre, « moins de neutralisations partout ») : escalade vers la voiture
+ -- de sécurité à partir de scEscalateCars voitures immobilisées en piste (2 avant), ou d'une immobilisation de
+ -- majorIncidentTime + scEscalateTime s (30 avant) sous VSC ou FCY (src/incidents.lua). 2.0.6 t (passe 17) : voitures
+ -- immobilisées sur la trajectoire des IA seulement.
+ bopGain=0.5,bopPeriod=60,scCatchUp=40,scQueueGap=60,scCallTime=10,scEscalateCars=3,scEscalateTime=60,scMinOut=60,scExitMax=90,scStuckTime=20,scInMax=300,scPlaceJunction=200,scPlaceFirstOut=250,scPlaceOnTrack=30,scPlaceLeader=200,scPlaceFree=80,scPlaceStep=50,scPlaceSteps=8,scPlaceMax=15,scLeadKmh=80,scLeadGap=120,scParkingMax=90,redExitWait=20,redExitWaitPlayer=45,redExitClear=10,restartRetakeRange=300,scPlaceReach=100,parkPeriod=2,maxCarList=4000,carReadMax=24,carReadBudget=0.004,uiSlowFrame=0.05,uiSlowFirst=0.5,uiSlowLogs=8,pitSpread=0.85,pitSalt=8152,pitConcurrent=3,pitLastStint=0.95,gradeSalt=70000,gradeLevel={1,0.99,0.975,0.96},gradeCaution={1,1,1.05,1.1},
  weatherPeriod=1,weatherConfirm=15,weatherWetOn=0.12,weatherWetOff=0.05,weatherRainOn=0.1,weatherRainOff=0.02,weatherWaterOn=0.03,weatherWaterOff=0.01,weatherHeavy=0.6,maxTyreCompounds=32,tyreCatalogBudget=2,tyreStopSpeed=1,tyreSalt=90000,spawnWindow=15,enduranceSuggestionSeconds=3600}
 M.timerFields={'since','aiFlashAt','stintStart','pitExitUntil','pitCautionUntil','pitGuardUntil','pendingUntil','holdUntil','ignoreUntil','restUntil','nextPerception',
  'defendUntil','defendCooldown','calmUntil','speedWindowStart','lastContact','lapseAt','errorUntil','lastDirectionAt','driveUntil','yieldStart'}
@@ -524,11 +530,11 @@ for key,value in pairs(traffic141) do assert(M.K[key]==nil,key); M.K[key]=value 
 -- Beta 1.50 : départ en ligne droite (radar avant : contact en s, approche modérée en km/h, largeur de piste en m pour
 -- un couloir libre) ; voiture de sécurité sortie par la voie des stands (attente native d'AC et freinage forcé, s,
 -- renouvelés toutes les scHoldPeriod s ; sortie de
--- l'emplacement et de la voie, s ; avance voulue sur le meneur à la sortie, s ; attente maximale de l'appel, s ; écart
--- des IA derrière elle au tour de relance, s ; sorties tolérées malgré l'attente) ; hors de la vue du joueur (m devant
+-- l'emplacement et de la voie, s ; avance voulue sur le meneur à la sortie, s ; attente maximale de l'appel, s ;
+-- sorties tolérées malgré l'attente ; 2.0.5 c, relecture : scExitGap, jamais lue, supprimée) ; hors de la vue du joueur (m devant
 -- et derrière lui, au plus s avant le retour au stand) ; vitesse plancher du meneur (m/s).
 local k150={radarStraightTTC=0.6,radarStraightObstacleKmh=60,radarLaneWidth=8,scHoldTime=600,scHoldStop=2,scHoldPeriod=1,scLeaveMax=40,scExitLogPeriod=5,scLaneMax=45,
- scExitLead=20,scCallMaxWait=90,scExitGap=3,scEscapeMax=2,scHideAhead=800,scHideBehind=300,scHideMax=60,scLeaderMinSpeed=10,pitHintLatchSlack=200,
+ scExitLead=20,scCallMaxWait=90,scEscapeMax=2,scHideAhead=800,scHideBehind=300,scHideMax=60,scLeaderMinSpeed=10,pitHintLatchSlack=200,
  -- Place rendue par une IA après un dépassement interdit sous neutralisation ou au tour de relance : attente maximale (s).
  aiGiveBackMax=30}
 for key,value in pairs(k150) do assert(M.K[key]==nil,key); M.K[key]=value end
@@ -574,9 +580,9 @@ for key,value in pairs(k152d) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.52 (relecture de la couche hôte) : délai minimal entre deux changements de pneus d'une IA (s) ; niveau écrit au
 -- plus en mode natif (110 %) ; facteur d'adhérence de la météo au plus ; prudence écrite au moins ; niveau d'origine lu
 -- au plus dans le point de reprise ; taille maximale d'un texte gardé dans ac.store (point de reprise) ; drapeau de
--- l'app resté affiché après une restitution : restitution renvoyée toutes les flagLeftoverDelay s ; fenêtre de réglages
--- ouverte hors des menus refermée au plus toutes les windowCheckPeriod s.
-local k152c={tyreWriteGap=5,nativeLevelMax=1.1,weatherGripMax=1.3,minCaution=0.5,levelReadMax=2,storeMaxBytes=65536,flagLeftoverDelay=1,windowCheckPeriod=1,
+-- l'app resté affiché après une restitution : restitution renvoyée toutes les flagLeftoverDelay s (2.0.5 c, relecture :
+-- windowCheckPeriod supprimée, la fenêtre n'est plus refermée hors des menus depuis la 1.64).
+local k152c={tyreWriteGap=5,nativeLevelMax=1.1,weatherGripMax=1.3,minCaution=0.5,levelReadMax=2,storeMaxBytes=65536,flagLeftoverDelay=1,
  -- Copie laissée par la mise à jour de l'ancienne version ACAdvancedIA (src/oldinstall.lua, M.tidy) : effacée seulement
  -- si elle compte au plus oldWorkMaxFiles fichiers et dossiers, sur oldWorkMaxDepth niveaux au plus.
  oldWorkMaxFiles=4000,oldWorkMaxDepth=8}
@@ -886,13 +892,16 @@ end
 function M.effective(profile,p,out)
  out=out or {}
  for _,s in ipairs(M.schema) do
-  if p[s.sectionKey]==true then out[s.key]=p[s.key] else out[s.key]=s.defaults[profile] end
+  -- 2.0.6 t (passe 17, choix du pilote du 25 novembre) : début de session (M.spawnKeys, intertitre « Début de session »
+  -- de l'onglet Général) appliqué aussi onglet Général décoché.
+  if p[s.sectionKey]==true or s.group=='general' and M.spawnKeys[s.key] then out[s.key]=p[s.key] else out[s.key]=s.defaults[profile] end
  end
  for _,group in ipairs(M.sections) do local key=sectionKeys[group]; out[key]=p[key]==true end
  out.classPatterns=M.on(p,'endurance') and p.classPatterns or ''
- -- Beta 1.59 (décision du pilote) : onglet Général décoché = IA d'origine, aussi au début de la session : ni répartition
- -- des IA ni sorties des stands étalées par l'app (AI flood de CSP rendu, src/flood.lua).
- if not M.on(p,'general') then out.paceSpreadPct=0; out.aggrSpreadPct=0; out.cautSpreadPct=0; out.brakeZonePct=100; out.spawnMode='native'; out.pitExitSpread=0 end
+ -- Beta 1.59 (décision du pilote) : onglet Général décoché = IA d'origine (niveau, agressivité, prudence, sans écart).
+ -- 2.0.6 t (passe 17, choix du pilote du 25 novembre) : la répartition des IA et les sorties des stands étalées du début de
+ -- session restent appliquées (avant : départ laissé au jeu, AI flood de CSP rendu).
+ if not M.on(p,'general') then out.paceSpreadPct=0; out.aggrSpreadPct=0; out.cautSpreadPct=0; out.brakeZonePct=100 end
  if not M.on(p,'yield') then out.yieldEnabled=false; out.pressureEnabled=false; out.qualiTraffic=false; out.qualiCoolLaps=false end
  if not M.on(p,'blue') then out.blueFlagEnabled=false end
  if not M.on(p,'flash') then out.flashMode='never'; out.hornEnabled=false; out.aiFlashEnabled=false end
@@ -1349,7 +1358,7 @@ for key,value in pairs(k159ha) do assert(M.K[key]==nil,key); M.K[key]=value end
 local k159hb={startVarietyShare=0.4,startVarietyBias=0.3,startVarietySalt=1597,startVarietyPlaces=64,compoundPirelliBase=8,
  compoundHardnessLong={{'hyper',0},{'ultra',1},{'extrasoft',2},{'supersoft',2},{'soft',3},{'medium',4},{'extrahard',6},{'superhard',6},{'hard',5}},
  compoundHardnessShort={HS=0,US=1,ES=2,SS=2,S=3,M=4,H=5,EH=6,SH=6},
- damagePitScanPeriod=2,damagePitBody=150,damagePitSuspension=0.08,damagePitGearbox=0.3,damagePitEngine=700,damagePitConfirm=3,
+ damagePitScanPeriod=2,damagePitBody=150,damagePitSuspension=0.08,damagePitEngine=700,damagePitConfirm=3,
  damagePitMinLapsLeft=2,damagePitUnsafe=0.3,damagePitRegrowBody=40,damagePitRegrowSuspension=0.05,
  damagePitRegrowEngine=150}
 for key,value in pairs(k159hb) do assert(M.K[key]==nil,key); M.K[key]=value end
@@ -1518,7 +1527,7 @@ for key,value in pairs(k160x) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- bornée en course, journal des drapeaux bleus entre IA, voiture de sécurité (allure libre bornée et hystérésis, attente
 -- du regroupement, enveloppe de freinage du rattrapage, place non rendue), voiture en difficulté en tête de file
 -- seulement, arrêt obligatoire étalé pour un plan limité par les pneus.
-local k160y={passSoonShare=1,passIgnoreMaxRace=180,scFreeMargin=20,scFreeGap=80,scBunchMax=420,scGiveNear=15,scGiveStuck=8,scGiveFloor=60,troubleAheadGap=30,planSpreadLaps=2}
+local k160y={passSoonShare=1,passIgnoreMaxRace=180,scFreeGap=80,scBunchMax=420,scGiveNear=15,scGiveStuck=8,scGiveFloor=60,troubleAheadGap=30,planSpreadLaps=2}
 for key,value in pairs(k160y) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.61 (étape de base). Réglage global « Mémoire des circuits » (coupé ; options globales). Départs réalistes :
 -- course seulement. Réglages en attente de leur tranche, comme en 1.60 : jamais montrés, tenus à leur défaut ; chaque
@@ -1626,6 +1635,17 @@ for key,value in pairs(k161f) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- déboîtement dans l'aspiration (m) et rapprochement minimal pris pour juger la ligne droite qui reste (m/s).
 local k161t={passFreeLat=1.2,abortTgGrowRace=0.3,pullOutCloseGap=8,pullOutClosingMin=1,passFreeCaution=1}
 for key,value in pairs(k161t) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.5 a (journal d'un joueur du 18 novembre : qualifications à deux classes sur un circuit court et sinueux, 25
+-- dépassements lancés pour 1 réussi : la voiture qui cède ne lève le pied qu'en ligne droite, l'attaquant reste à sa
+-- hauteur avec 3 km/h d'avance) : passage franc qui n'aboutit pas. Attaquant engagé à sa hauteur depuis
+-- frankStuckAfter s, voiture qui cède vraiment sortie de la trajectoire : frankStuckRate de niveau en moins par seconde
+-- de plus, frankStuckMax au plus, virages compris ; le temps passé à sa hauteur redescend de frankStuckDecay s par
+-- seconde dès qu'il n'y est plus.
+-- 2.0.5 c (relecture) : temps à sa hauteur borné à frankStuckAfter + frankStuckMax / frankStuckRate (6,5 s : avant, après
+-- 15 s à sa hauteur, le lever de pied entier durait 4 s de plus) ; frankStuckDecay 2,5 (2 avant) : depuis cette borne, le
+-- niveau est rendu en 1,8 s (moins de 2 s, comme promis).
+local k205a={frankStuckAfter=2,frankStuckRate=0.04,frankStuckMax=0.18,frankStuckDecay=2.5}
+for key,value in pairs(k205a) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Affinage 1.61 (coût en jeu, Spa 40 IA) : métadonnées des voitures relues par tranches de metaCarsPerFrame voitures
 -- par image (avant : toutes dans la même image, chaque seconde) ; image plus lente que slowFrameMs ms : une ligne de
 -- journal par poste (au plus slowFrameLogs par lancement, slowFrameGap s entre deux).
@@ -1635,15 +1655,17 @@ for key,value in pairs(k161u) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- gridNodeAfter m après la ligne, emplacement au latéral jusqu'à gridNodeLatMax ramené à gridLatClamp ; feux au plus
 -- gridWaitMax s après la première IA retenue ; retardataire à plus de gridLateRoll m de sa place : continue pendant les
 -- feux. Tour de formation (départs réalistes) : zigzag d'un bord à l'autre (formWeaveAmp, borne formWeaveMax, à
--- formWeaveEdge m du bord en plus de la demi-voiture, rampe formWeaveRate par seconde et pilotage formWeaveRampMult fois
--- plus vif), arrêté formWeaveStopBefore m avant la ligne et à moins de formAheadBrakeTime s d'une voiture qui freine
--- (frein au-dessus de formAheadBrake) ; freinages de chauffe de formBrakeTime s (limite baissée de formBrakeDrop km/h,
--- jamais sous formBrakeFloor) tous les formBrakeEveryMin à formBrakeEveryMax s, personne à moins de formBrakeClear m
+-- formWeaveEdge m du bord en plus de la demi-voiture, pilotage formWeaveRampMult fois plus vif ; rampe : AK.weaveRate,
+-- src/antics.lua), arrêté formWeaveStopBefore m avant la ligne et à moins de formAheadBrakeTime s d'une voiture qui freine
+-- (frein au-dessus de formAheadBrake) ; freinages de chauffe (durée et baisse de la limite : AK.brakeTime et AK.brakeDrop,
+-- src/antics.lua ; seulement au-dessus de formBrakeFloor + formBrakeDrop km/h, limite jamais sous formBrakeFloor) tous
+-- les formBrakeEveryMin à formBrakeEveryMax s, personne à moins de formBrakeClear m
+-- (2.0.5 c, relecture : formBrakeTime, formWeaveRate, formWeaveFullKmh et formWeaveFastKmh, jamais lues, supprimées)
 -- derrière ; coup d'accélérateur avant la place (formBurstFrom à formBurstTo m, +formBurstKmh km/h pendant
 -- formBurstTime s, borné par l'arrêt à formBurstDecel m/s²).
-local k161v={gridPlayerWait=25,gridNodeAfter=400,gridNodeLatMax=1.6,gridLatClamp=0.85,gridWaitMax=12,gridWaitFirstMax=18,formWeaveFullKmh=80,formWeaveFastKmh=140,formWeaveFastShare=0.35,gridLateRoll=30,
- formWeaveAmp=0.85,formWeaveMax=0.85,formWeaveEdge=0.6,formWeaveRate=0.9,formWeaveRampMult=3,formWeaveStopBefore=800,
- formAheadBrakeTime=1,formAheadBrake=0.2,formBrakeTime=0.6,formBrakeDrop=30,formBrakeFloor=60,formBrakeEveryMin=8,
+local k161v={gridPlayerWait=25,gridNodeAfter=400,gridNodeLatMax=1.6,gridLatClamp=0.85,gridWaitMax=12,gridWaitFirstMax=18,formWeaveFastShare=0.35,gridLateRoll=30,
+ formWeaveAmp=0.85,formWeaveMax=0.85,formWeaveEdge=0.6,formWeaveRampMult=3,formWeaveStopBefore=800,
+ formAheadBrakeTime=1,formAheadBrake=0.2,formBrakeDrop=30,formBrakeFloor=60,formBrakeEveryMin=8,
  formBrakeEveryMax=15,formBrakeClear=40,formBurstFrom=80,formBurstTo=45,formBurstKmh=12,formBurstTime=0.7,formBurstDecel=3}
 for key,value in pairs(k161v) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.62 (règles par session, partie pilotage, src/director.lua) : accélération latérale (m/s²) qui fait d'une
@@ -1884,9 +1906,10 @@ for key,value in pairs({coverEnabled=true,coverGap=20,coverSaMin=5,coverLatMax=1
 -- ni radar sur la cible sauf contact à moins de exitPassRadarTTC s ; journal au plus une ligne par voiture toutes les
 -- exitPassLogPeriod s.
 for key,value in pairs({exitPassEnabled=true,exitPassWindow=2.5,exitPassGap=15,exitPassSa=12,exitPassLatMin=0.3,exitPassHold=3,exitPassRadarTTC=0.6,exitPassLogPeriod=15}) do assert(M.K[key]==nil,key); M.K[key]=value end
--- Affinage 1.64 o1 (glissades en courbe, session 19) : cornerGuardEnabled : en virage, niveau commandé au plus cornerLevelMax
--- (au-delà seulement si le niveau de base de l'IA est plus haut) et prudence au moins cornerCautionMin (au plus sa base).
-for key,value in pairs({cornerGuardEnabled=true,cornerLevelMax=1.03,cornerCautionMin=0.8}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- Affinage 1.64 o1 (glissades en courbe, session 19) : cornerGuardEnabled : en virage, prudence au moins cornerCautionMin
+-- (au plus sa base). 2.0.6 (passe 34, décision du pilote du 30 novembre) : le plafond de niveau en virage (cornerLevelMax,
+-- 1,03) est retiré.
+for key,value in pairs({cornerGuardEnabled=true,cornerCautionMin=0.8}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Affinage 1.64 o1 (drapeau bleu au virage) : blueCornerClear : en course, tant que la voiture qui prend le tour est à la
 -- hauteur du retardataire ou à moins de blueCornerClear m devant lui, en virage ou au freinage, il lève le pied et sa
 -- prudence est multipliée par blueCornerCaution (freine plus tôt), côté gardé ; pas d'attaque sur elle pendant
@@ -2011,6 +2034,12 @@ for key,value in pairs({signProvisional=true,startFilesBrakeKmh=30,startRelatch=
 for key,value in pairs({signOffset=-1,signSide=-1,signConfirm=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.5 c (relecture) : calibrationLate : retard (s) au-dela de calibrationTime apres lequel une mesure n'est plus conclue.
 for key,value in pairs({calibrationLate=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.5 c (relecture) : strategyTyreKeptShare : après un arrêt demandé pour les pneus à moins de strategyTyreCheckMin
+-- d'usure, part de l'usure de l'arrêt encore lue à la sortie à partir de laquelle les pneus sont jugés non changés.
+for key,value in pairs({strategyTyreKeptShare=0.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 g (décision du pilote du 23 novembre, appels adaptés) : pitConcurrentMax : nombre maximal d'IA appelées en même
+-- temps pour l'arrêt obligatoire quand la fenêtre est courte pour celles qui le doivent encore (au moins pitConcurrent).
+for key,value in pairs({pitConcurrentMax=8}) do assert(M.K[key]==nil,key); M.K[key]=value end
 assert(M.globalDefaults.signProvisional==nil); M.globalDefaults.signProvisional=false
 -- Relecture 2.0.4 (H1) : laneLogMax : lignes « maintien de ligne » au plus par départ (la rafale de toutes les voitures à la
 -- même image chassait les autres lignes de la seconde du départ, limite K.logRate).
@@ -2034,13 +2063,14 @@ for key,value in pairs({pitIgnoredLaps=5}) do assert(M.K[key]==nil,key); M.K[key
 -- formWeaveMeasure : période (s) de la mesure latérale réelle de chaque voiture (ligne « zigzag mesure » à la fin du
 -- tour de formation).
 for key,value in pairs({pitEntryBefore=250,pitEntryAfter=150,rollPairs=true,rollStagger=0.5,rollPairFrom=1600,
- rollPairLatMin=0.8,rollRowGap=2.5,rollCloseRate=2,rollCatchMax=30,rollCaution=0.5,rollAggression=0.8,rollCompactMax=10,rollCompactOff=14,rollCompactHold=2,rollWaitPct=70,rollWaitMinKmh=50,rollGreenLast=40,formCatchFrom=1600,formCatchPct=30,formWeaveSpeed=4,formWeaveAccel=30,formWeaveTau=0.02,formWeaveFlat=3,gridSteerFreeze=10,gridFreezeKmh=25,gridFreezeTol=0.4,gridColumnEarly=350,burnFrom=1600,burnTo=700,burnSlowKmh=30,burnGap=45,burnSlowMax=7,burnGoMax=4,burnGoGap=12,burnBrake=1,burnBrakeTime=1.2,burnIncidentGrace=2,burnClearBehind=25,burnClearTime=1.5,burnBrakeDrop=45,burnRest=1.5,rollLogPeriod=4,rollLogCars=8,formWeaveShare=0.9,formWeaveBend=0.004,formWeaveLook=1.5,formWeaveProbe=15,formWeaveMeasure=0.2}) do assert(M.K[key]==nil,key); M.K[key]=value end
+ rollPairLatMin=0.8,rollRowGap=2.5,rollCloseRate=2,rollCatchMax=30,rollCaution=0.5,rollAggression=0.8,rollCompactMax=10,rollCompactOff=14,rollCompactHold=2,rollWaitPct=70,rollWaitMinKmh=50,rollGreenLast=40,formCatchFrom=1600,formCatchPct=30,formWeaveSpeed=4,formWeaveAccel=30,formWeaveTau=0.02,formWeaveFlat=3,gridColumnEarly=350,burnFrom=1600,burnTo=700,burnSlowKmh=30,burnGap=45,burnSlowMax=7,burnGoMax=4,burnGoGap=12,burnBrake=1,burnBrakeTime=1.2,burnIncidentGrace=2,burnClearBehind=25,burnClearTime=1.5,burnBrakeDrop=45,burnRest=1.5,rollLogPeriod=4,rollLogCars=8,formWeaveShare=0.9,formWeaveBend=0.004,formWeaveLook=1.5,formWeaveProbe=15,formWeaveMeasure=0.2}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Affinage du 17 novembre (essais du pilote à Monza, replays analysés) : rollRowGap (m entre deux rangées du départ
 -- lancé), rollCloseRate (km/h de recul par mètre d'avance d'une paire) ; formCatchFrom / formCatchPct : regroupement de
 -- fin de tour, les voitures derrière la tête peuvent rouler formCatchPct % plus vite ; formWeaveSpeed / formWeaveAccel /
 -- formWeaveTau : vitesse, montée et lissage latéraux propres au zigzag ; formWeaveFlat : vague en trapèze (sinus x
 -- formWeaveFlat, borné à 1) ; gridColumnEarly : colonne de la grille prise dès ce nombre de mètres de la place ;
--- gridSteerFreeze / gridFreezeKmh : derniers mètres de l'approche, au pas, décalage tenu à l'écart réel ; burn* :
+-- (2.0.5 c, relecture : gridSteerFreeze, gridFreezeKmh et gridFreezeTol supprimées, le décalage n'est plus figé dans les
+-- derniers mètres depuis le 18 novembre) ; burn* :
 -- burnouts et gros freinages avant la grille (src/antics.lua, burn).
 -- Zigzag : borne relevée (la borne du bord, demi-voiture et K.formWeaveEdge m, reste la vraie limite) ; marge au bord
 -- ramenée de 0,6 à 0,3 m (90 % de la largeur laisse 0,45 m de chaque côté sur une piste de 9 m).
@@ -2048,4 +2078,193 @@ M.K.formWeaveMax=0.97; M.K.formWeaveEdge=0.3
 -- 2.0.4 (iwouldsayhello) : écart (m) en deçà duquel une voiture d'une classe plus rapide, collée derrière à la même
 -- allure, est laissée passer (src/director.lua).
 for key,value in pairs({classGlueGap=15}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 q (étude 14, course du pilote du 25 novembre : contact à 80 s, attaque tenue à 0,23 de 0,57 dans un freinage du
+-- premier tour, à cheval sur la voie de la voiture de derrière) : flHalfShare : au premier tour, attaque restée sous
+-- cette part de son décalage voulu, côté fermé (borne de largeur sous le décalage atteint), à l'approche d'un point de
+-- freinage : abandon avant le freinage ; flHalfOverlap : la cible doit être encore devant de plus de ce nombre de
+-- mètres (centre à centre).
+for key,value in pairs({flHalfShare=0.6,flHalfOverlap=0}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 s (passe 16, décision du pilote du 25 novembre : lignes calculées par l'app) : intérieur du prochain virage pour
+-- l'attaque (src/director.lua insideSide) : insideEnabled : interrupteur (tests, arrêt d'urgence) ; insidePeriod : relu
+-- au plus toutes les ce nombre de secondes par attaquant ; insideAheadMin / insideAheadTime : braquage à au moins ce
+-- nombre de mètres (jamais de changement de côté au braquage) et au plus à ce nombre de secondes de la voiture (au-delà,
+-- le dépassement finit en ligne droite : règle d'avant) ; insideAheadMax : point de freinage lu au plus à ce nombre de
+-- mètres (comme coverAheadMax) ; insideTurnMin : vrai virage (changement de cap en rad ; un pli de ligne droite n'a pas
+-- d'intérieur) ; insideRoomMin : place en mètres au-delà de la trajectoire du côté intérieur au braquage ; insideLatMax :
+-- cible déjà écartée d'au moins ce nombre de mètres : règle d'avant (côté opposé à son écart).
+for key,value in pairs({insideEnabled=true,insidePeriod=0.5,insideAheadMin=30,insideAheadTime=4,insideAheadMax=600,insideTurnMin=0.6,insideRoomMin=2.5,insideLatMax=1.0}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 q (étude 14, décision du pilote du 25 novembre : « +2 % tout de suite ») : levelLift : niveau réglé (onglet
+-- Général) multiplié par ce facteur avant la dispersion et les autres facteurs (src/director.lua baseModifiers) ;
+-- réglage affiché, préréglages et taux d'erreurs (src/mistakes.lua) inchangés ; plafonds 1,10 (natif) et 1,03 (virage)
+-- inchangés.
+for key,value in pairs({levelLift=1.02}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 r (passe 15, décision du pilote du 25 novembre, « moins de neutralisations partout », valeurs proposées) :
+-- majorLineLat : une voiture immobilisée en piste bloque la trajectoire des IA quand son centre en est à ce nombre de
+-- mètres au plus (demi-largeur de voiture et 1 m ; plus serré que redOffLine, qui décide d'une voiture comptée contre
+-- le drapeau rouge) ; majorOffLineExtra : seule hors de la trajectoire, incident majeur ce nombre de secondes après le
+-- délai réglé (majorIncidentTime) : d'ici là, le redémarrage (rejoinMaxTime) ou le dépannage a eu lieu (src/incidents.lua).
+for key,value in pairs({majorLineLat=2.0,majorOffLineExtra=30}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 r (passe 15, même décision) : neutralClearHold : une neutralisation finit ce nombre de secondes après le dernier
+-- incident majeur, au moins la durée minimale réglée (neutralizationHold) depuis son début (src/incidents.lua).
+for key,value in pairs({neutralClearHold=10}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 r (passe 15, même décision) : doubleNearEdge : double jaune aussi pour une voiture arrêtée hors piste à ce nombre
+-- de mètres au plus au-delà du bord (src/incidents.lua).
+for key,value in pairs({doubleNearEdge=1.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 w (passe 21, course du 26 novembre, décisions du pilote du 26 novembre) : redExitStill : après un drapeau rouge,
+-- une voiture dont la sortie est ouverte mais qui reste immobile à son emplacement (sous boxReleaseStill km/h) ce nombre
+-- de secondes ne retient plus la suivante (joueur compris), et ne retient plus la rentrée de la voiture de sécurité
+-- (src/incidents.lua) ; redBoxStuckLog : IA encore à son emplacement ce nombre de secondes après l'ouverture de sa
+-- sortie : une ligne au journal avec ce qui la retient (src/engine.lua).
+for key,value in pairs({redExitStill=4,redBoxStuckLog=10}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 w (passe 21, décision du pilote du 26 novembre) : doubleOnTrackLat : une voiture arrêtée en piste n'a le double
+-- jaune qu'à ce nombre de mètres au plus de la trajectoire des IA (centre de la voiture) ; au-delà, jaune simple
+-- (src/incidents.lua) ; hors piste, doubleNearEdge comme avant.
+for key,value in pairs({doubleOnTrackLat=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 w (passe 21, même course) : avoidLogGap : une ligne « evitement: » par épisode, au plus une toutes les avoidLogGap
+-- secondes par IA ; avoidLogRate : au plus ce nombre de ces lignes par seconde pour tout le peloton (la limite du journal,
+-- logRate lignes INFO par seconde, reste aux autres lignes) (src/director.lua).
+for key,value in pairs({avoidLogGap=5,avoidLogRate=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 x (passe 22, course du 27 novembre, décisions du pilote du 27 novembre) :
+-- slowAccelMin : IA « anormalement lente » : aucun temps compté tant qu'elle accélère de plus de slowAccelMin m/s² (une
+-- voiture qui repart d'un bouchon n'est pas une voiture lente) ; accélération lissée sur slowAccelTau s, chaque mesure
+-- bornée à slowAccelMax m/s² (déplacement, à-coup de lecture) (src/engine.lua).
+-- zoneSwitchGap : zone jaune repassée de double à simple (ou de nouveau double après) : une ligne au journal, au plus une
+-- toutes les zoneSwitchGap s par voiture (src/incidents.lua).
+-- contactStillKmh, contactLiveGap : contact d'une paire qui se touche encore (vue en contact il y a moins de
+-- contactLiveGap s) à moins de contactStillKmh km/h d'écart : pas de nouvelle ligne au journal (src/engine.lua).
+-- logStartTime, logStartLines : début de session : pendant logStartTime s, jusqu'à logStartLines lignes INFO de plus que
+-- la limite du journal (logRate par seconde) ; borne : 3 secondes de lignes INFO et WARN à la limite plus cette réserve
+-- tiennent dans le journal circulaire (logLines) entre deux relevés (journalPeriod s) (src/util.lua, src/engine.lua).
+for key,value in pairs({slowAccelMin=2,slowAccelTau=0.5,slowAccelMax=15,zoneSwitchGap=3,contactStillKmh=3,contactLiveGap=1,logStartTime=2,logStartLines=80}) do assert(M.K[key]==nil,key); M.K[key]=value end
+assert(M.K.logStartLines+(math.ceil(M.K.journalPeriod)+1)*2*M.K.logRate<=M.K.logLines,'logStartLines')
+-- 2.0.6 y (passe 23, deux courses de suite au même indice de session, en ligne) :
+-- raceClockBack, raceClockConfirm : course finie, horloge de la session revenue en arrière d'au moins raceClockBack s et
+-- restée en arrière raceClockConfirm s : nouvelle course, récapitulatif et place de départ repris de zéro (src/engine.lua).
+for key,value in pairs({raceClockBack=5,raceClockConfirm=0.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 z (passe 24, audit des lignes droites du 27 novembre, décisions du pilote du 27 novembre) :
+-- cornerFlatLead : courbe prise à fond (ni frein du pilote, point de freinage connu à au moins cornerFlatLead s) : pas de
+-- priorité au virage (src/director.lua) ; l'horizon de K.overlapYieldBrakeLead (au-delà, les règles de la ligne droite).
+-- followStraightFree : (gardé par le pilote le 28 novembre ; false pour le couper) en course, ligne droite, voiture de
+-- devant qui ne se rapproche pas : pas de prudence de suivi (src/director.lua).
+-- yellowAfterCorner : l'enveloppe d'approche d'une zone jaune ne commence pas avant le dernier virage pour lequel la
+-- voiture freine de toute façon entre elle et la zone (src/incidents.lua, M.cap) ; yellowCornerDip : un virage, c'est une
+-- allure libre de référence sous yellowCornerDip fois la vitesse de la voiture (elle va ralentir pour lui).
+-- cornerLogGap, cornerLogMin : ligne « priorite au virage » : une par paire et par épisode (même paire revue moins de
+-- cornerLogGap s après sa dernière cession : rien de plus), au plus une toutes les cornerLogMin s par IA (src/director.lua).
+for key,value in pairs({cornerFlatLead=2.0,followStraightFree=true,yellowAfterCorner=true,yellowCornerDip=0.9,cornerLogGap=20,cornerLogMin=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 25, course du pilote du 28 novembre : un tête-à-queue et deux voitures arrêtées derrière lui dans la ligne
+-- droite des stands ont armé un point difficile et sa zone dangereuse, gardée pour le circuit : toutes les IA perdaient
+-- environ 14 km/h à chaque tour dans cette ligne droite ; décisions du pilote du 28 novembre) :
+-- dangerFlatOut : aucune zone dangereuse armée là où les IA sont à fond, une zone gardée à un tel endroit ignorée
+-- (src/incidents.lua M.flatOut : allure libre de la flotte, sans virage ni freinage ; false : règle d'avant).
+-- hotspotChainTime : une voiture qui s'arrête ou part en tête-à-queue alors qu'une autre, à moins de K.hotspotMeters m de
+-- là, est encore dans un incident commencé depuis au plus hotspotChainTime s : même chaîne, un seul incident pour le
+-- seuil du point difficile (0 : chaque voiture compte, règle d'avant).
+for key,value in pairs({dangerFlatOut=true,hotspotChainTime=20}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 26, course du pilote du 29 novembre : la zone gardée de la ligne droite des stands appliquée à chaque tour,
+-- jamais ignorée : aucune IA n'apprend son allure sous le plafond, l'étendue restait inconnue ; décision du pilote du 29
+-- novembre) :
+-- dangerKeptHoles : endroits inconnus de l'étendue plafonnée d'une zone gardée pas comptés comme des trous ; jugés sur
+-- les endroits connus autour et l'allure gardée au point de la zone (src/incidents.lua M.flatOut ; false : règle d'avant).
+for key,value in pairs({dangerKeptHoles=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 25b, même course : une IA seule en classe 1 dans un plateau d'une seule classe, une cession de classe à une
+-- voiture du même tour, finie « suiveur perdu » et suivie d'un retour en travers devant elle ; décisions du pilote du 28
+-- novembre) :
+-- classSameBins : classes reconnues sur l'allure ramenée aux mêmes endroits pour toutes les voitures (src/classes.lua) ;
+-- false : moyenne des seuls endroits appris (règle d'avant).
+-- yieldLostGrace : en course, cession au drapeau bleu ou à une classe : suiveur absent de la perception perdu seulement
+-- après K.targetLostGrace s (src/director.lua).
+-- yieldPathGuard, yieldPathTime, yieldPathMargin : en course, une IA qui cède ne revient pas vers la trajectoire devant
+-- une voiture qui arrive derrière (au moins K.rearMinSa km/h plus vite, là dans yieldPathTime s) dans le chemin du retour
+-- (de ce côté, à moins de la distance à parcourir plus yieldPathMargin m), au plus 2 fois la durée maximale de cession.
+for key,value in pairs({classSameBins=true,yieldLostGrace=true,yieldPathGuard=true,yieldPathTime=3,yieldPathMargin=2}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 27, course du pilote du 29 novembre : point de freinage du premier tour appris en pleine ligne droite des
+-- stands sur le frein léger d'une IA 3 s après le feu vert, 80 -> 67 km/h puis réaccélération ; la suite libre en ligne
+-- droite et la fronde s'y fermaient à chaque tour ; décision du pilote du 29 novembre) :
+-- firstLapLaunchReal, firstLapRealDrop, firstLapRealPct : premier tour attentif d'un départ arrêté (feu vert, extinction
+-- des feux d'un départ arrêté), jusqu'au premier vrai freinage de chaque IA (vitesse tombée d'au moins firstLapRealDrop
+-- km/h et d'au moins firstLapRealPct de la vitesse du début du freinage, frein encore appuyé) : le point de freinage
+-- d'un début de freinage libre est posé tout de suite comme avant, et retiré si le frein est relâché avant ce vrai
+-- freinage (src/firstlap.lua). Ensuite, relances et départ lancé : règle d'avant. false : règle d'avant.
+for key,value in pairs({firstLapLaunchReal=true,firstLapRealDrop=25,firstLapRealPct=0.15}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 28, même course : ce frein léger posait aussi le premier freinage du peloton du départ, les voitures
+-- derrière y perdaient leur lancement libre ; décision du pilote du 29 novembre) : startPackReal : départ arrêté (feu
+-- vert, extinction des feux), premier freinage du peloton (src/director.lua) posé tout de suite comme avant, retiré si
+-- l'IA qui l'a posé relâche le frein avant un vrai freinage (mêmes marges que la passe 27 : FirstLap.realBrake) ; les
+-- voitures qui ne l'avaient pris que de lui reprennent leur lancement. false : règle d'avant.
+for key,value in pairs({startPackReal=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 29, course du pilote du 29 novembre au soir : creux de pédale d'AC de 0,15 s au milieu d'un vrai premier
+-- freinage, 239 -> 52 km/h, pris pour un frein léger relâché) : firstLapReleaseHold : passes 27 et 28, un frein relâché
+-- (pédale de l'IA au plus K.ruleBrake) ne compte qu'après firstLapReleaseHold s ; pédale reprise avant : le même
+-- freinage continue, vitesse comptée depuis son début (FirstLap.brakeHeld, src/firstlap.lua et src/director.lua).
+for key,value in pairs({firstLapReleaseHold=0.3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 30, décision du pilote du 30 novembre) : AI Line Studio, app de la suite (src/ails.lua) : ailsSupport :
+-- installée (apps/lua/<ailsFolder>/manifest.ini, vu une fois au lancement), le fichier des zones du circuit est relu à
+-- sa demande (clé ac.store ailsReloadKey relue toutes les ailsPoll s, message du canal partagé ailsChannel), ses zones
+-- (note commençant par ailsTag) restent dans le fichier quand l'app l'enregistre, et chacun de ses bonjours reçoit une
+-- réponse (au plus une toutes les ailsAckGap s, au plus ailsHelloQueue en attente) ; textes de plus de ailsTextMax
+-- octets ignorés ; ailsLinesKey : état des lignes qu'elle donne aux IA, relu avec la clé de rechargement, noté au
+-- journal seulement (une ligne au plus toutes les ailsLinesGap s ; décision du pilote du 30 novembre). false, ou AI Line
+-- Studio absente : rien de tout cela (comme avant).
+-- 2.0.6 (passe 31, course du pilote du 30 novembre, décision du pilote du 30 novembre) : unfitTow : une IA jugée hors
+-- d'état de rouler (« ne peut plus rouler », src/incidents.lua) le reste jusqu'à son dépannage, qu'elle reparte, se
+-- traîne ou que l'incident finisse ; dépannée jusqu'à son stand dès que la piste le permet, au plus unfitTowMax s après
+-- le verdict ; en course, règles qui neutralisent : neutralisation aussitôt (VSC en F1), où qu'elle soit, seulement pour
+-- une IA cassée (moteur, suspension, boîte ; une IA intacte qui ne repart pas : dépannée sans neutralisation, réparée,
+-- décision du pilote du 30 novembre, Q2). Déplacement de CSP absent, ou false : comme avant.
+for key,value in pairs({unfitTow=true,unfitTowMax=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 32, décisions du pilote du 30 novembre) :
+--  firstLapLearnQuiet : premier tour attentif coupé : points de freinage du premier tour appris quand même, sans
+--   effet de pilotage (src/firstlap.lua M.learnArm) ; false : aucun point appris (comme avant) ;
+--  dangerKeptStartOnly : zone dangereuse gardée (fichier du circuit, ou gardée pendant le lancement) : plafond et
+--   vitesse de repli seulement dans la fenêtre du départ, du premier tour et des relances (t.hotspotPause, la même
+--   que celle où ces zones naissent) ; ensuite aucun plafond ; zones armées, comptées, gardées et vieillies comme avant ;
+--  dangerKeptTailNoLearn : aucune allure apprise après le point d'une zone gardée, dans son étendue (plus d'allure
+--   apprise sous le plafond du repli, rabotée de 4 % à chaque endroit suivant) ;
+--  yellowDismissedNoHold : voiture écartée par l'app (arrêtée hors piste, loin de la trajectoire) : zone jaune fermée
+--   à la fin de l'incident, sans la tenue p.yellowHold ; toute autre tenue inchangée.
+for key,value in pairs({firstLapLearnQuiet=true,dangerKeptStartOnly=true,dangerKeptTailNoLearn=true,yellowDismissedNoHold=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 33, décision du pilote du 30 novembre, Q3 b) :
+--  dangerKmhFromFleet : vitesse de repli d'une zone gardée (z.kmh) jamais prise à l'armement (allure de la flotte du
+--   premier tour, là où l'accident ralentit tout le monde) ; prise une fois, à la médiane de dangerFillPasses passages
+--   de voitures libres au point de la zone (conduite libre, comme l'allure apprise), hors de la fenêtre du départ,
+--   jamais le premier passage d'une voiture dans le lancement (premier tour, tour de sortie) ;
+--   zone sans vitesse : règle « allure inconnue » (plafond sur l'allure connue à l'endroit, sinon aucun) ; false :
+--   comme avant (allure de la flotte à l'armement, ou dès qu'elle est connue) ;
+--  dangerFillStep : déplacement (m) au-delà duquel un passage n'est pas compté (téléportation, image très lente).
+for key,value in pairs({dangerKmhFromFleet=true,dangerFillPasses=3,dangerFillStep=100}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 34, suite de la passe 33, décision du pilote du 30 novembre, Q4 a) : dangerBirthFallback : zone gardée née
+--  dans la fenêtre d'un départ (nouvelle, pas une zone retrouvée) : allure de la flotte à son point à l'armement, ou dès
+--  qu'elle y est connue, en vitesse de repli (z.birthKmh, jamais enregistrée) jusqu'à la fin de cette fenêtre ; le
+--  fichier garde la seule vitesse des passages libres ; false : comme la passe 33.
+for key,value in pairs({dangerBirthFallback=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 33, essais et qualifications du 30 novembre, décision du pilote du 30 novembre) : qualiOutYield : IA pas
+--  lancée qui cède à une voiture lancée (s.yieldQuali) : baisse du tour de chauffe ou de refroidissement jamais rendue
+--  pendant la cession (src/quali.lua M.relax) ; cession tenue tant que la voiture lancée est derrière, dans la portée de
+--  la cession et encore lancée (ni durée maximale avant deux fois elle, ni « ne se rapproche plus », ni « bloqué
+--  derrière » ; absente : après targetLostGrace s) ; retour vers la ligne gardé contre une voiture qui arrive (comme en
+--  course) ; côté réglé pris par la voiture lancée qui arrive : l'autre ; affichage du niveau après la baisse du tour
+--  de chauffe (essais et qualifications) ; false : comme avant.
+for key,value in pairs({qualiOutYield=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 34, essais du pilote du 30 novembre : résultats d'AC remplis de tours fictifs quand le joueur quitte la
+-- session ; décision 4 du pilote) : bestLapLog : essais, qualifications et course : une ligne à chaque nouveau meilleur
+--  tour personnel d'une IA, seulement un tour vraiment roulé sous les yeux de l'app (passage de la ligne vu au début et à
+--  la fin, compteur de tours +1, ni stands, ni déplacement, ni tour invalidé par AC, voiture vue sans interruption de
+--  plus de bestLapGap s), avec le niveau, le grip et la prudence écrits, moyennés en virage ; meilleur tour réel du
+--  plateau dans le résumé de la minute ; false : rien ;
+--  bestLapTol : écart (s) toléré entre la durée du tour mesurée par l'horloge de l'app et le temps d'AC ;
+--  bestLapWait : attente (s) du temps d'AC après le passage de la ligne.
+for key,value in pairs({bestLapLog=true,bestLapTol=1,bestLapWait=2,bestLapGap=0.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 35, course multiclasse d'un joueur du 28 novembre : IA dépannées jamais reparties de leur stand ; décision du
+-- pilote du 1er décembre) : towBackLog : IA dépannée par l'app (ou revenue à son emplacement sans sortir de la voie des
+--  stands), protégée du renvoi d'AC jusqu'à sa sortie de la voie (src/engine.lua, M.towBack), encore dans la voie
+--  towBackLog s après la dernière retenue de l'app : une ligne de diagnostic, une fois ;
+--  runsLiftLead : essais et qualifications, demande d'arrêt de l'app levée runsLiftLead s avant la fin de l'attente prévue
+--  à l'emplacement, voiture encore retenue (src/runs.lua) ; au moins une période de la demande (K.weatherPeriod).
+for key,value in pairs({towBackLog=90,runsLiftLead=2}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.6 (passe 35b, décision du pilote du 2 décembre, Q1 b) : towGapNoRetire : IA intacte immobilisée qui attend un
+--  dépannage de l'app, protégée du renvoi d'AC jusqu'au dépannage, au plus K.rejoinNoRetireMax s d'immobilité
+--  (src/engine.lua, M.towBack) ; false : comme la passe 35.
+for key,value in pairs({towGapNoRetire=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({ailsSupport=true,ailsFolder='AILineStudio',ailsReloadKey='AILineStudio.reload',ailsChannel='VC_SUITE_SYNC_V1',ailsTag='[AILS]',ailsPoll=1,ailsAckGap=1,ailsHelloQueue=4,ailsTextMax=256,ailsLinesKey='AILineStudio.lines',ailsLinesGap=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
 return M

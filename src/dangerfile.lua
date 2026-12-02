@@ -75,12 +75,14 @@ function M.junctionSeen(t,spline,length)
 end
 -- Point difficile armé ou relevé pendant ce lancement (src/incidents.lua) : zone créée, ou zone gardée retrouvée
 -- (à DF.mergeMeters m près) : incident compté, calme remis à zéro, niveau 2 si elle avait déjà servi un lancement.
+-- 2.0.6 (passe 25) : zone ignorée (z.flat, IA à fond à cet endroit, posé par src/engine.lua) : jamais retrouvée, aucun
+-- incident compté (son calme continue de monter à chaque lancement, oubliée après DF.drop lancements calmes).
 function M.armed(t,spline,length,level,kmh,date)
  if length<=0 then return end
  for k=1,t.n do
   local z=t.zones[k]
   local d=math.abs(((spline-z.spline+0.5)%1)-0.5)*length
-  if d<=DF.mergeMeters then
+  if d<=DF.mergeMeters and not z.flat then
    z.count=math.min(1e6,z.count+1)
    if z.quiet>0 or z.sessions>0 then z.level=2 end
    z.level=math.max(z.level,level or 1); z.quiet=0
@@ -96,18 +98,22 @@ function M.armed(t,spline,length,level,kmh,date)
  table.sort(t.zones,function(a,b) return a.spline<b.spline end)
  return z
 end
+-- 2.0.6 (passe 34, suite de la passe 33, Q4 a) : vitesse de repli d'une zone : la sienne (gardée dans le fichier), sinon
+-- celle de sa naissance (z.birthKmh, lancement de sa naissance seulement, posée par src/engine.lua, jamais enregistrée).
+function M.kmhOf(z) local v=z.kmh or 0; if v>0 then return v end return z.birthKmh or 0 end
 -- Part retirée à l'endroit spline et allure de repli de la zone (km/h, 0 : aucune) ; before / after : étendue de la
 -- zone (m) devant et après sa position, pct : parts par niveau (src/incidents.lua, DK).
 -- Affinage 1.64 s1 : troisième valeur, position de la zone retenue devant la voiture (m ; négative : zone dépassée).
+-- 2.0.6 (passe 25) : zone ignorée (z.flat) : jamais appliquée.
 function M.cut(t,spline,length,before,after,pct)
  local cut,kmh,at=0,0,0
  if t.n==0 or length<=0 then return 0,0,0 end
  for k=1,t.n do
   local z=t.zones[k]
   local ahead=(((z.spline-spline)+0.5)%1-0.5)*length
-  if ahead<=before and ahead>=-after then
+  if ahead<=before and ahead>=-after and not z.flat then
    local p=pct[z.level] or pct[1]
-   if p>cut then cut=p; kmh=z.kmh or 0; at=ahead end
+   if p>cut then cut=p; kmh=M.kmhOf(z); at=ahead end
   end
  end
  return cut,kmh,at

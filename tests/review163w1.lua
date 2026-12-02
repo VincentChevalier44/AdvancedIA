@@ -92,17 +92,28 @@ end
 
 -- Dans le sillage à 9 m : attaque poussée gardée au-delà de K.pushMax s (jusqu'à K.pushMaxRace s), toujours sans
 -- déboîter loin du point de freinage (avant : déboîtement à 9 m et attaque poussée finie après 10 s).
+-- 2.0.6 q (étude 14, accord du pilote du 25 novembre : « Oui, relatif ») : avec le niveau relevé de 2 %, le seuil absolu
+-- 1,02 pouvait être atteint sans l'attaque poussée ; même scène, même image, sans elle (K.pushLevel=0) : niveau L0 ;
+-- l'attaque poussée doit donner au moins L0+0,02 (seuil absolu 1,02 gardé).
 tests.LOCK_ATTACK_PUSH_TOW_163=function()
  for _,sign in ipairs({1,-1}) do
-  local seen=false
-  chase(sign,9,30,{0.999},function(e,s,t)
-   if s.pushAt and e.time-s.pushAt>=K.pushMax+4 then
-    assert(s.state=='OVT_ARM',sign..': still in the wake ('..s.state..')')
-    assert((e.commands[2].level or 0)>=1.02,sign..': attack push kept ('..tostring(e.commands[2].level)..')')
-    seen=true; return true
-   end
-  end)
+  local function run(push)
+   local saved=K.pushLevel; if not push then K.pushLevel=0 end
+   local seen,level,state=false,0,nil
+   local ok,err=pcall(chase,sign,9,30,{0.999},function(e,s,t)
+    if s.pushAt and e.time-s.pushAt>=K.pushMax+4 then seen=true; level=e.commands[2].level or 0; state=s.state; return true end
+   end)
+   K.pushLevel=saved
+   if not ok then error(err,0) end
+   return seen,level,state
+  end
+  local seen,level,state=run(true)
   assert(seen,sign..': scene reached the long push')
+  assert(state=='OVT_ARM',sign..': still in the wake ('..tostring(state)..')')
+  assert(level>=1.02,sign..': attack push kept ('..tostring(level)..')')
+  local seen0,level0=run(false)
+  assert(seen0,sign..': same scene without the push reached the same moment')
+  assert(level>=level0+0.02,sign..': attack push kept ('..level..', '..level0..' without the push)')
  end
 end
 

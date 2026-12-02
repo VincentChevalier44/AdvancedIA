@@ -7,6 +7,9 @@ local Zones=require('src/zones')
 -- Beta 1.62 : tables de données regroupées dans D (limite de 200 locales de module de LuaJIT).
 local D={}
 D.zoneKinds={'nomove','caution','attack'}
+-- 2.0.6 g (relecture) : zones d'attaque écrites dans le fichier du circuit (Zones.encode : toutes celles du pilote, puis
+-- les apprises confirmées ou coupées), celles que Zones.decode compte jusqu'à K.attackMax.
+D.attackSaved=function(zones) local n=0; for i=1,#zones do local z=zones[i]; if z.kind=='attack' and z.source=='user' then n=n+1 end end; for _,z in ipairs(zones.learnt or {}) do if z.kind=='attack' and ((z.sessions or 0)>0 or z.off) then n=n+1 end end; return n end
 local Engine=require('src/engine')
 local Caps=require('src/caps')
 local Adapter=require('src/applier')
@@ -120,6 +123,8 @@ local function texts(v)
  -- Textes et mesures de la fenêtre refaits à la prochaine image (Beta 1.35) : textes mémorisés (v.memo), ligne des
  -- panneaux lumineux du diagnostic, place à rejoindre de l'overlay.
  v.setupFor=nil; v.memo={}; v.placeSlot=nil; v.placeMeters=nil; v.lightOpts={}; v.activeFor=nil
+ -- 2.0.6 i (relecture, tour 3) : avertissement de SpotterEnginer refait aussi (il gardait la langue d'avant).
+ v.companionFor=nil
 end
 function M.new(e,host,calibration,dirty)
  local v={e=e,host=host,calibration=calibration,dirty=dirty,open={patternRows=true},controls={},logFilter=1,patternInvalid=false,category='general',keptRules={},
@@ -494,15 +499,16 @@ local function split(v,key,list,view)
 end
 -- Réglages d'une section en sous-groupes, sur deux colonnes si la largeur le permet ; renvoie le bas du contenu.
 -- single (Beta 1.38) : une seule colonne (couleurs et durées des panneaux lumineux, maquette).
-local function groupColumns(v,key,list,view,p,x,y,w,lockedKey,single)
+-- 2.0.6 t (passe 17) : live (section décochée) : intertitres encore appliqués (Groups.liveOff) ; les autres voilés un à un.
+local function groupColumns(v,key,list,view,p,x,y,w,lockedKey,single,live)
  local two=w>=560 and not single
  local cw=two and (w-18)/2 or w
  local cols=split(v,key,list,view)
  local yl,yr=y,y
  v.groupShown=v.groupShown or {}
  for i,group in ipairs(list) do
-  if two and cols[i]==2 then yr=yr+(yr>y and 8 or 0); yr=yr+drawGroup(v,group,view,p,x+cw+18,yr,cw,v.groupShown,lockedKey)
-  else yl=yl+(yl>y and 8 or 0); yl=yl+drawGroup(v,group,view,p,x,yl,cw,v.groupShown,lockedKey) end
+  if two and cols[i]==2 then yr=yr+(yr>y and 8 or 0); local top=yr; yr=yr+drawGroup(v,group,view,p,x+cw+18,yr,cw,v.groupShown,lockedKey); if live and not live[group.id] then W.rect(x+cw+16,top,cw+4,yr-top,W.colors().veil) end
+  else yl=yl+(yl>y and 8 or 0); local top=yl; yl=yl+drawGroup(v,group,view,p,x,yl,cw,v.groupShown,lockedKey); if live and not live[group.id] then W.rect(x-2,top,cw+4,yl-top,W.colors().veil) end end
  end
  return math.max(yl,yr)
 end
@@ -1119,7 +1125,10 @@ local function sectionContent(v,e,group,view,p,x,top,w,listKey,controls)
   -- Jaune natif du HUD remplacé par les panneaux lumineux seulement sur un circuit équipé, section Panneaux lumineux
   -- cochée pour le profil affiché (ailleurs il sert encore) ; sa note est sous sa ligne.
   local locked=group=='accidents' and C.on(p,'lights') and v.host.trackLights==true and 'yellowHud' or nil
-  y=groupColumns(v,idOf(listKey,view),list,view,p,x,y,w,locked,group=='lights')
+  -- 2.0.6 t (passe 17) : onglet Général décoché : « Début de session » toujours appliqué (profils où il se montre), jamais voilé.
+  -- 2.0.6 u (passe 18) : seulement si une autre section est cochée (C.any ; sinon moteur au repos, rien d'appliqué).
+  local live=not C.on(p,group) and C.any(p) and not C.hidden(view,'pitExitSpread') and Groups.liveOff[group] or nil
+  y=groupColumns(v,idOf(listKey,view),list,view,p,x,y,w,locked,group=='lights',live)
   listBottom=y
   if group=='rules' and v.rulesView=='safety' then y=safetyBlock(v,e,x,y+12,w) end
   if group=='endurance' then y=patternBlock(v,p,x,y+12,w) end
@@ -1128,7 +1137,7 @@ local function sectionContent(v,e,group,view,p,x,top,w,listKey,controls)
  end
  -- Voile (maquette, Beta 1.39) : seulement la liste des réglages et l'état du circuit ; ni la légende, ni les
  -- personnalités, motifs et base des voitures.
- if not C.on(p,group) then W.rect(x-2,from,w+4,listBottom-from,W.colors().veil) end
+ if not C.on(p,group) and not (Groups.liveOff[group] and C.any(p) and not C.hidden(view,'pitExitSpread')) then W.rect(x-2,from,w+4,listBottom-from,W.colors().veil) end
  return bottom-top
 end
 -- Langue de l'interface : textes de la fenêtre et du panneau de drapeaux refaits aussitôt ; choix enregistré.
@@ -1909,7 +1918,7 @@ local function sectionPane(v,e,group,view,p,opts)
  y=y+dh+6
  if group=='lights' then y=activeFor(v,e,ix,y,iw) end
  -- Section décochée pour ce profil (Beta 1.38) : message en tête du volet, contenu grisé dessous.
- if group~='overlay' and not C.on(p,group) then y=y+W.message(group=='rules' and L.rulesOff or L.sectionOff,ix,y,iw,'wn')+6 end
+ if group~='overlay' and not C.on(p,group) then y=y+W.message(group=='rules' and L.rulesOff or group=='general' and C.any(p) and not C.hidden(view,'pitExitSpread') and L.generalOff or L.sectionOff,ix,y,iw,'wn')+6 end
  -- Confirmation de la réinitialisation de cette section seulement (onglet Réglages ; l'onglet Règles de course a la
  -- sienne) : jamais un autre message (accueil, arrivé par un lien des points à vérifier).
  if v.tab=='settings' and v.resetGroup==group and v.presetMessage~='' and v.presetMessage==v.resetText then y=y+W.message(v.presetMessage,ix,y,iw,'ok')+6 end
@@ -2071,7 +2080,9 @@ local function aiRaceBlock(e,x,y,w)
  if n==0 then return y end
  local c=W.colors()
  local h=40+n*18
- if W.visible(y,h) then W.panel(x,y,w,h); W.heading(L.aiRaceHeading,x+12,y+7,w-24,L.aiRaceNote,'body',c.label) end
+ -- 2.0.6 l (relecture, tour 6, R) : panneau toujours dessiné (découpé, comme les autres panneaux de l'onglet) ; avant :
+ -- seulement le bloc entier visible, ses lignes dessinées sur le fond nu tant qu'il dépassait du bas.
+ W.panel(x,y,w,h); if W.visible(y+7,24) then W.heading(L.aiRaceHeading,x+12,y+7,w-24,L.aiRaceNote,'body',c.label) end
  local ry=raceRows(a,x,y+34,w,c)
  raceRows(b,x,ry,w,c)
  return y+h+GAP
@@ -2142,7 +2153,9 @@ local function diagnosticTab(v,e,host)
   local zx=x+22+half; local zw=(half-4)/2
   if frame then
    if W.button('mark_start',L.markStartShort,zx,y+40,zw,26,e.zoneStart>=0,v.tips.ui.markStart) and frame.player>0 then e.zoneStart=frame.cars[frame.player].spline end
-   if W.button('mark_end',L.markEndShort,zx+zw+4,y+40,zw,26,false,v.tips.ui.markEnd) and e.zoneStart>=0 and frame.player>0 and #e.zones<K.maxZones then
+   -- 2.0.6 g (relecture) : zone d'attaque refusée quand le fichier en garde déjà K.attackMax (avant : marquée et
+   -- enregistrée, puis écartée sans un mot au lancement suivant).
+   if W.button('mark_end',L.markEndShort,zx+zw+4,y+40,zw,26,false,v.tips.ui.markEnd) and e.zoneStart>=0 and frame.player>0 and #e.zones<K.maxZones and not (D.zoneKinds[e.zoneKind or 1]=='attack' and D.attackSaved(e.zones)>=K.attackMax) then
     -- Beta 1.61 (tranche A) : zone du pilote, du genre choisi ; « sans manœuvre » comme avant.
     local kind=D.zoneKinds[e.zoneKind or 1] or 'nomove'
     local nomove=kind=='nomove'
@@ -2411,6 +2424,9 @@ local function windowSetup(v)
  v.sectionsFor=nil; v.warnCountFor=nil; v.customCountFor=nil; v.bytesFor=nil; v.noteFor=nil; v.patternCountFor=nil; v.modFor=nil
  v.updateVersions=nil; v.updateHeaderFor=nil; v.updateAlertFor=nil; v.updateReportFor=nil; v.rollbackFor=nil; v.flashFor=nil; v.cspFor=nil; v.journalFor=nil; v.perfFor=nil
  v.scaleFor=nil; v.opacityFor=nil; v.contentFor=nil; v.infoFor=nil; v.seedFor=nil; v.gripFor=nil; v.guardKind=nil
+ -- 2.0.5 d (relecture) : échelle de la fenêtre (marque décimale de la langue) et avertissement des demandes d'arrêt
+ -- ignorées : refaits aussi au changement de langue (ils gardaient la langue d'avant).
+ v.windowScaleFor=nil; v.pitIgnoredFor=nil
 end
 -- Affinage 1.64 i1 (décision du pilote) : fenêtre ouverte en jeu (barre des apps d'AC) : vue compacte (profil et
 -- préréglage, IA gérées et état, drapeau en cours, overlay, vue complète) ; un onglet cliqué ouvre la vue complète.
@@ -2438,11 +2454,16 @@ D.compactView=function(v,e)
  y=y+12
  W.text(L.ingameTitle,cx,y,14,c.text,'display'); y=y+26
  y=D.compactRow(L.ingameProfile,L.profiles[e.profile] or tostring(e.profile),cx,y,cw,c.text)
- y=D.compactRow(L.ingamePreset,v.loadedName or '-',cx,y,cw,c.text)
+ -- 2.0.6 l (relecture, tour 6, R) : « - » sans préréglage chargé (v.loadedName vaut alors '', jamais nil).
+ y=D.compactRow(L.ingamePreset,v.loadedName~='' and v.loadedName or '-',cx,y,cw,c.text)
  local key=stateKey(e)
- y=D.compactRow(L.ingameAI,string.format(L.ingameAIValue,aiCars(e),L.pillStates[key] or key),cx,y,cw,key=='ready' and c.ok or c.text)
+ -- 2.0.6 l (relecture, tour 6, R) : texte de la puce d'état de l'en-tête (headerBar, juste avant), profil compris ; avant :
+ -- « ACTIF · » seul, avec un séparateur pendant.
+ y=D.compactRow(L.ingameAI,string.format(L.ingameAIValue,aiCars(e),v.pillText or L.pillStates[key] or key),cx,y,cw,key=='ready' and c.ok or c.text)
  local panel=e.panel
- local flag=panel and panel.title~=nil and panel.title~='' and panel.title or L.ingameNoFlag
+ -- 2.0.6 l (relecture, tour 6, R) : drapeau fini (kind 'none') ou information passée : « Aucun », comme l'overlay
+ -- (Panel.visible) ; avant : le titre du dernier drapeau restait affiché.
+ local flag=panel and Panel.visible(panel,e.g,e.time) and panel.title~=nil and panel.title~='' and panel.title or L.ingameNoFlag
  y=D.compactRow(L.ingameFlag,flag,cx,y,cw,c.text)
  y=y+8; W.rect(cx,y,cw,1,c.ruleSoft); y=y+10
  local overlayOn=e.g.overlayEnabled~=false
@@ -2468,6 +2489,9 @@ end
 local function drawWindow(v,e,host)
  windowSetup(v)
  if v.ingame and not v.ingameFull then
+  -- 2.0.6 i (relecture, tour 3) : refaites au changement de langue (elles gardaient la langue d'avant). Jamais vidées
+  -- dans texts() : le clic de langue a lieu dans headerBar, entre cette ligne et D.compactView.
+  if v.ingameTipsLang~=Locale.current then v.ingameTipsLang=Locale.current; v.ingameTips=nil end
   v.ingameTips=v.ingameTips or {overlay=wrap(L.ingameOverlayTip),full=wrap(L.ingameFullTip),desk=wrap(D.desk.text(e.g,'tip')),move=wrap(L.overlayHint),recenter=v.tips.ui.overlayRecenter}
   local tab=v.tab
   headerBar(v,e)
@@ -2881,7 +2905,9 @@ local function sessionStrip(v,colors,e,p,y,w,u)
   font('body',false)
   limit=limit-mw-14*u
  end
- if not e.g.overlaySession then return end
+ -- 2.0.6 i (relecture, tour 3) : overlay coupé (messages d'AC encore masqués par CSP) : le message seul, jamais les
+ -- valeurs de session (la case de session d'AC est rendue).
+ if not e.g.overlaySession or e.g.overlayEnabled==false then return end
  -- Largeurs mesurées par police (libellés, puis valeurs), puis dessin : quatre poussées de police en tout.
  local ls,vs=10*u,13*u
  local n=hud.stripCount; local widths=v.stripWidths
@@ -3160,16 +3186,19 @@ local function hudContent(v,win)
   if moving or sizing or lineMoving or zoneMoving then
    local d=ui.mouseDelta()
    local l=D.desk.layout(g,win.desk)
+   -- 2.0.6 i (relecture, tour 3) : position glissée jamais sous 0 (bord gauche ou haut de l'écran) ; -1 et moins y valent
+   -- « position par défaut » (src/desktops.lua : panneau recentré, élément rattaché) ou sont refusés (overlayX/Y).
+   local nx,ny=math.max(0,win.x+d.x),math.max(0,win.y+d.y)
    if lineMoving then
     -- Ligne de session glissée : détachée sur ce bureau, le panneau reste où il était.
-    D.desk.setLayout(g,win.desk,win.x,win.y+win.lineH,win.x+d.x,win.y+d.y)
+    D.desk.setLayout(g,win.desk,win.x,win.y+win.lineH,nx,ny)
    elseif zoneMoving then
-    D.desk.setPlace(g,win.desk,zoneMoving.key,win.x+d.x,win.y+zoneMoving.y0+d.y)
+    D.desk.setPlace(g,win.desk,zoneMoving.key,nx,math.max(0,win.y+zoneMoving.y0+d.y))
    elseif moving then
-    if win.desk==nil then g.overlayX=win.x+d.x; g.overlayY=win.y+d.y
-    elseif win.key=='line' then D.desk.setLayout(g,win.desk,l.x,l.y,win.x+d.x,win.y+d.y)
-    elseif win.key~='main' then D.desk.setPlace(g,win.desk,win.key,win.x+d.x,win.y+d.y)
-    else D.desk.setLayout(g,win.desk,win.x+d.x,win.y+d.y,l.sx,l.sy) end
+    if win.desk==nil then g.overlayX=nx; g.overlayY=ny
+    elseif win.key=='line' then D.desk.setLayout(g,win.desk,l.x,l.y,nx,ny)
+    elseif win.key~='main' then D.desk.setPlace(g,win.desk,win.key,nx,ny)
+    else D.desk.setLayout(g,win.desk,nx,ny,l.sx,l.sy) end
    end
    if sizing then
     local k=math.abs(d.x)>=math.abs(d.y) and d.x/w or d.y/h

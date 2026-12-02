@@ -4,6 +4,9 @@
 --  2. départ arrêté : pédale encore enfoncée au feu vert prise pour le premier freinage, files rendues au bout de 1 s ;
 --  3. départ lancé : files jamais relevées au drapeau vert de l'app, toutes rendues à la trajectoire d'un coup.
 -- Chargé par tests/extended.lua.
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : premier tour attentif coupé par défaut) : scènes réglées par le
+-- préréglage Course : premier tour attentif coché exprès (firstLapCare=true), comme avec l'ancien défaut ; assertions
+-- inchangées.
 local F=require('tests/fixture')
 local C=require('src/config')
 local E=require('src/engine')
@@ -15,7 +18,7 @@ local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k];
 local function line(e,text) for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then return r.message end end return nil end
 -- Grille en deux colonnes : places impaires (pole) sur la trajectoire, paires à side × 5,5 m ; rangées de 8 m.
 local function grid(n,sign,before)
- local e,f=F.scene('C',n+1); C.preset('Course','C',e.profiles.C)
+ local e,f=F.scene('C',n+1); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true
  if before then before(e,f) end
  E.changed(e); E.configure(e)
  if sign then e.g.offsetSign=sign; e.g.sideSign=sign end
@@ -110,7 +113,7 @@ local LENGTH=5000
 local function slotZ(k) return -(K.gridFirst+(k-1)*K.gridPitch) end
 tests.LOCK_START_ROLLING_FILES_204=function()
  local n=61
- local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.raceStart='rolling'; e.profiles.C.startRealism=false; f.length=LENGTH
+ local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.raceStart='rolling'; e.profiles.C.startRealism=false; f.length=LENGTH
  e.g.offsetSign=-1; e.g.sideSign=-1
  local function place(i) return i==2 and 1 or i==3 and 2 or i==1 and 3 or i end
  for i=1,n do f.cars[i].position=place(i); F.place(f,i,slotZ(place(i)),0); f.cars[i].leftWidth=7.5; f.cars[i].rightWidth=7.5 end

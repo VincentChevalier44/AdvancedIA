@@ -164,7 +164,8 @@ end
 tests.REVIEW152C_WINDOW_CHECK_PERIOD=function()
  local a=bench(); local checks=0; local open=ac.isWindowOpen; ac.isWindowOpen=function(id) checks=checks+1; return open(id) end
  A.menu(a,false,0); for k=1,30 do A.menu(a,false,k/60) end
- A.menu(a,false,K.windowCheckPeriod+0.01); A.menu(a,false); assert(checks==0,'never read outside menus')
+ -- 2.0.5 c (relecture) : K.windowCheckPeriod (1 s, jamais lue par le code) supprimée : même durée, écrite ici.
+ A.menu(a,false,1.01); A.menu(a,false); assert(checks==0,'never read outside menus')
  A.menu(a,true,1); assert(checks==1,'read once when the menu opens')
  for k=1,30 do A.menu(a,true,1+k/60) end; assert(checks==1,'not every frame')
  ac.isWindowOpen=open

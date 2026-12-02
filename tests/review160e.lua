@@ -1,5 +1,8 @@
 -- Beta 1.60, tranche E : départ de la course (réglage raceStart : standing, formation, rolling ; src/formation.lua).
 -- Noms terminés par _160E. Chargé par tests/extended.lua.
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : premier tour attentif coupé par défaut) : scènes réglées par le
+-- préréglage Course : premier tour attentif coché exprès (firstLapCare=true), comme avec l'ancien défaut ; assertions
+-- inchangées.
 local F=require('tests/fixture')
 local E=require('src/engine')
 local C=require('src/config')
@@ -16,7 +19,7 @@ local function place(i) return i==2 and 1 or i==3 and 2 or i==1 and 3 or i end
 -- Course : grille arrêtée devant la ligne, puis feu vert d'AC (front montant de la session).
 local function start(n,want,setup,length)
  -- Beta 1.62 : « Realistic race » active les départs réalistes ; ces tests gardent le tour de formation de la 1.60.
- local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.raceStart=want; e.profiles.C.startRealism=false; f.length=length or LENGTH
+ local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.raceStart=want; e.profiles.C.startRealism=false; f.length=length or LENGTH
  for i=1,n do f.cars[i].position=place(i); F.place(f,i,slotZ(place(i)),0) end
  if setup then setup(e,f) end
  E.changed(e); e.gridCaps=true; F.tick(e,f,1/60)
@@ -181,7 +184,7 @@ end
 -- La relance d'un drapeau rouge ne change pas : règles de relance respectées, journal identique.
 tests.FORMATION_RED_FLAG_UNCHANGED_160E=function()
  local function relaunch(rule,want)
-  local e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); e.profiles.C.redRestart=rule; e.profiles.C.raceStart=want; f.length=LENGTH
+  local e,f=F.scene('C',4); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.redRestart=rule; e.profiles.C.raceStart=want; f.length=LENGTH
   for i=1,4 do f.cars[i].position=place(i); F.place(f,i,slotZ(place(i)),0) end
   E.changed(e); e.gridCaps=true; F.tick(e,f,1/60)
   local t=e.incidents
@@ -277,7 +280,7 @@ tests.FORMATION_BRIDGE_EDGES_160M2=function()
  end
  -- Départ lancé complet.
  local function begin(n,want,setup)
-  local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.raceStart=want; f.length=LENGTH
+  local e,f=F.scene('C',n); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true; e.profiles.C.raceStart=want; f.length=LENGTH
   for i=1,n do f.cars[i].position=place(i); F.place(f,i,slotZ(place(i)),0) end
   if setup then setup(e,f) end
   E.changed(e); e.gridCaps=true; F.tick(e,f,1/60)
@@ -311,7 +314,7 @@ tests.FORMATION_ANNOUNCE_EXTRA_160M2=function()
  local e=start(4,'formation'); assert(e.incidents.messageKind=='formation' and e.incidents.messageExtra==0,'standing start follows: 0')
  local r=start(4,'rolling'); assert(r.incidents.messageKind=='formation' and r.incidents.messageExtra==1,'rolling start follows: 1')
  -- Grille indisponible : le tour finit par un départ lancé, l'annonce le dit.
- local q,fq=F.scene('C',4); C.preset('Course','C',q.profiles.C); q.profiles.C.raceStart='formation'; fq.length=LENGTH
+ local q,fq=F.scene('C',4); C.preset('Course','C',q.profiles.C); q.profiles.C.firstLapCare=true; q.profiles.C.raceStart='formation'; fq.length=LENGTH
  for i=1,4 do fq.cars[i].position=place(i); F.place(fq,i,slotZ(place(i)),0) end
  E.changed(q); q.gridCaps=false; F.tick(q,fq,1/60); fq.started=false; F.tick(q,fq,1/60); fq.started=true; F.tick(q,fq,1/60)
  assert(q.incidents.formation and q.incidents.formationKind~='formation' and q.incidents.messageExtra==1,'grid unavailable: rolling start announced')

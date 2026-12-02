@@ -565,7 +565,10 @@ function M.update(t,e,frame,now,_dt)
    if c.checkAfter and now>=c.checkAt and not a.pit then
     c.checkAfter=false
     local w=wearOf(a)
-    if c.stopCause~='fuel' and not c.stopRed and not c.noTyreStop and t.wearTrust=='trusted' and c.stopWear>=K.strategyTyreCheckMin and w>=0 and w>c.stopWear-K.lockWearReset then
+    -- 2.0.5 c (relecture) : arrêt demandé pour les pneus sous K.strategyTyreCheckMin d'usure (réglage « usure avant
+    -- l'arrêt » bas) : pneus jugés non changés si l'usure vaut encore K.strategyTyreKeptShare de celle de l'arrêt (avant :
+    -- contrôle sauté, l'IA était rappelée à chaque tour tant que son usure n'avait pas atteint K.strategyTyreCheckMin).
+    if c.stopCause~='fuel' and not c.stopRed and not c.noTyreStop and t.wearTrust=='trusted' and w>=0 and (c.stopWear>=K.strategyTyreCheckMin and w>c.stopWear-K.lockWearReset or c.stopCause=='tyres' and c.stopWear>0 and w>=c.stopWear*K.strategyTyreKeptShare) then
      c.noTyreStop=true; c.replan=true
      U.log(e.log,now,'INFO',string.format('strategie: %s pneus non changes a l arret (usure %.0f %%) : plus d arret pour les pneus',name(a),w*100),i)
     end

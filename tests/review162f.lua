@@ -25,7 +25,9 @@ end
 tests.FORMATION_WEAVE_SPEED_162F=function()
  local lo=K.formWeaveAmp*1
  local hi=K.formWeaveAmp*K.formWeaveFastShare
- assert(K.formWeaveFullKmh<K.formWeaveFastKmh and hi<lo,'amplitude shrinks with speed')
+ -- 2.0.5 c (relecture) : bornes de vitesse que le code lit vraiment (AK, src/antics.lua ; K.formWeaveFullKmh et
+ -- K.formWeaveFastKmh, jamais lues, supprimées).
+ assert(Antics.AK.weaveFullKmh<Antics.AK.weaveFastKmh and hi<lo,'amplitude shrinks with speed')
  local e,f=F.scene('C',3); F.tick(e,f,1/60)
  local s=e.states[2]
  local t={active=true,weaving=true,form={},period={}}

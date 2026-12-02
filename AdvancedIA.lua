@@ -92,6 +92,7 @@ local Cspgui=require('src/cspgui')
 local Bridge=require('src/bridge')
 local SessionKey=require('src/sessionkey')
 local TyresKey=require('src/tyreskey')
+local Ails=require('src/ails')
 local K=Config.K
 -- Cache des traces du compilateur JIT agrandi (machine virtuelle de l'app) : avec les 1 000 traces et 512 Ko de code
 -- machine par défaut, le moteur vide et recompile tout son code toutes les une à deux minutes (pics d'image). Sans
@@ -276,7 +277,9 @@ local function cancelProbe() if host.allowed then Caps.cancelProbe(host.caps,fra
 local cooling=Cooldown.new()
 local function coolNote(level,text,index) U.log(engine.log,engine.time,level,text,index) end
 local function coolStep(dt,allowed)
- local race=allowed and engine.profile=='C' and globals.enabled==true
+ -- 2.0.6 h (relecture, tour 2) : PANIC après le drapeau à damier arrête aussi le tour de décélération (avant : la garde
+ -- restait « finished », testée avant « panic », et les IA arrivées recevaient encore vitesses et décalages).
+ local race=allowed and engine.profile=='C' and globals.enabled==true and not engine.panic
  Cooldown.step(cooling,frame,engine.states,engine.delta and engine.delta.bins,race,dt,coolNote,engine.runtimeG)
  Applier.cooldown(host,frame,cooling,engine.runtimeG,engine.time)
 end
@@ -296,13 +299,13 @@ local function anyOwned()
 end
 -- 2.0.5 c (relecture) : une voiture en piste garde encore un décalage de l'app à rendre (nouvelle mesure du sens latéral :
 -- seule attente utile ; une voiture gardée aux stands ou hors piste ne retient plus la mesure ni les commandes).
+-- 2.0.6 m (relecture, tour 7, T ; décision du pilote du 24 novembre) : même quand cette nouvelle mesure change le sens :
+-- chaque décalage garde le sens sous lequel il a été écrit (src/applier.lua, s.offsetSign) et il est rendu avec lui,
+-- côté du retour libre ; avant (2.0.5 h) : décalage tenu hors piste attendu, sans limite pour une IA échouée.
 local function offsetOwed()
- -- 2.0.5 h (relecture, tour 6, Q) : sens latéral changé par cette nouvelle mesure : un décalage tenu hors piste est
- -- attendu aussi (sinon rendu ensuite avec le nouveau sens : côté du retour vérifié à tort, retour à 0 vers un voisin).
- local change=not K.signProvisional or globals.offsetSign~=-1 or globals.sideSign~=-1
  for i=1,frame.count do
   local s,car=host.cars[i],frame.cars[i]
-  if s.owned and car.valid and not car.pit and (change or not car.offtrack) and not (s.offsetReset==true and s.offset==0) then return true end
+  if s.owned and car.valid and not car.pit and not car.offtrack and not (s.offsetReset==true and s.offset==0) then return true end
  end
  return false
 end
@@ -313,12 +316,17 @@ local function step(fn,...)
 end
 -- keepParked : fin de session, voitures garées (voiture de sécurité, réserves, IA disqualifiées) laissées à leur stand
 -- jusqu'à la session suivante ; jamais au déchargement.
+-- 2.0.6 g (relecture) : mesure du sens latéral annulée ou rendue par stop() (application pas prête : interrupteur,
+-- onglets, fin de session) : l'applicateur le sait avant sa restitution (avant : il gardait l'ancien indice, la voiture
+-- mesurée était sautée par la restitution de la voie des stands et le décalage de la mesure y restait).
+local function syncMeasure()
+ host.calibrationIndex=calibration.index
+ local i=calibration.restoredIndex
+ if i then calibration.restoredIndex=nil; local s=host.cars[i]; if s then s.offset=0; s.offsetReset=true end end
+end
 local function stop(final,keepParked)
  if host.allowed then step(cancelProbe); step(Calibration.cancel,calibration,frame,host.caps,globals,ownLat) end
- -- 2.0.5 f (relecture, relecteur G) : mesure lâchée ici (app plus prête) : l'applicateur le sait avant sa restitution
- -- (voie des stands : laneRelease ne saute plus la voiture) ; voiture rendue par la mesure : suivi remis à zéro.
- host.calibrationIndex=calibration.index; local back=calibration.restoredIndex and host.cars[calibration.restoredIndex]; calibration.restoredIndex=nil
- if back then back.offset=0; back.offsetReset=true end
+ step(syncMeasure)
  step(Applier.restore,host,frame,false,engine.time,final,keepParked); step(syncRestored); step(Applier.checkpoint,host,frame)
 end
 -- Arrêts et sanctions de la course : sauvegardés une seconde au plus après un changement, et au déchargement.
@@ -346,6 +354,65 @@ local setupLabPresent=false
 local sessionKey=SessionKey.new()
 -- 2.0.3 : clé annexe « AdvancedIA.tyres » pour SpotterEngineer (src/tyreskey.lua), écrite tant que le pont est ouvert pour lui.
 local tyresKey=TyresKey.new()
+-- 2.0.6 (passe 30, décision du pilote du 30 novembre) : AI Line Studio (src/ails.lua), seulement si elle est installée
+-- (vu plus bas, au lancement) et K.ailsSupport : relecture du fichier des zones à sa demande, ses zones gardées à
+-- l'enregistrement, une réponse par bonjour. Sans elle : rien n'est lu, écrit, envoyé ni noté de plus.
+local ails={on=false,t=Ails.new(),listener=nil}
+-- Zones du circuit chargées : la demande déjà publiée pour lui comptée comme appliquée (le fichier vient d'être lu).
+function ails.loaded(key) Ails.loaded(ails.t,key,Applier.loadText(K.ailsReloadKey)) end
+-- Relecture demandée (série serial) : fichier relu comme au chargement (Zones.decode, puis Zones.merge par
+-- Ails.reloaded), zones apprises de la mémoire gardées ; fichier absent, refusé ou d'un autre circuit : zones de la
+-- session gardées, une ligne ; jamais mis de côté (l'autre app peut être en train de l'écrire).
+function ails.reload(serial)
+ local key=frame.trackKey or ''
+ Ails.applied(ails.t,serial)
+ local text,why=Applier.trackFileRead(K.zoneFolder,key,K.maxZoneBytes)
+ local decoded,reason=nil,why=='big' and 'taille' or 'fichier absent'
+ if text then decoded,reason=Zones.decode(text,frame.track,frame.layout,frame.length) end
+ if not decoded then U.log(engine.log,engine.time,'WARN',string.format('zones: relecture pour AI Line Studio refusee (%s), zones de la session gardees (%s)',tostring(reason),key),-1); return end
+ local zones,tagged,kept=Ails.reloaded(engine.zones,decoded)
+ engine.zones=zones
+ U.log(engine.log,engine.time,'INFO',string.format('zones: relues pour AI Line Studio (serie %s) : %d du pilote dont %d AILS, %d marquee(s) gardee(s), %d apprise(s) gardee(s) (%s)',serial,#decoded.user,tagged,kept,#zones.learnt,key),-1)
+end
+-- Pas des zones (après l'enregistrement) : jamais de relecture dans l'image où le fichier des zones est écrit ; les
+-- zones relues sont en service à l'image suivante.
+function ails.zones()
+ local t=ails.t
+ if t.wrote then t.wrote=false; return end
+ local serial=Ails.pending(t,frame.trackKey or '')
+ if serial then ails.reload(serial) end
+end
+-- Enregistrement : fichier relu juste avant ; les zones d'AI Line Studio qu'il porte et que la mémoire n'a pas encore
+-- sont écrites aussi, après celles de l'app (Ails.keep : limites du fichier, zones de l'app d'abord).
+function ails.saveList(zones,key)
+ local text=Applier.trackFileRead(K.zoneFolder,key,K.maxZoneBytes)
+ local decoded=text and Zones.decode(text,frame.track,frame.layout,frame.length) or nil
+ if not decoded then return zones end
+ local list,dropped=Ails.keep(zones,decoded.user)
+ if dropped>0 then U.log(engine.log,engine.time,'WARN',string.format('zones: %d zone(s) AILS laissee(s) de cote a l enregistrement (limites du fichier, zones de l app d abord) (%s)',dropped,key),-1) end
+ return list
+end
+-- Chaque image (après le pont) : clé de rechargement relue toutes les K.ailsPoll s ; un bonjour reçu, une réponse, au
+-- plus une toutes les K.ailsAckGap s (horloge comptée en dt).
+function ails.work(dt)
+ local t=ails.t
+ local d=U.finite(dt) and dt>0 and dt or 0
+ t.wait=t.wait-d
+ if t.wait<=0 then
+  local passed=K.ailsPoll-t.wait; t.wait=K.ailsPoll; Ails.polled(t,Applier.loadText(K.ailsReloadKey))
+  -- Lignes d'AI Line Studio données aux IA : journal seulement (distances à la ligne des IA sur la spline du circuit).
+  local line=Ails.lines(t,Applier.loadText(K.ailsLinesKey),frame.trackKey or '',passed)
+  if line then U.log(engine.log,engine.time or 0,'INFO',line,-1) end
+ end
+ t.ackWait=t.ackWait-d
+ if t.hellos>0 and t.ackWait<=0 then
+  t.hellos=t.hellos-1; t.ackWait=K.ailsAckGap
+  if Applier.broadcastShared(K.ailsChannel,Ails.ackText(Config.release)) then
+   t.acked=t.acked+1
+   if t.acked==1 then U.log(engine.log,engine.time or 0,'INFO','AI Line Studio: bonjour recu, reponse envoyee (une par bonjour)',-1) end
+  end
+ end
+end
 -- Beta 1.59 : plan d'arrêt du joueur publié par SpotterEnginer (lecture seule), relu toutes les K.sePlanPeriod s.
 local sePlanAt=-math.huge
 local strategyPublished=''
@@ -369,6 +436,7 @@ local function release()
  pcall(Applier.reportCaps,host)
  -- Overlay en jeu (Beta 1.25) : case de session d'AC et messages d'origine rendus, écoute des messages close.
  pcall(UI.restoreNative,panel); pcall(messages,false); Applier.dispose(messageListener); messageListener=nil
+ Applier.dispose(ails.listener); ails.listener=nil; ails.on=false -- 2.0.6 (passe 30)
  -- Options de CSP (Beta 1.47) : laissées cochées, valeurs d'origine gardées (src/cspgui.lua).
  -- Retour arrière depuis l'app vers une version qui ne connaît pas ces options (Beta 1.52 : d'avant la Beta 1.40, ou
  -- version illisible ; avant : à chaque retour arrière) : rendues.
@@ -445,6 +513,9 @@ local function session()
  engine.pits.dirty=false; engine.penalties.dirty=false; engine.strategy.dirty=false; if engine.sanctions then engine.sanctions.dirty=false end
  for _,key in ipairs(raceKeys) do Applier.storeText(key,'') end
  host.session=nil -- Un redémarrage garde le même indice : les écritures suivies sont resynchronisées.
+ -- 2.0.6 g (relecture) : clé de SetupLab reprise de zéro aussi (tours du joueur, moyenne des tours des IA) ; avant, la
+ -- moyenne gardait les tours de la session d'avant la relance.
+ sessionKey.session=nil
 end
 -- Beta 1.32 : panneaux lumineux du circuit cherchés dans sa configuration (et drapeaux d'AC masqués relus), une fois
 -- par circuit.
@@ -531,12 +602,19 @@ local function update(dt)
  engine.gridCaps=host.caps.stop.available and host.caps.speed.available and host.caps.offset.available
  -- Beta 1.41 : retenue à la sortie des stands seulement si l'arrêt natif répond.
  engine.stopCap=host.caps.stop.available==true
+ engine.levelNative=host.caps.levelMode=='native' and not host.caps.clampProven -- 2.0.6 t (passe 17) : niveau écrit plafonné à 100 % sinon (nom des IA) ; 2.0.6 u (passe 18) : écrêtage de CSP prouvé, 100 % appliqué
  engine.pitCap=host.caps.pit.available==true
+ engine.written=host.cars -- 2.0.6 (passe 34) : niveau, grip et prudence écrits par l'applicateur (meilleurs tours des IA)
  -- Correctif 1.64 : dépannage possible (déplacement de CSP en service) pour le délai maximal du drapeau rouge.
  engine.teleportCap=host.caps.teleport.available==true
  -- Beta 1.56 : pénalité native du joueur écrite (limites de piste, option coupure des gaz), capacité disponible.
  engine.penaltyWritten=host.penaltyWritten or 0; engine.penaltyCap=host.caps.penalty.available==true
  local ready=Engine.step(engine,frame,dt)
+ -- 2.0.6 y (passe 23b) : course relancée au même indice (engine.raceGen) : drapeau noir du joueur levé et sa
+ -- disqualification oubliée, comme à une désactivation (récapitulatif de la nouvelle course sans la course d'avant).
+ -- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : clé de SetupLab reprise de zéro aussi, par sa remise à zéro
+ -- de session (src/sessionkey.lua) : avant, le dernier tour de la course d'avant restait publié comme tour bouclé.
+ if engine.raceGen~=host.raceGen then host.raceGen=engine.raceGen; if host.raceGen then Applier.releaseBlackFlag(host); sessionKey.session=nil; if not host.blackFlag then engine.penalties.disqualified=false; engine.penalties.kind='slow' end end end
  mark(2)
  -- Beta 1.61 : la prévision météo de CSP n'est lue que météo en direct en service (relecture).
  Snapshot.wxWanted=engine.run~=nil and engine.run.weatherLive==true
@@ -592,12 +670,24 @@ local function update(dt)
  local access=Applier.access(host)
  if not access then engine.guard='access'; return end
  if engine.recalibrateRequested then
-  stop()
-  -- 2.0.5 h (relecture, tour 6, Q) : tour de décélération poursuivi pendant l'attente (comme quand l'app n'est pas
-  -- prête) : son décalage est rendu dès qu'il n'est plus utile ; avant : figé, attente jusqu'à la voie des stands.
+  -- 2.0.6 n (relecture, tour 8, U) : session finie : voitures garées par l'app (voiture de sécurité, réserve, IA
+  -- disqualifiées) gardées garées, comme dans le chemin « pas prête » plus bas ; avant : relâchées à chaque image de
+  -- l'attente de « Relancer ».
+  stop(false,engine.guard=='finished')
+  -- 2.0.5 h (relecture, tour 6, Q) : attente de « Relancer » (décalage encore tenu en piste, tour de décélération d'une
+  -- IA arrivée compris) : la décélération continue, comme dans le chemin « pas prête » ; avant : figée, son décalage
+  -- jamais rendu, l'attente durait jusqu'à l'entrée de cette IA dans la voie des stands.
   if calibration.index>0 or offsetOwed() then calibration.phase='waiting_reset'; coolStep(dt,ready or engine.guard=='finished'); return end
   -- Relecture 2.0.4 (A2) : nouvelle mesure demandée : sens -1 / -1 provisoire (comme une installation neuve) au lieu de
   -- 0 / 0 ; la mesure tourne et le confirme ou le corrige, les deux files du départ restent tenues entre-temps.
+  -- 2.0.6 m (relecture, tour 7, T) : décalage encore tenu (hors piste, aux stands) dont le sens d'écriture n'est pas connu :
+  -- celui en vigueur jusqu'ici lui est donné avant le changement (rendu ensuite du bon côté).
+  if globals.offsetSign~=0 then
+   for i=1,frame.count do
+    local s=host.cars[i]
+    if s.owned and s.offset~=0 and s.offsetSign==nil then s.offsetSign=globals.offsetSign; host.recoveryDirty=true end
+   end
+  end
   if K.signProvisional then globals.offsetSign=-1; globals.sideSign=-1; globals.signProvisional=true else globals.offsetSign=0; globals.sideSign=0 end
   calibration.attempted=false; calibration.phase='waiting'
   calibration.contra=0; calibration.contraOffset=nil; calibration.contraSide=nil -- 2.0.5 b : nouvelle mesure demandée, compte des mesures contraires remis à zéro
@@ -618,6 +708,9 @@ local function update(dt)
   -- Beta 1.61 (tranche A) : fichier des zones du circuit et de son tracé (Documents\Assetto Corsa\AdvancedIA\tracks),
   -- lu après le fichier d'origine ; jamais cru (src/zones.lua, M.decode). Aucun fichier : rien ne change.
   local key=frame.trackKey or ''
+  -- 2.0.5 c (relecture) : dossier du circuit ou du tracé inutilisable comme nom de fichier (point, espace, autre
+  -- caractère) : ni zones, ni zones dangereuses, ni mémoire du circuit ne sont lues ou gardées ; dit une fois.
+  if key=='' and (frame.track or '')~='' then U.log(engine.log,engine.time,'INFO','fichiers du circuit: nom du circuit ou du trace inutilisable comme nom de fichier, rien n est lu ni garde pour ce circuit',-1) end
   if key~='' then
    local text,why=Applier.trackFileRead(K.zoneFolder,key,K.maxZoneBytes)
    if text then
@@ -631,6 +724,7 @@ local function update(dt)
     else U.log(engine.log,engine.time,'WARN',string.format('zones: fichier refuse (%s)',reason),-1); refusedAside(K.zoneFolder,key,'zones') end
    elseif why=='big' then U.log(engine.log,engine.time,'WARN','zones: fichier refuse (taille)',-1); refusedAside(K.zoneFolder,key,'zones') end
   end
+  if ails.on then ails.loaded(key) end -- 2.0.6 (passe 30) : AI Line Studio
  end
  -- Correctif 1.63 (décision du pilote) : zones dangereuses gardées par circuit, toujours (même « Mémoire des circuits »
  -- coupée) : fichier lu au chargement du circuit, vieilli d'un lancement, réécrit ; puis à chaque zone armée ou relevée.
@@ -665,6 +759,7 @@ local function update(dt)
  -- l'apprentissage (seulement avec « Mémoire des circuits »). Jamais à chaque image : sur demande.
  if engine.zoneSaveAsk then
   local ask=engine.zoneSaveAsk; engine.zoneSaveAsk=nil
+  if ails.on then ails.t.wrote=true end -- 2.0.6 (passe 30) : pas de relecture pour AI Line Studio dans cette image
   local key=frame.trackKey or ''
   -- Finition 1.61 (relecture) : rien n'est écrit sans rien à écrire (SAVE sans zone du pilote, mémoire coupée ; oubli
   -- sans zone apprise).
@@ -678,13 +773,16 @@ local function update(dt)
     zones.learnt={}; Zones.index(zones)
     U.log(engine.log,engine.time,'INFO',string.format('zones: %d zone(s) apprise(s) oubliee(s) a la demande (%s)',n,key),-1)
    end
-   local text,count=Zones.encode(zones,{track=frame.track,layout=frame.layout,length=frame.length,serial=zones.serial or 0})
+   -- 2.0.6 (passe 30) : zones d'AI Line Studio écrites dans le fichier depuis sa dernière lecture gardées.
+   local list=ails.on and ails.saveList(zones,key) or zones
+   local text,count=Zones.encode(list,{track=frame.track,layout=frame.layout,length=frame.length,serial=zones.serial or 0})
    if #text<=K.maxZoneBytes and Applier.trackFileWrite(K.zoneFolder,key,text) then
     zones.dirty=nil
     U.log(engine.log,engine.time,'INFO',string.format('zones: fichier enregistre (%d zones, %s)',count,key),-1)
    else U.log(engine.log,engine.time,'WARN','zones: enregistrement impossible',-1) end
   end
  end
+ if ails.on then ails.zones() end -- 2.0.6 (passe 30) : relecture demandée par AI Line Studio
  Applier.restore(host,frame,true,engine.time)
  syncRestored()
  local probeBefore=host.caps.probeIndex
@@ -692,6 +790,13 @@ local function update(dt)
  else cancelProbe(); Caps.mode(host.caps,engine.runtimeG) end
  local levelReport=Caps.report(host.caps,engine.runtimeG)
  if levelReport then U.log(engine.log,engine.time,'INFO',levelReport,-1) end
+ -- 2.0.6 (passe 34, qualification du 30 novembre : app activée en pleine session, aucune ligne du niveau) : app activée en
+ -- cours de session et sonde déjà faite (activation précédente, ou sonde annulée par une désactivation) : mode du niveau
+ -- redit une fois ; sonde à faire : sa propre ligne, à sa fin, suffit.
+ if engine.enabledAt==engine.time and not levelReport and host.caps.probeDone and host.caps.probeIndex==0 and Config.on(engine.p,'general') then
+  host.caps.reportedMode=host.caps.levelMode
+  U.log(engine.log,engine.time,'INFO',Caps.modeText(host.caps,engine.runtimeG),-1)
+ end
  if probeBefore==0 and host.caps.probeIndex>0 then
   local index=host.caps.probeIndex; local s=host.cars[index]; local car=frame.cars[index]
   if not s.owned then s.owned=true; s.id=car.identity or car.id; s.originalLevel=host.caps.probeOriginal; s.originalAggression=car.aiAggression end
@@ -719,6 +824,13 @@ local function update(dt)
  -- gardait K.calibrationOffset ; sens resté inconnu : rien ne le corrigeait, et la restitution de la voie des stands
  -- « rendait » ce décalage une seconde fois, par une rampe, à un jeu qui tenait déjà 0).
  if calibration.restoredIndex then local s=host.cars[calibration.restoredIndex]; calibration.restoredIndex=nil; if s then s.offset=0; s.offsetReset=true end end
+ -- 2.0.6 n (relecture, tour 8, U) : sens latéral mesuré (changé ou provisoire confirmé) : décalages encore tenus jugés
+ -- avec lui ; le sens sous lequel ils ont été écrits n'était qu'une supposition (-1 / -1 provisoire) ou une mesure plus
+ -- ancienne. Avant la ligne « sens lateral mesure », qui remet calibration.confirmed à faux.
+ if (signBefore~=globals.offsetSign or calibration.confirmed) and globals.offsetSign~=0 then
+  local sign=globals.offsetSign
+  for i=1,frame.count do local s=host.cars[i]; if s.offsetSign~=nil and s.offsetSign~=sign then s.offsetSign=sign; host.recoveryDirty=true end end
+ end
  if (signBefore~=globals.offsetSign or sideBefore~=globals.sideSign) and globals.offsetSign~=0 then U.log(engine.log,engine.time,'INFO',string.format('sens lateral mesure: %d / %d',globals.offsetSign,globals.sideSign),-1); calibration.confirmed=false end
  -- 2.0.5 b : mesure contraire à la convention d'AC, pas encore répétée K.signConfirm fois : dite, non retenue.
  if calibration.refused then U.log(engine.log,engine.time,'INFO',string.format('sens lateral: mesure contraire a la convention d AC (%s), %d sur %d, non retenue',calibration.refused,calibration.refusedCount or 0,K.signConfirm),-1); calibration.refused=nil end
@@ -729,7 +841,7 @@ local function update(dt)
   local index=calibration.index; engine.commands[index].active=false
   local s=host.cars[index]; local car=frame.cars[index]
   if not s.owned then s.owned=true; s.id=car.identity or car.id; s.originalLevel=car.aiLevel; s.originalAggression=car.aiAggression end
-  s.offset=K.calibrationOffset
+  s.offset=K.calibrationOffset; s.offsetSign=nil
   s.offsetReset=false
   if engine.time==calibration.startAt then host.recoveryDirty=true; Applier.checkpoint(host,frame) end
  end
@@ -830,6 +942,13 @@ if companionPresent or setupLabPresent or superHudPresent then
 else
  U.log(engine.log,0,'INFO','pont des apps compagnes: '..companion..' absent, pont inactif',-1)
 end
+-- 2.0.6 (passe 30) : AI Line Studio installée (son manifest.ini, vu une fois) : écoute du canal partagé (si CSP l'offre)
+-- et une ligne ; absente : rien, aucune ligne.
+if K.ailsSupport and Applier.companionInstalled(K.ailsFolder) then
+ ails.on=true
+ ails.listener=Applier.listenShared(K.ailsChannel,function(data) if not released and ails.on then Ails.message(ails.t,data) end end)
+ U.log(engine.log,0,'INFO','apps compagnes: AI Line Studio presente, zones relues a sa demande',-1)
+end
 -- Une seule fonction pour l'appel protégé : rien n'est créé à chaque image.
 local function bridgeWork()
  Bridge.beat(bridge,bridgePort.hello); Bridge.publish(bridge,bridgePort.data,engine,frame)
@@ -879,6 +998,10 @@ function script.HUMANAI__UPDATE(dt)
  mark(6)
  bridgeStep()
  mark(7)
+ if ails.on and not released then
+  local okAils,errAils=pcall(ails.work,dt)
+  if not okAils then ails.on=false; Applier.dispose(ails.listener); ails.listener=nil; U.log(engine.log,engine.time or 0,'ERROR','AI Line Studio: liaison coupee: '..tostring(errAils):sub(1,200),-1) end
+ end
  local after=before and Applier.clock(host)
  prof.at=nil
  if after then

@@ -4,15 +4,15 @@
 -- Beta 1.52 (review): panel colours keyed by their ac.FlagType value (K.flag..., src/config).
 local K=require('src/config').K
 return {
- -- Beta 1.42: AI strategy and sanctions (schema stage); sub-tables aero142, strategy142 and sanctions142 reserved for the
- -- behaviour forks.
+ -- Beta 1.42: AI strategy and sanctions (schema stage); sub-table sanctions142 (2.0.5 d: the empty sub-tables aero142 and
+ -- strategy142, never read, are removed).
  qualiOnlySetting='Practice and qualifying only: no effect in this profile.',qualifyingOnlySetting='Qualifying only: no effect in this profile.',trackDayOnlySetting='Track day only: these settings have no effect in this profile.',notInRaceSetting='Outside the race only: in the race, blue flags make cars yield.',raceOnlySetting='Race only: these settings have no effect in this profile.',
  strategyOnlyRace='Strategy, failures, breaking the tow and last-laps urgency: race only.',
  sanctionsWeekend='Sanctions: practice, qualifying and race only.',
  sanctionsPractice='Practice and qualifying: laps invalidated at the track limits and wrong way, and warnings for contacts when Collisions and blue flags: AI sanctions is on; the other sanctions apply in the race only.',
  aiRaceHeading='AI RACE',aiRaceNote='strategies and sanctions',
  throttleLabel='AI throttle limit',tyreKmLabel='AI tyre wear (virtual distance)',
- sanctionTexts={contactWarning='%s: warning, contact (%d / %d)',contactThrottle='%s: throttle cut %.0f s (contact)',warning='%s: warning, track limits (%d / %d)',lapInvalid='%s: lap invalidated (track limits)',lapNotice='%s: off the track limits (warning)',throttle='%s: throttle cut %.0f s (corner cut)',
+ sanctionTexts={contactWarning='%s: warning, contact (%d / %d)',contactThrottle='%s: throttle cut %.0f s (contact)',limitsThrottle='%s: throttle cut %.0f s (track limits)',warning='%s: warning, track limits (%d / %d)',lapInvalid='%s: lap invalidated (track limits)',lapNotice='%s: off the track limits (warning)',throttle='%s: throttle cut %.0f s (corner cut)',
   drive='%s: drive-through (%s)',stopgo='%s: %.0f s stop-and-go (%s)',time='%s: +%.0f s (%s)',served='%s: penalty served',blackFlag='%s: black flag (%s)',
   giveBack='%s must give the place back to %s',given='%s gave the place back',classification='Corrected classification: %s',
   reasons={trackLimits='track limits',cut='corner cut',jumpStart='jump start',pitSpeed='pit-lane speeding',pitExit='pit-exit line',wrongWay='wrong way',ignored='penalty not served',giveBack='place not given back',contact='contact',blueFlags='ignored blue flags'}},
@@ -24,7 +24,7 @@ return {
   causes={tyres='tyres',fuel='fuel',undercut='undercut',overcut='overcut',weather='weather',failure='failure',cover='cover',neutral='neutralisation'},
   kinds={leak='leak',battery='battery',overheat='overheating',puncture='slow puncture'},
   planNone='%s: no stop to the finish',repaired='%s: repaired in the pits'},
- aero142={},strategy142={},sanctions142={reasons={repeated='too many offences'},classRow='P%d: %s (+%.0f s, P%d in AC)'},
+ sanctions142={reasons={repeated='too many offences'},classRow='P%d: %s (+%.0f s, P%d in AC)'},
  panicShort='PANIC',resumeShort='RESUME',
  decimalMark='.',shortProfiles={J='TRACK DAY',P='PRACTICE',Q='QUALI',C='RACE',H='HOTLAP'},
  tabs={home='HOME',settings='SETTINGS',rules='RACING RULES',diagnostic='DIAGNOSTICS'},
@@ -37,6 +37,7 @@ return {
  
  patternsHeading='CLASS PATTERNS',journalHeading='SESSION LOG',
  sectionOff='Section off for this profile: its settings do not apply. Switch it on with its toggle in the list.',
+ generalOff='Section off for this profile: each AI keeps its own level and aggression from Content Manager. The session start settings (staggered pit exits, AI distribution) still apply. Switch the section on with its toggle in the list.',
  rulesOff='Racing rules are off for this profile: these settings do not apply. Switch them on with the toggle at the top left.',
  restoreShort='RESTORE DEFAULTS: ',noWarnings='Nothing to check.',
  
@@ -86,7 +87,7 @@ return {
  levelMode='Level mode: ',cspMissingFields='CSP fields missing (older version, read as absent): session %s; cars %s',probe='Above-100% check pending',levelNativePending='native (CSP 0–2), read-back pending',levelNativeRead='native (CSP 0–2), read-back: %.2f',levelNativeClamped='native (CSP 0–2), read-back capped at %.2f (grip bonus not allowed)',grip='Allow the grip bonus',brake='Front radar (light extra braking)',sectionReset='RESET SECTION',overlayReset='RESET OVERLAY',sectionResetDone='%s: profile defaults',
  awareness='Override native AI awareness',globals='Global settings',seed='Personality seed',debugLog='Detailed log',trackMemory='Track memory',
  capabilities='CSP capabilities',level='Level',aggression='Aggression',caution='Caution',offset='Offset',flash='Headlight flashes',gripLabel='Grip',brakeLabel='Braking',
- safetyCar='Safety Car: ',safetyNone='none chosen',safetyFilter='Filter the car database',safetyPick='Pick from the car database',
+ safetyCar='Safety Car: ',safetyNone='none chosen',safetyFilter='Filter the car database',
  safetyModel='Model (content/cars folder)',safetyMissing='not on the grid: add this model to the grid in Content Manager (FCY fallback).',
  safetyPhases={none='—',parked='parked in the pits',call='called: field under FCY',exit='leaving the pits: field under FCY',place='placed on track: field under FCY',out='on track',['in']='in this lap',parking='returning to the pits'},
  
@@ -96,9 +97,9 @@ return {
  capStates={present='Available, not used yet',missing='Missing',ready='Call succeeded',failures='Disabled after three failures'},speedLabel='Spacing: speed limit',rainLabel='Native wet tyres',tyresLabel='Compounds in the pits',pitLabel='Pit stop request',
  conflict='Another AI app detected (check what it does): ',enduranceSuggestion='Long session: the Endurance layer is available.',
  learn='Learn headlight flashes (6 s)',learning='For %d seconds, give several short flashes.',field='Signal: ',unlearned='not calibrated',
- event='Last event: ',signs='Sign calibration',calibrate='Rerun sign calibration',
+ event='Last event: ',signs='Sign calibration',
  calibration={waiting='Waiting for two isolated AI cars, lined up on a straight',running='Measuring',ready='Signs confirmed',waiting_reset='Reset postponed: side occupied',inconclusive='No conclusion (not enough movement, or a measurement against the usual direction still to be repeated): measured again on the next straight',aborted='Stopped for safety'},
- zones='Track zones',markStart='Mark start',markEnd='Mark end (no manoeuvres)',export='Copy zones',
+ zones='Track zones',export='Copy zones',
  
  logs='Event log',logLevels={'ALL','ERROR','WARN','INFO','DEBUG'},
  performance='Performance',runtimeTiming='Native timer unavailable; see the offline benchmark.',
@@ -134,7 +135,7 @@ return {
  mandatoryAuto='Default: mandatory stop only for races over %.0f km (the switch keeps your own choice)',mandatoryAutoOff='Default: off, %.0f km race (%.0f km or less)',mandatoryAutoOn='Default: on, %.0f km race (over %.0f km)',mandatoryManualNote='Set by you: kept whatever the race distance (a rule set goes back to the default)',pitStatus='Mandatory stop: window %s (%s) · AI compliant: %d / %d',pitStates={off='inactive',pending='pending',open='open',closed='closed'},pitSourceRules='setting',pitSourceCsp='CSP',
  pitProgressUnknown='Race progress unknown: mandatory stops suspended (maximum stint and minimum stop time still active).',
  accidentStatus='Incidents: %d | yellow zones: %d | AI stopped: %d | neutralisation: %s',redStatus='Red flag in progress: AI in the pits %d / %d.',
- deltaLabel='DELTA',deltaPill='DELTA %s',giveBack='GIVE THE POSITION BACK TO %s (%d s)',pitPill='PIT: RETURN TO THE PIT LANE',pitClosedPill='PIT LANE CLOSED',blueGap='%s s BEHIND',panelVersion='%s',drsBlocked='DRS disabled under flags',drsWet='DRS DISABLED: WET TRACK',drsLapsLeft='DRS ENABLED IN %d LAP(S)',noPassing='No overtaking',passMade='No overtaking: you passed a car!',
+ deltaLabel='DELTA',deltaPill='DELTA %s',giveBack='GIVE THE POSITION BACK TO %s (%d s)',pitPill='PIT: RETURN TO THE PIT LANE',pitClosedPill='PIT LANE CLOSED',blueGap='%s s BEHIND',drsBlocked='DRS disabled under flags',drsWet='DRS DISABLED: WET TRACK',drsLapsLeft='DRS ENABLED IN %d LAP(S)',noPassing='No overtaking',passMade='No overtaking: you passed a car!',
  penaltyNotice={jump='PENALTY: jump start, throttle cut %.0f s',delta='PENALTY: negative delta, throttle cut %.0f s',pass='PENALTY: overtake under flags, throttle cut %.0f s',dq='BLACK FLAG: disqualified after %.0f offences',red='PENALTY: did not enter the pits, throttle cut %.0f s',stop='PENALTY: mandatory stop missed, throttle cut %.0f s'},
  infractionCount=' (offences: %d / %d)',
  flagTitles={countdown='3',resumeGo='GO',start='START',rolling='ROLLING START',standing='STANDING START',lights='START LIGHTS',go='GO',jump='JUMP START',clear='TRACK CLEAR',finish='RACE OVER',red='RED FLAG',sc='SAFETY CAR',scIn='SAFETY CAR',fcy='FULL COURSE YELLOW',vsc='VIRTUAL SAFETY CAR',yellow='YELLOW FLAG',yellow2='DOUBLE WAVED YELLOW',zone='DOUBLE WAVED YELLOW',zone1='YELLOW FLAG',slippery='SLIPPERY SURFACE',native='YELLOW FLAG',blue='BLUE FLAG',green='GREEN FLAG',restart='GREEN FLAG',vscEnd='VSC ENDING',pit='MANDATORY PIT STOP',drs='DRS',black='BLACK FLAG',penalty='PENALTY',checkered='CHEQUERED FLAG',white='LAST LAP',slow='SLOW VEHICLE',slowWarn='YELLOW FLAG',warning='WARNING',meatball='CAR DAMAGED',update='UPDATE AVAILABLE'},

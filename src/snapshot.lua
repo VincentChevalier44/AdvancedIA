@@ -6,12 +6,17 @@ local function hexByte(c) return string.format('%02x',string.byte(c)) end
 -- Beta 1.60 (lot 3) : Content Manager écrit le niveau et l'agressivité de la liste des engagés à la fin du nom du pilote
 -- (« G. Tsaknis (100%, 100%) », parfois coupé par AC : « P. Müller (100% »). L'app applique ensuite ses propres valeurs :
 -- ce suffixe est faux. Nom sans ce suffixe, ou nil s'il n'en porte pas (nom laissé tel quel).
+-- 2.0.6 v (rapport d'un joueur du 25 novembre) : aussi le niveau seul, complet (« Pilote (87%) »), nombre qui suit le
+-- niveau écrit par l'app ; second retour vrai pour cette forme et pour un suffixe coupé par AC (« Pilote (87% »,
+-- « Pilote (8 ») : identité faite du nom sans ce suffixe ; forme complète à deux valeurs : faux (nom brut).
 local function stripName(name)
  -- Relecture (N4) : suffixe de Content Manager seulement après une espace (« Team(2) » reste un nom).
  local base=name:match('^(.-)%s+%(%d+%%,%s*%d+%%%)$')
- if not base then base=name:match('^(.-)%s+%(%d[%d%%,%s]*$') end
- if base and base~='' then return base end
- return nil
+ local single=false
+ if not base then base=name:match('^(.-)%s+%(%d+%%%)$'); single=base~=nil end
+ if not base then base=name:match('^(.-)%s+%(%d[%d%%,%s]*$'); single=base~=nil end
+ if base and base~='' then return base,single end
+ return nil,false
 end
 -- Beta 1.57 (Ved, Overtake : CSP 0.3.0-preview212, « en ligne » hors connexion) : une version de CSP plus ancienne n'a
 -- pas tous les champs d'ac.getSim() et d'ac.getCar() ; lire un champ absent d'une structure FFI lève une erreur, et un
@@ -34,6 +39,17 @@ local function readRequesting(raw) return raw.isRequestingPitStop end
 local function requestingPit(raw)
  if requestingKnown==nil then local ok,value=pcall(readRequesting,raw); requestingKnown=ok; return ok and value==true end
  return requestingKnown and raw.isRequestingPitStop==true
+end
+-- 2.0.6 x (passe 22, course du 27 novembre : IA endommagées à 30 km/h pendant des minutes, sans limite de l'app ;
+-- décision du pilote du 27 novembre, diagnostic d'abord) : retraite de l'IA par CSP (isRetired), lue sous protection une
+-- seule fois par lancement, comme isRequestingPitStop, et seulement pour une IA surveillée par le moteur (lente) ; champ
+-- illisible ou absent : nil (le journal dit « indisponible »).
+local retiredKnown=nil
+local function readRetired(raw) return raw.isRetired end
+local function cspRetired(raw)
+ if retiredKnown==nil then local ok,value=pcall(readRetired,raw); retiredKnown=ok and type(value)=='boolean'; if retiredKnown then return value end; return nil end
+ if not retiredKnown then return nil end
+ return raw.isRetired==true
 end
 -- Sans eux, rien à lire de la session : une vraie erreur de lecture (garde « online », genre « read »).
 local essentialSim={'carsCount','currentSessionIndex'}
@@ -80,6 +96,16 @@ local function damageValues(raw)
  return d and U.number(d[0],0,1000,0)+U.number(d[1],0,1000,0)+U.number(d[2],0,1000,0)+U.number(d[3],0,1000,0) or 0,
   sd and math.max(U.number(sd[0],0,1,0),U.number(sd[1],0,1,0),U.number(sd[2],0,1,0),U.number(sd[3],0,1,0)) or 0,
   U.number(raw.engineLifeLeft,0,K.engineLifeNew,K.engineLifeNew),U.number(raw.gearboxDamage,0,1,0)
+end
+-- 2.0.6 (passe 35b) : service d'AC à l'emplacement (plein, pneus : isRefueling, isChangingTyres), lu à part comme la
+-- demande d'arrêt, essayé une seule fois par lancement, seulement pour une IA à son emplacement ; vrai (ou nombre non
+-- nul) : en cours ; illisible ou absent : faux (src/runs.lua n'attend alors que la réparation d'AC, a.repairingNative).
+local serviceKnown=nil
+local function readService(raw) return raw.isRefueling,raw.isChangingTyres end
+local function serving(v) return v==true or type(v)=='number' and v~=0 end
+local function nativeService(raw)
+ if serviceKnown==nil then local ok,fuel,tyres=pcall(readService,raw); serviceKnown=ok; return ok and (serving(fuel) or serving(tyres)) end
+ return serviceKnown and (serving(raw.isRefueling) or serving(raw.isChangingTyres))
 end
 local function sizeRead(a)
  local size=carGet(a.index).aabbSize
@@ -203,7 +229,7 @@ end
 local SLOW={period=0.1,groups=6}
 M.SLOW=SLOW
 local function readCar(a,index,dt,lane)
- a.valid=false; a.control=false; a.player=false; a.teleport=false
+ a.valid=false; a.control=false; a.player=false; a.teleport=false; a.absent=false
  local raw=carGet(index)
  -- Champs vectoriels lus une fois : chaque lecture d'un champ structuré d'une cdata crée une référence (déchet).
  local position,look=raw and raw.position,raw and raw.look
@@ -230,7 +256,9 @@ local function readCar(a,index,dt,lane)
  else a.sideDot=0 end
  a.kmh=kmh; a.speed=U.ema(a.speed,kmh/3.6,dt,K.speedTau)
  if not a.initialized or a.teleport then a.speed=kmh/3.6; a.yawRate=0 end
- a.initialized=true; a.valid=raw.isConnected~=false and raw.isActive~=false
+ -- 2.0.6 i (relecture, tour 3) : voiture déconnectée ou absente (en ligne seulement, SDK : place vide du serveur) : non
+ -- valable, mais lue sans erreur (pas comptée dans les données rejetées).
+ a.initialized=true; a.absent=raw.isConnected==false or raw.isActive==false; a.valid=not a.absent
  local player=raw.isUserControlled==true
  a.player=player
  local control=raw.isAIControlled==true and not player and not raw.isRemote and raw.physicsAvailable~=false
@@ -242,6 +270,7 @@ local function readCar(a,index,dt,lane)
  -- essayée une seule fois par lancement : sur un CSP sans ce champ, elle n'envoie plus toutes les lectures des voitures par
  -- le chemin des champs absents.
  a.requestingPit=requestingPit(raw)
+ a.servingNative=control and inPit and nativeService(raw) or false -- 2.0.6 (passe 35b)
  local laps=raw.lapCount
  local slowAge=a.slowAge
  local slow=player or not control or a.pit or slowAge==nil or slowAge>=SLOW.period or laps~=a.slowLaps
@@ -267,18 +296,22 @@ local function readCar(a,index,dt,lane)
  -- Beta 1.24 : aussi sur une IA lente ou arrêtée (voiture cassée à évacuer aussitôt).
  -- Beta 1.28 : aussi sur une IA anormalement lente surveillée par le moteur (diagnostic).
  if not (control and (inPit or kmh<K.damageReadSpeed or a.watchDamage or a.damageScan) and pcall(damageRead,a,raw)) then a.damageBody=0; a.damageSuspension=0; a.engineLife=K.engineLifeNew; a.repairingNative=false; a.damageGearbox=0 end
+ a.cspRetired=false; if control and a.watchDamage==true then a.cspRetired=cspRetired(raw) end
+ -- 2.0.6 (passe 35) : retraite de CSP lue aussi pour une IA dépannée qu'on attend en piste (src/engine.lua, M.towBack),
+ -- dans un champ à part (a.cspRetired garde son sens : IA surveillée en piste, abandons oubliés à la course suivante).
+ a.towRetired=nil; if control and a.towWatch==true then a.towRetired=cspRetired(raw) end
  a.nativeRainTyresKnown=type(rainTyres)=='boolean'
  local outside=raw.wheelsOutside
  local outsideOK=U.finite(outside)
  a.offtrack=not outsideOK or outside>2
- -- Affinage 1.64 o1 : roues dehors (0 à 4), pour « erreur devant » (sortie large, 1 ou 2 roues dehors).
- a.wheelsOut=outsideOK and outside or 0
  local spline=raw.splinePosition
  a.splineValid=U.finite(spline) and spline>=0 and spline<=1
  a.spline=a.splineValid and spline or 0
  a.lapValid=U.finite(laps) and laps>=0 and laps%1==0
  a.lap=a.lapValid and laps or 0
  -- Beta 1.42 : roues hors des limites (0 à 4), validité du tour en cours, secteur et temps du tour (sanctions des IA).
+ -- Affinage 1.64 o1 : roues dehors lues aussi pour « erreur devant » (sortie large, 1 ou 2 roues dehors) ; 2.0.6 g
+ -- (relecture) : une première affectation, réécrite ici sans lecture entre les deux, supprimée.
  a.wheelsOut=outsideOK and math.max(0,math.min(4,math.floor(outside))) or 0
  local sector=raw.currentSector
  a.lapNowValid=raw.isLapValid~=false; a.sector=U.finite(sector) and math.max(0,math.floor(sector)) or 0
@@ -505,11 +538,17 @@ local function metaCars(s,n)
   if nameOK and type(name)=='string' then
    name=name:sub(1,K.metadataLength)
    if name~=a.rawName then
-    local base=stripName(name)
+    local base,single=stripName(name)
     a.rawName=name; a.cmSuffix=base~=nil; a.baseName=base or name; a.name=a.baseName; a.nameLv=nil; a.nameAg=nil
+    -- 2.0.6 v (rapport d'un joueur du 25 novembre : « Pilote (87%) » puis « (86%) ») : nom de l'identité sans le niveau
+    -- seul ; avant : nom brut, identité nouvelle à chaque point de niveau écrit par l'app (voiture reprise comme une
+    -- autre : niveau d'origine pris dans la valeur écrite, cliquet jusqu'à 30 % ou 110 %, jamais rendu). Suffixe coupé
+    -- par AC aussi (décision du 26 novembre : un niveau seul coupé suit aussi le niveau écrit). Forme complète à deux
+    -- valeurs de Content Manager (fixe) et nom sans suffixe : nom brut, comme avant.
+    a.idName=single and base or name
    end
   end
-  if a.id~=oldID or (a.rawName or a.name)~=oldRaw then a.identity=(a.id..'\0'..(a.rawName or a.name)):gsub('.',hexByte) end
+  if a.id~=oldID or (a.rawName or a.name)~=oldRaw then a.identity=(a.id..'\0'..(a.idName or a.rawName or a.name)):gsub('.',hexByte) end
   if not pcall(sizeRead,a) then a.length=K.length; a.width=K.width; a.lengthKnown=false end
  -- Beta 1.64, lot 1 : essieux lus tant qu'ils sont inconnus pour cette voiture (nouvelle identité : relus).
  if a.axleId~=a.identity then a.axleKnown=false; a.axleId=a.identity end
@@ -580,7 +619,7 @@ function M.read(s,dt,now,light)
    local got,raw=pcall(ac.getCar,i-1)
    if got and raw~=nil and probe('car',raw,carFields) then good,result=pcall(readCar,a,i-1,dt,s.laneWanted) end
   end
-  if not good or not result then a.valid=false; a.control=false; s.invalid=math.min(K.counterMax,s.invalid+1) end
+  if not good or not result then a.valid=false; a.control=false; if not (good and a.absent) then s.invalid=math.min(K.counterMax,s.invalid+1) end end
   if a.player and a.valid then s.player=i end
  end
  -- L'indice zéro est réservé au joueur si un mode ne publie pas isUserControlled.
@@ -741,6 +780,43 @@ function M.turnAhead(spline,length)
   if math.abs(math.atan2(cross,dot))>=K.duelTurnMin then return cross>0 and 1 or -1 end
  end
  return 0
+end
+-- 2.0.6 s (passe 16, étude 14, décision du pilote du 25 novembre : lignes calculées par l'app) : comme M.turnAhead
+-- (mêmes points, même sens, même seuil), plus la distance (m) du début du segment où le changement de cap atteint
+-- K.duelTurnMin rad (le braquage, à K.duelTurnStep m près) et le plus grand changement de cap atteint dans ce sens sur
+-- la fenêtre (rad, par rapport au premier segment). Illisible ou ligne droite : 0, nil, 0. M.turnAhead garde son
+-- propre code (les tests remplacent l'une ou l'autre).
+function M.turnInfo(spline,length)
+ if not turnVec then local ok,v=pcall(function() return vec3() end); if ok and v then turnVec=v end end
+ local probe=turnVec
+ if not probe or not length or length<=0 or not U.finite(spline) then return 0,nil,0 end
+ local n=math.floor(K.duelTurnAhead/K.duelTurnStep)+1
+ for k=0,n-1 do
+  if not pcall(ac.trackProgressToWorldCoordinateTo,(spline+k*K.duelTurnStep/length)%1,probe) or not U.finite(probe.x) or not U.finite(probe.z) then return 0,nil,0 end
+  turnPts[2*k+1]=probe.x; turnPts[2*k+2]=probe.z
+ end
+ local hx,hz=turnPts[3]-turnPts[1],turnPts[4]-turnPts[2]
+ if hx*hx+hz*hz<1 then return 0,nil,0 end
+ local turn,dist,total=0,nil,0
+ for k=2,n-1 do
+  local x,z=turnPts[2*k+1]-turnPts[2*k-1],turnPts[2*k+2]-turnPts[2*k]
+  local angle=math.atan2(hx*z-hz*x,hx*x+hz*z)
+  if turn==0 and math.abs(angle)>=K.duelTurnMin then turn=angle>0 and 1 or -1; dist=(k-1)*K.duelTurnStep end
+  if turn~=0 and angle*turn>total then total=angle*turn end
+ end
+ if turn==0 then return 0,nil,0 end
+ return turn,dist,total
+end
+-- 2.0.6 s (passe 16) : largeurs gauche et droite de la piste (m, de part et d'autre de la trajectoire IA) meters m devant
+-- la position spline (table des largeurs, sinon lecture directe) ; nil, nil si illisibles.
+function M.sidesAhead(spline,meters,length)
+ if not length or length<=0 or not U.finite(spline) or not U.finite(meters) then return nil,nil end
+ local at=(spline+meters/length)%1
+ local l,r=sidesAt(at)
+ if l then return l,r end
+ local ok,sides=pcall(ac.getTrackAISplineSides,at)
+ if ok and sides then return U.number(sides.x,0,100,0),U.number(sides.y,0,100,0) end
+ return nil,nil
 end
 -- Beta 2.0.4 (tour de formation, src/antics.lua) : courbure de la piste (1/m) autour de la voiture a et
 -- K.formWeaveLook s devant elle (la plus forte des deux), et écart latéral réel de la voiture à la trajectoire (m) ;

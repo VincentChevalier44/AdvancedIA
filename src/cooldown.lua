@@ -17,9 +17,12 @@ function M.new()
  return t
 end
 local function clear(c) c.on=false; c.cap=0; c.ref=0; c.offset=0 end
--- Voiture encore en course derrière, à moins de K.coolRoomRange m : côté libre vers lequel se décaler (-1 gauche,
--- +1 droite, 0 : rien à faire). Le côté est celui de la piste le plus large (bords connus), jamais celui d'une voiture
--- déjà à côté (Perception.occupancy).
+-- Voiture encore en course derrière, à moins de K.coolRoomRange m : côté libre vers lequel se décaler, dans le repère
+-- interne (celui du moteur et de Perception.occupancy ; 0 : rien à faire). Le côté est celui de la piste le plus large
+-- (bords connus), jamais celui d'une voiture déjà à côté (Perception.occupancy).
+-- 2.0.5 d (relecture) : la valeur écrite au jeu est le côté interne × le sens latéral (src/applier.lua, M.cooldown) et
+-- une valeur écrite positive va vers la largeur de droite (src/director.lua, src/grid.lua) : le côté de la largeur de
+-- droite est donc +1 × le sens latéral (avant : +1 quel que soit le sens, soit le côté étroit quand le sens vaut -1).
 local occ={left=false,right=false}
 local function room(frame,i,g)
  local a=frame.cars[i]; local length=frame.length
@@ -34,14 +37,14 @@ local function room(frame,i,g)
  end
  if not behind then return 0 end
  Perception.occupancy(frame.cars,frame.count,i,g,occ)
- local side=(a.rightWidth or 0)>(a.leftWidth or 0) and 1 or -1
+ local side=((a.rightWidth or 0)>(a.leftWidth or 0) and 1 or -1)*(g.offsetSign<0 and -1 or 1)
  if side<0 and occ.left or side>0 and occ.right then side=-side end
  if side<0 and occ.left or side>0 and occ.right then return 0 end
  return side
 end
 -- states : états du moteur (allure apprise, m/s par case) ; bins : cases d'allure du circuit ; race : course en cours ou
 -- finie ; dt : pas de l'image ; g : réglages globaux (sens latéral). Rend t (t.cars[i].on, .cap en km/h, .offset de
--- -1 à 1, sens canonique).
+-- -1 à 1, repère interne).
 function M.step(t,frame,states,bins,race,dt,note,g)
  t.count=0
  for i=1,frame.count do

@@ -62,11 +62,14 @@ tests.LIGHTS_YELLOW_HIDDEN_159=function()
  local q=C.validate('C',C.defaults('C')); q.lightsYellow=false; q=C.validate('C',q); assert(q.lightsYellow==true,'always on')
 end
 -- E : Général coupé : ni répartition des IA ni sorties des stands étalées par l'app.
+-- 2.0.6 t (passe 17, choix du pilote du 25 novembre) : remplacé : Général coupé, début de session toujours appliqué
+-- (verrou LOCK_START_GROUP_WITHOUT_GENERAL_206) ; écarts entre pilotes toujours coupés.
 tests.GENERAL_GATES_SPAWN_159=function()
  local p=C.defaults('J'); p.section_general=true; p.spawnMode='track'; p.pitExitSpread=50
  local on=C.effective('J',p); assert(on.spawnMode=='track' and on.pitExitSpread==50,'general on: spawn kept ('..tostring(on.spawnMode)..')')
  p.section_general=false; local off=C.effective('J',p)
- assert(off.spawnMode=='native' and off.pitExitSpread==0,'general off: native spawn, no staggered exits')
+ assert(off.spawnMode=='track' and off.pitExitSpread==50,'general off: session start still applied (pass 17)')
+ assert(off.paceSpreadPct==0 and off.aggrSpreadPct==0 and off.cautSpreadPct==0,'general off: no spread between drivers')
 end
 -- E : derniers tours, au plus 20 % de la course, au moins un.
 tests.FINAL_LAPS_SHARE_159=function()

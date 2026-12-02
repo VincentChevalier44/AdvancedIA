@@ -744,7 +744,7 @@ return function(source)
   assert(HOST.draws>=2 and HOST.fontDepth==0 and HOST.styleDepth==0 and has(HOST.panelTexts,L.flagTitles.red),'red flag drawn')
   assert(has(HOST.panelTexts,L.deltaLabel) and has(HOST.panelTexts,L.pitPill) and e.delta.kind=='red','red flag: delta box to the pits and PIT pill')
   -- Beta 1.38 (maquette) : plus de version en haut à droite de l'overlay.
-  assert(not has(HOST.panelTexts,string.format(L.panelVersion,C.release)),'no version text at the top of the flags panel')
+  assert(not has(HOST.panelTexts,C.release),'no version text at the top of the flags panel') -- 2.0.5 d : clé L.panelVersion ('%s', jamais lue par l'app) retirée
   assert(HOST.textTop>=34,'text placed under the CSP title bar, never behind it')
   -- Fenêtre basse : titre en police normale, toujours sous la barre de titre ; police toujours rendue.
   HOST.windowHeight=110; HOST.textTop=nil; HUMANAI.drawFlags(); assert(HOST.textTop>=34 and HOST.fontDepth==0); HOST.windowHeight=nil
@@ -3420,7 +3420,8 @@ return function(source)
   e.g.levelMode='native'; p.section_globals=true; E.changed(e); pause(false); H.tick(HOST,3)
   assert(caps.levelMode=='none','native if confirmed: capped')
   pause(true); redraw()
-  local pair=false; for _,t in ipairs(HOST.drawnTexts) do if t:find('^1%.05>1%.00 / ') then pair=true end end
+  -- 2.0.6 q (étude 14) : 105 % relevé de 2 % (K.levelLift) : 1,071 demandé.
+  local pair=false; for _,t in ipairs(HOST.drawnTexts) do if t:find('^1%.07>1%.00 / ') then pair=true end end
   assert(pair,'requested > applied level shown')
   require('src/locale').set('fr'); redraw()
   local french=false; for _,t in ipairs(HOST.drawnTexts) do if t:find('niveau au-dessus de 100 %: sonde 1.05',1,true) then french=true end end
@@ -3956,6 +3957,340 @@ return function(source)
  end)
  -- Beta 1.59 (H-A, décision du pilote) : vrais passages en piste des IA. Qualifications : sortie, un tour lancé, rentrée,
  -- attente à l'emplacement, composé le plus tendre ; essais : programmes variés ; coupé par défaut (rien de commandé).
+ -- 2.0.6 y (passe 23, joueur en ligne du 27 novembre, décision du pilote du 27 novembre) : deux courses de suite au même
+ -- indice et au même type de session (serveur en ligne, départ resté vrai ; ou course relancée par AC avec
+ -- ac.onSessionStart avant ou après le départ retombé) : « RACE OVER » effacé à la course suivante (horloge de la session
+ -- repartie), une ligne au journal ; jamais par l'horloge reculée avant la course ou pendant la course, un à-coup de
+ -- l'horloge, un tour illisible, un arrêt ou un retour aux stands, l'arrivée elle-même, un replay, ni un drapeau rouge.
+ check('LOCK_SECOND_RACE_SAME_SESSION_CLEARS_FINISH_206 : deuxieme course au meme indice de session, RACE OVER efface',function()
+  local J=require('src/journal')
+  local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
+  local function line(e,text) for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then return r.message end end end
+  local function load(online)
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.sim.isOnlineRace=online==true
+   assert(loadstring(source))(); H.tick(HOST,0.5)
+   local e=HUMANAI.engine; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
+   return e
+  end
+  local function start(e) for i=0,3 do HOST.cars[i].racePosition=i+1 end; H.tick(HOST,1); assert(e.hud.started and e.hud.grid==1 and not e.hud.finished,'race 1 under way, P1 at the start') end
+  local function finish(e)
+   for i=0,3 do HOST.cars[i].lapCount=5; HOST.cars[i].isRaceFinished=true end; HOST.cars[0].racePosition=4; HOST.cars[3].racePosition=1; H.tick(HOST,2)
+   assert(e.hud.finished and e.hud.final==4 and count(e,'fin de course: ')==1,'race 1 finished P4')
+  end
+  -- Course suivante : horloge de la session repartie de zéro, tours remis à zéro, voitures plus arrivées, place 3.
+  local function nextRace(started) HOST.sim.currentSessionTime=0; HOST.sim.isSessionStarted=started; for i=0,3 do HOST.cars[i].lapCount=0; HOST.cars[i].isRaceFinished=false end; HOST.cars[0].racePosition=3; HOST.cars[3].racePosition=4 end
+  local function cleared(e,what,gen)
+   assert(not e.hud.finished and e.hud.final==0 and #e.hud.recap==0,what..': RACE OVER and summary cleared')
+   assert(count(e,'course relancee: ')==1 and e.raceGen==gen+1,what..': one restart line ('..count(e,'course relancee: ')..'), raceGen +1')
+   H.tick(HOST,0.5); assert(e.panel.kind~='finish' and e.panel.kind~='checkered','panel no longer on the finish: '..tostring(e.panel.kind))
+  end
+  local function kept(e,what) assert(e.hud.finished and e.hud.final==4 and count(e,'course relancee')==0 and (e.raceGen or 0)==0,what..': RACE OVER kept, no restart') end
+  local ok,err=pcall(function()
+   -- Hors ligne, départ resté vrai, aucun rappel de CSP.
+   local e=load(false)
+   -- Horloge reculée avant que la course soit lancée pour l'overlay, puis pendant la course : rien.
+   HOST.sim.currentSessionTime=HOST.sim.currentSessionTime-60000; H.tick(HOST,2)
+   assert(count(e,'course relancee')==0,'clock back before the race: no restart')
+   start(e)
+   local clock=HOST.sim.currentSessionTime; HOST.sim.currentSessionTime=0; H.tick(HOST,2); HOST.sim.currentSessionTime=clock+2000; H.tick(HOST,1)
+   assert(e.hud.started and e.hud.grid==1 and count(e,'course relancee')==0,'clock read 0 for 2 s during the race: race kept')
+   finish(e)
+   H.tick(HOST,5); kept(e,'finish, then 5 s')
+   -- Horloge recalée d'une seconde en arrière (synchronisation) : rien.
+   HOST.sim.currentSessionTime=HOST.sim.currentSessionTime-1000; H.tick(HOST,3); kept(e,'clock 1 s back (resync)')
+   -- Tour du joueur illisible un moment.
+   HOST.cars[0].lapCount=0/0; H.tick(HOST,1); HOST.cars[0].lapCount=5; H.tick(HOST,1); kept(e,'lap count unreadable for 1 s')
+   -- Arrêt aux stands puis retour aux stands (voiture posée à son emplacement), tours gardés.
+   local me=HOST.cars[0]; me.isInPitlane=true; me.isInPit=true; me.speedKmh=0; H.tick(HOST,3); me.isInPitlane=false; me.isInPit=false; me.speedKmh=108; H.tick(HOST,1)
+   me.position={x=30,y=0,z=-500}; me.isInPitlane=true; me.isInPit=true; me.speedKmh=0; H.tick(HOST,3); kept(e,'pit stop and return to the pits')
+   -- Replay : moment rejoué d'avant l'arrivée (horloge 60 s plus tôt, aucun tour, pas arrivé), puis retour en direct.
+   clock=HOST.sim.currentSessionTime; HOST.sim.isReplayActive=true; HOST.sim.currentSessionTime=clock-60000; me.lapCount=0; me.isRaceFinished=false
+   H.tick(HOST,3); HOST.sim.isReplayActive=false; HOST.sim.currentSessionTime=clock+3000; me.lapCount=5; me.isRaceFinished=true; H.tick(HOST,4); kept(e,'replay, then live again')
+   -- À-coup de l'horloge, lue 0 un quart de seconde.
+   clock=HOST.sim.currentSessionTime; HOST.sim.currentSessionTime=0; H.tick(HOST,0.25); HOST.sim.currentSessionTime=clock+250; H.tick(HOST,2); kept(e,'clock read 0 for 0.25 s')
+   -- Course suivante, même indice, même type, départ resté vrai.
+   nextRace(true); H.tick(HOST,1); cleared(e,'next race, start still true',0)
+   local text=line(e,'course relancee: ')
+   assert(text:find(' (horloge de session revenue de ',1,true),'the line gives the session clock: '..text)
+   assert(J.english(text):find('race restarted: summary and starting place reset (session clock back from ',1,true)==1,'English rule: '..J.english(text))
+   assert(e.hud.started and e.hud.grid==3,'second race: starts P3')
+   for i=0,3 do HOST.cars[i].isRaceFinished=true end; HOST.cars[0].racePosition=2; H.tick(HOST,2)
+   assert(e.hud.finished and e.hud.final==2 and e.hud.grid==3 and count(e,'fin de course: ')==2 and count(e,'course relancee: ')==1,'second race finished P2 from P3: its own summary')
+   -- En ligne (app suspendue, overlay en service) : de même.
+   e=load(true); start(e); finish(e); H.tick(HOST,3)
+   assert(e.guard=='online','online: app suspended')
+   nextRace(true); H.tick(HOST,1); cleared(e,'online, next race',0)
+   -- Course relancée par AC : rappel ac.onSessionStart avant le départ retombé, puis départ donné.
+   e=load(false); start(e); finish(e); H.tick(HOST,3)
+   nextRace(false); for fn in pairs(HOST.sessions) do fn(0,true) end; H.tick(HOST,1); cleared(e,'restart, callback before the start drops',0)
+   HOST.sim.isSessionStarted=true; H.tick(HOST,1); assert(e.hud.started and e.hud.grid==3 and count(e,'course relancee: ')==1,'restarted race: starts P3, one line')
+   -- Rappel après le départ retombé.
+   e=load(false); start(e); finish(e); H.tick(HOST,3)
+   nextRace(false); H.tick(HOST,0.3); for fn in pairs(HOST.sessions) do fn(0,true) end; H.tick(HOST,1); cleared(e,'restart, callback after the start drops',0)
+   HOST.sim.isSessionStarted=true; H.tick(HOST,1); assert(count(e,'course relancee: ')==1,'one line')
+   -- Sans rappel, décompte court (départ retombé 0,2 s) : une seule ligne.
+   e=load(false); start(e); finish(e); H.tick(HOST,3)
+   nextRace(false); H.tick(HOST,0.2); HOST.sim.isSessionStarted=true; H.tick(HOST,2); assert(not e.hud.finished and count(e,'course relancee: ')==1 and e.hud.grid==3,'short countdown: one line, starts P3')
+   -- Drapeau rouge (scène du cas 1.5.0) : sa propre procédure, jamais une nouvelle course.
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.sim.carsCount=4; assert(loadstring(source))()
+   e=HUMANAI.engine; course161(e.profiles.C); e.profiles.C.redFlagCars=2; e.profiles.C.redFlagHold=20; E.changed(e)
+   for i=0,3 do HOST.cars[i].racePosition=i+1 end; H.tick(HOST,8); assert(e.hud.started and e.hud.grid==1,'red flag scene: race under way')
+   local sides=ac.getTrackAISplineSides; ac.getTrackAISplineSides=function() return {x=3,y=3} end
+   for k,i in ipairs({2,3}) do local c=HOST.cars[i]; c.speedKmh=0; c.velocity={x=0,z=0}; c.position={x=k==1 and -1.5 or 1.5,y=0,z=HOST.cars[2].position.z}; c.splinePosition=HOST.cars[2].splinePosition end
+   H.tick(HOST,C.K.redIncidentStill+1)
+   ac.getTrackAISplineSides=sides
+   assert(e.incidents.red,'red flag')
+   H.tick(HOST,3); for i=1,3 do HOST.cars[i].isInPit=true; HOST.cars[i].isInPitlane=true; HOST.cars[i].speedKmh=0; HOST.cars[i].velocity={x=0,z=0} end
+   H.tick(HOST,30); HOST.cars[0].isInPitlane=true; HOST.cars[0].speedKmh=60
+   for _=1,80 do if not e.incidents.red then break end; H.tick(HOST,0.5) end
+   assert(not e.incidents.red and e.incidents.relaunch,'relaunch lap after the red flag')
+   assert(count(e,'course relancee')==0 and (e.raceGen or 0)==0 and e.hud.started and e.hud.grid==1,'red flag: no new race, start place kept')
+  end)
+  if HUMANAI then HOST.releasing=true; HUMANAI.release(); HOST.releasing=false end
+  assert(ok,err)
+ end)
+ -- 2.0.6 y (passe 23b, décision du pilote du 27 novembre) : deux courses de suite au même indice de session : le
+ -- récapitulatif et le rapport de la deuxième course sont les siens (place corrigée, vos limites de piste,
+ -- disqualification) ; rapport de la première écrit une fois, partiel s'il ne l'était pas encore ; rien d'une course en
+ -- cours n'est oublié sans relance confirmée.
+ check('LOCK_SECOND_RACE_SANCTIONS_RESET_206 : deuxieme course au meme indice, classement et rapport de la nouvelle course',function()
+  local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
+  local stale=string.format(L.sanctionTexts.classification,'P4')
+  local function hasStale(e) for _,l in ipairs(e.hud.recap) do if l==stale then return true end end return false end
+  local function load()
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+   assert(loadstring(source))(); H.tick(HOST,0.5)
+   local e=HUMANAI.engine; course161(e.profiles.C); e.profiles.C.sanReport=true; E.changed(e); H.tick(HOST,0.5)
+   assert(e.profile=='C' and C.on(e.p,'sanctions') and e.run.sanReport,'race with sanctions and the race report')
+   for i=0,3 do HOST.cars[i].racePosition=i+1 end; H.tick(HOST,1)
+   assert(e.hud.started and e.sanctions.raceSeen,'race 1 under way')
+   return e
+  end
+  local function nextRace(started) HOST.sim.currentSessionTime=0; HOST.sim.isSessionStarted=started; for i=0,3 do HOST.cars[i].lapCount=0; HOST.cars[i].isRaceFinished=false end; HOST.cars[0].racePosition=3; HOST.cars[3].racePosition=4 end
+  local function race2(e,what)
+   -- Course 2 de quelques secondes (la ligne « rapport de course ecrit » identique n'est notée qu'une fois en 5 s).
+   HOST.sim.isSessionStarted=true; H.tick(HOST,6)
+   assert(e.hud.started and e.hud.grid==3 and e.sanctions.raceSeen,what..': race 2 under way from P3')
+   for i=0,3 do HOST.cars[i].isRaceFinished=true end; HOST.cars[0].racePosition=2; HOST.cars[1].racePosition=1; H.tick(HOST,2)
+   assert(e.hud.finished and e.hud.final==2 and e.hud.corrected==2 and not hasStale(e) and not e.hud.dq,what..': race 2 summary is its own (P2, corrected '..tostring(e.hud.corrected)..', dq '..tostring(e.hud.dq)..')')
+   assert(count(e,'rapport de course ecrit')==2 and HOST.files['logs/AdvancedIA-race.csv']:find('complete=1',1,true) and HOST.files['logs/AdvancedIA-race.1.csv'],what..': race 2 report written, race 1 report kept as the previous file')
+  end
+  local ok,err=pcall(function()
+   -- Rien d'une course en cours n'est oublié : arrivée d'une IA, horloge lue 0 pendant 2 s, joueur encore en course.
+   local e=load()
+   HOST.cars[3].lapCount=5; HOST.cars[3].isRaceFinished=true; H.tick(HOST,1)
+   assert(e.sanctions.cars[4].finishAt>=0 and not e.hud.finished,'AI 4 finished, you still racing')
+   local clock=HOST.sim.currentSessionTime; HOST.sim.currentSessionTime=0; H.tick(HOST,2); HOST.sim.currentSessionTime=clock+2000; H.tick(HOST,1)
+   assert(e.sanctions.cars[4].finishAt>=0 and e.sanctions.order==1 and count(e,'course relancee')==0,'running race: finishes kept')
+   -- Course 1 finie P4, disqualifié, rapport complet ; course suivante, départ resté vrai (horloge de la session).
+   e.penalties.disqualified=true; e.penalties.kind='dq'; HUMANAI.host.blackFlag=true
+   for i=0,3 do HOST.cars[i].lapCount=5; HOST.cars[i].isRaceFinished=true end; HOST.cars[0].racePosition=4; HOST.cars[3].racePosition=1; H.tick(HOST,2)
+   assert(e.hud.finished and e.hud.final==4 and e.hud.dq and count(e,'rapport de course ecrit')==1 and HOST.files['logs/AdvancedIA-race.csv']:find('complete=1',1,true),'race 1: finished P4, disqualified, complete report written once')
+   nextRace(true); H.tick(HOST,1)
+   assert(count(e,'course relancee: ')==1 and not e.penalties.disqualified and not HUMANAI.host.blackFlag,'restart: black flag released, disqualification forgotten')
+   assert(e.sanctions.cars[1].finishAt<0 and e.sanctions.cars[4].finishAt<0 and e.sanctions.order==0 and count(e,'rapport de course ecrit')==1,'restart: finishes forgotten, race 1 report not written twice')
+   race2(e,'start kept true')
+   -- Course 1 finie par vous seul (rapport encore attendu), relancée par AC (départ retombé, sans rappel) : rapport
+   -- partiel de la course 1 écrit une fois, puis celui de la course 2.
+   e=load()
+   HOST.cars[0].lapCount=5; HOST.cars[0].isRaceFinished=true; HOST.cars[0].racePosition=4; HOST.cars[3].racePosition=1; H.tick(HOST,2)
+   assert(e.hud.finished and e.hud.final==4 and count(e,'rapport de course ecrit')==0,'race 1: you finished P4, report still awaited')
+   nextRace(false); H.tick(HOST,0.2)
+   assert(count(e,'course relancee: ')==1 and count(e,'rapport de course ecrit')==1 and HOST.files['logs/AdvancedIA-race.csv']:find('complete=0',1,true),'restart: race 1 partial report written first')
+   race2(e,'start dropped')
+  end)
+  if HUMANAI then HOST.releasing=true; HUMANAI.release(); HOST.releasing=false end
+  assert(ok,err)
+ end)
+ -- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : deux courses de suite au même indice de session : vos
+ -- infractions et celles des IA repartent de zéro, les IA disqualifiées de la première course reprennent la deuxième ;
+ -- rien d'une course en cours n'est oublié sans relance confirmée ; une nouvelle session remet tout à zéro comme avant.
+ check('LOCK_SECOND_RACE_PENALTIES_RESET_206 : deuxieme course au meme indice, infractions et IA disqualifiees de la course d avant',function()
+  local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
+  local function lineOf(e,text) for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then return r.message end end end
+  local J=require('src/journal')
+  local function load()
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+   assert(loadstring(source))(); H.tick(HOST,0.5)
+   local e=HUMANAI.engine; course161(e.profiles.C); e.profiles.C.playerPenalties=true; e.profiles.C.penaltyDisqualify=1; E.changed(e); H.tick(HOST,0.5)
+   assert(e.profile=='C' and e.run.playerPenalties and e.run.penaltyDisqualify==1,'race with player penalties, disqualified after 1 offence')
+   for i=0,3 do HOST.cars[i].racePosition=i+1 end; H.tick(HOST,1)
+   assert(e.hud.started,'race 1 under way')
+   return e
+  end
+  -- Infraction du joueur (arrêt obligatoire manqué, appliqué par M.update), après le délai entre deux pénalités.
+  local function offence(e) e.penalties.stopPending=true; H.tick(HOST,C.K.penaltyCooldown+1) end
+  -- Course 1 : vous, deux infractions (gaz coupés puis drapeau noir) ; IA 3 disqualifiée et garée à son stand.
+  local function race1(e)
+   offence(e); assert(e.penalties.count==1 and e.penalties.kind=='slow' and not e.penalties.disqualified,'race 1: first offence, throttle cut')
+   offence(e); assert(e.penalties.count==2 and e.penalties.disqualified and HUMANAI.host.blackFlag,'race 1: second offence, black flag')
+   e.penalties.ai.count[3]=2; e.penalties.ai.dq[3]=true; e.penalties.dirty=true; e.sanctions.cars[3].dq=true; e.sanctions.cars[3].count=1; e.sanctions.cars[3].rBlack='repeated'; H.tick(HOST,3)
+   assert(e.commands[3].scPark and e.commands[3].parkReason=='dq' and e.states[3].disqualified and HOST.parked[2],'race 1: AI 3 disqualified and parked')
+  end
+  -- Nouvelle course : le jeu remet chaque voiture sur la grille (hors des stands).
+  local function nextRace(started) HOST.sim.currentSessionTime=0; HOST.sim.isSessionStarted=started; for i=0,3 do local c=HOST.cars[i]; c.lapCount=0; c.isRaceFinished=false; c.isInPit=false; c.isInPitlane=false end end
+  local function race2(e,what)
+   assert(count(e,'sanctions remises a zero: 2 infraction(s) du joueur oubliee(s), 1 IA disqualifiee(s) rendue(s) a la course')==1,what..': one line')
+   assert(J.english(lineOf(e,'sanctions remises a zero:'))=='penalties reset: 2 player offence(s) forgotten, 1 disqualified AI given back to the race',what..': English rule')
+   assert(e.penalties.count==0 and not e.penalties.disqualified and not HUMANAI.host.blackFlag,what..': your offences forgotten, black flag released')
+   assert(not e.penalties.ai.dq[3] and (e.penalties.ai.count[3] or 0)==0 and not e.states[3].disqualified,what..': AI 3 no longer disqualified')
+   assert(not e.sanctions.cars[3].dq and e.sanctions.cars[3].count==0 and e.sanctions.cars[3].rBlack=='',what..': AI 3 black flag of the sanctions forgotten')
+   HOST.sim.isSessionStarted=true; H.tick(HOST,3)
+   assert(not e.commands[3].scPark and not HOST.parked[2] and e.commands[3].active,what..': AI 3 no longer parked, driven again ('..tostring(e.commands[3].scPark)..', '..tostring(HOST.parked[2])..', '..tostring(e.commands[3].active)..')')
+   local kinds=#HOST.penaltyKinds
+   offence(e)
+   assert(e.penalties.count==1 and e.penalties.kind=='slow' and not e.penalties.disqualified and not HUMANAI.host.blackFlag,what..': first offence of race 2: throttle cut, not the black flag')
+   assert(#HOST.penaltyKinds==kinds+1 and HOST.penaltyKinds[#HOST.penaltyKinds]~=ac.PenaltyType.BlackFlag,what..': a slow-down written, no black flag')
+  end
+  local ok,err=pcall(function()
+   -- Course en cours : horloge lue 0 pendant 2 s, rien d'oublié.
+   local e=load(); race1(e)
+   local clock=HOST.sim.currentSessionTime; HOST.sim.currentSessionTime=0; H.tick(HOST,2); HOST.sim.currentSessionTime=clock+2000; H.tick(HOST,1)
+   assert(e.penalties.count==2 and e.penalties.disqualified and e.penalties.ai.dq[3] and HOST.parked[2] and count(e,'sanctions remises a zero')==0,'running race: offences and disqualifications kept')
+   -- Course finie, course suivante au même indice, départ resté vrai (horloge de la session repartie).
+   for i=0,3 do HOST.cars[i].lapCount=5; HOST.cars[i].isRaceFinished=true end; H.tick(HOST,2)
+   assert(e.hud.finished,'race 1 finished')
+   nextRace(true); H.tick(HOST,1)
+   race2(e,'start kept true')
+   -- Relance d'AC (départ retombé, même indice) en pleine course.
+   e=load(); race1(e)
+   nextRace(false); H.tick(HOST,0.2)
+   race2(e,'start dropped')
+   -- Nouvelle session (autre indice) : tout est remis à zéro, comme avant.
+   e=load(); race1(e)
+   for fn in pairs(HOST.sessions) do fn() end; H.tick(HOST,0.5)
+   assert(e.penalties.count==0 and not e.penalties.ai.dq[3] and not e.states[3].disqualified and not e.commands[3].scPark and count(e,'sanctions remises a zero')==0,'new session: everything reset as before, no line')
+  end)
+  if HUMANAI then HOST.releasing=true; HUMANAI.release(); HOST.releasing=false end
+  assert(ok,err)
+ end)
+ -- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : deux courses de suite au même indice de session : la clé
+ -- « AdvancedIA.session » de SetupLab oublie le tour du joueur de la course d'avant (comme à un changement de session) ;
+ -- avant, le tour 5 de la course 1 restait publié comme dernier tour bouclé jusqu'au premier tour de la course 2.
+ check('LOCK_SECOND_RACE_SESSION_KEY_RESET_206 : deuxieme course au meme indice, tour du joueur de la cle SetupLab oublie',function()
+  local function fakeStruct()
+   local SI={}
+   for _,k in ipairs({'boolean','int32','uint32','float','double'}) do SI[k]=function() return {kind=k} end end
+   SI.string=function(n) return {kind='string',cap=n} end
+   SI.key=function(s) return {kind='key',value=s} end
+   SI.struct=function(f) return {kind='struct',fields=f} end
+   SI.array=function(e,n) return {kind='array',elem=e,size=n} end
+   local function make(d)
+    if d.kind=='struct' then local o={}; for name,f in pairs(d.fields) do if f.kind~='key' then o[name]=make(f) end end; return o
+    elseif d.kind=='array' then local a={}; for i=0,d.size-1 do a[i]=make(d.elem) end; return a
+    elseif d.kind=='string' then return '' elseif d.kind=='boolean' then return false end
+    return 0
+   end
+   ac.StructItem=SI
+   ac.connect=function(layout) return make({kind='struct',fields=layout}) end
+  end
+  local function field(name) local text=HOST.values['AdvancedIA.session'] or ''; return text:match(';'..name..'=([^;]*)') end
+  local getFolder=ac.getFolder
+  local function load()
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}; fakeStruct()
+   ac.FolderID.ACAppsLua=1029
+   ac.getFolder=function(id) if id==1029 then return 'appslua' end return getFolder(id) end
+   local sep=string.char(92); HOST.files['appslua'..sep..'SetupLab'..sep..'manifest.ini']='[ABOUT]'
+   assert(loadstring(source))(); H.tick(HOST,0.5)
+   local e=HUMANAI.engine; course161(e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+   for i=0,3 do HOST.cars[i].racePosition=i+1 end; H.tick(HOST,1)
+   assert(e.hud.started and field('session')=='C','race 1 under way, key written')
+   -- Course 1 bouclée au tour 5 (tours 4 puis 5 vus par la clé).
+   HOST.cars[0].lapCount=4; H.tick(HOST,1); HOST.cars[0].lapCount=5; H.tick(HOST,1)
+   assert(field('lastLapId')=='4' and field('playerLapId')=='5','race 1: lap 4 just completed ('..tostring(HOST.values['AdvancedIA.session'])..')')
+   return e
+  end
+  local function nextRace(started) HOST.sim.currentSessionTime=0; HOST.sim.isSessionStarted=started; for i=0,3 do local c=HOST.cars[i]; c.lapCount=0; c.isRaceFinished=false end end
+  local function race2(what)
+   -- Course 2 : aucun tour bouclé tant que son premier tour n'est pas fini (jamais le tour 5 de la course 1).
+   HOST.sim.isSessionStarted=true
+   for _=1,6 do H.tick(HOST,0.5); assert(field('lastLapId')=='-1' and field('lastLapClean')=='1' and field('playerLapId')=='0',what..': no completed lap yet ('..tostring(HOST.values['AdvancedIA.session'])..')') end
+   HOST.cars[0].lapCount=1; H.tick(HOST,1)
+   assert(field('lastLapId')=='0' and field('playerLapId')=='1',what..': first lap of race 2 completed')
+  end
+  local ok,err=pcall(function()
+   -- Course finie, course suivante au même indice, départ resté vrai (horloge de la session repartie).
+   load()
+   for i=0,3 do HOST.cars[i].isRaceFinished=true end; H.tick(HOST,2)
+   nextRace(true); H.tick(HOST,1.5)
+   assert(HUMANAI.engine.raceGen==1,'restart confirmed')
+   race2('start kept true')
+   -- Relance d'AC (départ retombé, même indice).
+   load()
+   nextRace(false); H.tick(HOST,0.2)
+   race2('start dropped')
+   -- Nouvelle session (rappel de CSP) : remise à zéro de toujours.
+   load()
+   for fn in pairs(HOST.sessions) do fn() end; HOST.cars[0].lapCount=0; H.tick(HOST,1)
+   assert(field('lastLapId')=='-1' and field('lastLapClean')=='1','new session: key reset as before')
+  end)
+  ac.getFolder=getFolder
+  if HUMANAI then HOST.releasing=true; HUMANAI.release(); HOST.releasing=false end
+  ac.connect=nil; ac.StructItem=nil
+  assert(ok,err)
+ end)
+ -- 2.0.6 z (passe 24b, point 4, décision du pilote du 28 novembre) : deux courses de suite au même indice de session :
+ -- une IA abandonnée dans la première course (dépannée à son stand, garée) reprend la deuxième ; une voiture absente
+ -- (déconnectée) n'est pas rendue ; rien d'une course en cours n'est oublié ; une nouvelle session comme avant.
+ check('LOCK_SECOND_RACE_RETIRED_RELEASED_206 : deuxieme course au meme indice, IA abandonnees de la course d avant rendues',function()
+  local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
+  local function lineOf(e,text) for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then return r.message end end end
+  local J=require('src/journal')
+  local function load()
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+   assert(loadstring(source))(); H.tick(HOST,0.5)
+   local e=HUMANAI.engine; course161(e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+   for i=0,3 do HOST.cars[i].racePosition=i+1 end; H.tick(HOST,1)
+   assert(e.profile=='C' and e.hud.started,'race 1 under way')
+   -- IA 3 abandonne : dépannage pour abandon (casse), arrivée à son stand, garée.
+   e.states[3].retirePending='cassee'; HOST.cars[2].isInPit=true; HOST.cars[2].isInPitlane=true; HOST.cars[2].speedKmh=0; H.tick(HOST,3)
+   assert(e.states[3].retired and e.commands[3].scPark and e.commands[3].parkReason=='retired' and HOST.parked[2] and count(e,'IA abandonnee: ')>=1,'race 1: AI 3 retired and parked')
+   return e
+  end
+  local function nextRace(started) HOST.sim.currentSessionTime=0; HOST.sim.isSessionStarted=started; for i=0,3 do local c=HOST.cars[i]; c.lapCount=0; c.isRaceFinished=false; c.isInPit=false; c.isInPitlane=false end end
+  -- window : relance vue par l'horloge de la session (confirmée après K.raceClockConfirm s) : pendant cette attente
+  -- l'IA encore abandonnée a pu être ramenée à son stand ; elle en ressort alors d'elle-même (le jeu la fait rouler).
+  local function race2(e,what,window)
+   assert(not e.states[3].retired and e.states[3].retiredId==nil and e.states[3].retirePending==nil,what..': AI 3 no longer retired')
+   assert(count(e,'abandons oublies: 1 IA abandonnee(s) rendue(s) a la course')==1,what..': one line')
+   assert(J.english(lineOf(e,'abandons oublies:'))=='retirements forgotten: 1 retired AI given back to the race',what..': English rule')
+   HOST.sim.isSessionStarted=true; H.tick(HOST,0.5)
+   assert(not e.commands[3].scPark and not HOST.parked[2],what..': AI 3 unparked')
+   if window then HOST.cars[2].isInPit=false; HOST.cars[2].isInPitlane=false end
+   local teleports=HOST.teleports; H.tick(HOST,3)
+   assert(HOST.teleports==teleports and not e.commands[3].scPark and not HOST.parked[2] and e.commands[3].active and not e.states[3].retired,what..': AI 3 unparked and driven ('..tostring(e.commands[3].scPark)..', '..tostring(HOST.parked[2])..', '..tostring(e.commands[3].active)..')')
+  end
+  local ok,err=pcall(function()
+   -- Course en cours : horloge lue 0 pendant 2 s : rien d'oublié.
+   local e=load()
+   local clock=HOST.sim.currentSessionTime; HOST.sim.currentSessionTime=0; H.tick(HOST,2); HOST.sim.currentSessionTime=clock+2000; H.tick(HOST,1)
+   assert(e.states[3].retired and HOST.parked[2] and count(e,'abandons oublies')==0,'running race: retirement kept')
+   -- Course finie, course suivante au même indice (horloge de la session repartie).
+   for i=0,3 do HOST.cars[i].lapCount=5; HOST.cars[i].isRaceFinished=true end; H.tick(HOST,2)
+   nextRace(true); H.tick(HOST,1.5)
+   assert(HUMANAI.engine.raceGen==1,'restart confirmed')
+   race2(e,'start kept true',true)
+   -- Relance d'AC (départ retombé, même indice).
+   e=load(); nextRace(false); H.tick(HOST,0.2)
+   race2(e,'start dropped')
+   -- Voiture absente (déconnectée) au moment de la relance : pas rendue (aucune ligne).
+   e=load(); HOST.cars[2].isConnected=false; H.tick(HOST,0.5)
+   nextRace(false); HOST.cars[2].isConnected=false; H.tick(HOST,0.2)
+   assert(count(e,'abandons oublies')==0 and e.raceGen==1,'absent car: not given back')
+   -- Nouvelle session (rappel de CSP) : abandon oublié comme avant, sans ligne.
+   e=load()
+   for fn in pairs(HOST.sessions) do fn() end; HOST.cars[2].isInPit=false; HOST.cars[2].isInPitlane=false; H.tick(HOST,1)
+   assert(not e.states[3].retired and not e.commands[3].scPark and count(e,'abandons oublies')==0,'new session: retirement forgotten as before, no line')
+  end)
+  if HUMANAI then HOST.releasing=true; HUMANAI.release(); HOST.releasing=false end
+  assert(ok,err)
+ end)
  check('1.59 : passages en piste des IA en qualifications (sortie, un tour lance, rentree, attente, composé le plus tendre) et programmes varies en essais',function()
   local function session(kind,on)
    HUMANAI.release(); HOST=H.create(false); HOST.sim.raceSessionType=kind; HOST.configType=kind
@@ -3966,7 +4301,10 @@ return function(source)
    for _,group in ipairs(C.sections) do p['section_'..group]=group~='traffic' end
    p.qualiRuns=on; E.changed(e)
    -- Beta 1.62 : le préréglage des qualifications active déjà les vrais passages ; coupé, seules les lignes écrites après le réglage comptent.
-   e.testSince=not on and e.log.serial or 0
+   -- 2.0.6 x (passe 22) : allumé aussi : la ligne du passage prévu au début de la session par le préréglage n'est plus la
+   -- seule écrite dans la première seconde (réserve du journal au début de session) ; seul compte le passage prévu après
+   -- le réglage du cas.
+   e.testSince=e.log.serial
    return e
   end
   local function runLines(e) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find('passage en piste: ',1,true) and r.index==2 and (r.serial or 0)>(e.testSince or 0) then n=n+1 end end return n end
@@ -4306,7 +4644,11 @@ return function(source)
    assert(loadstring(source))(); local e=HUMANAI.engine; course161(e.profiles.C); e.g.autoProfile=false; e.g.manualProfile='C'
    e.profiles.C.classNuance=on; E.changed(e)
    local function put(i,z,kmh,lap) local c=HOST.cars[i]; c.position.z=z; c.splinePosition=(z/10000)%1; c.speedKmh=kmh; c.velocity={x=0,z=kmh/3.6}; c.lapCount=lap end
-   H.tick(HOST,0.5); e.startedAt=-1000; e.launchAt=nil
+   -- 2.0.5 c (relecture) : scène commencée après la première seconde (1 s d'attente, 0,5 avant) : depuis la décision de
+   -- l'arrêt obligatoire prise sur les tours des voitures (compteur du meneur du jeu à 0, src/pits.lua), ses deux lignes
+   -- s'ajoutaient aux 18 lignes du lancement dans la même seconde du journal (K.logRate lignes par seconde au plus) et la
+   -- ligne « drapeau bleu joueur » comptée plus bas n'était plus écrite.
+   H.tick(HOST,1); e.startedAt=-1000; e.launchAt=nil
    for _=1,240 do put(0,1000,100,1); put(1,4000,100,1); put(2,1000-4.4-15,130,3); put(3,7000,100,1); H.tick(HOST,1/60) end
    return e,HOST.values['AdvancedIA.traffic']
   end
@@ -4467,6 +4809,267 @@ return function(source)
   e=boot(TF.build('t',{kind='zones',track='imola',layout='',length=10000,serial=3},{{name='zone.1',kind='attack',from=0.3,to=0.34,source='user'}}))
   assert(lines156(e,'zones: fichier refuse (circuit)')==1 and not e.zones.extra,'file of another track rejected')
  end)
+ -- 2.0.6 (passe 30, décision du pilote du 30 novembre) : AI Line Studio, app de la suite qui écrit des zones (note
+ -- « [AILS] … ») dans le fichier des zones du circuit et demande sa relecture (clé ac.store AILineStudio.reload, message
+ -- du canal VC_SUITE_SYNC_V1). Hôte factice : app installée (son manifest.ini) et canal partagé de CSP imité
+ -- (ac.onSharedEvent, ac.broadcastSharedEvent) au choix, rendus après chaque cas. src/ails.lua.
+ local function ails206(o,body)
+  local sep=string.char(92)
+  local path='docs'..sep..C.K.presetFolder..sep..C.K.zoneFolder..sep..'test.ini'
+  if HUMANAI then HUMANAI.release() end
+  HOST=H.create(true)
+  local folder0,getFolder0,listen0,cast0,load0=ac.FolderID.ACAppsLua,ac.getFolder,ac.onSharedEvent,ac.broadcastSharedEvent,io.load
+  local bus={listeners={},sent={},sentAt={},reads=0,frames=0}
+  if o.installed then
+   ac.FolderID.ACAppsLua=1029
+   ac.getFolder=function(id) if id==1029 then return 'appslua' end return getFolder0(id) end
+   HOST.files['appslua'..sep..'AILineStudio'..sep..'manifest.ini']='[ABOUT]\nVERSION=1.0.0\n'
+  end
+  if o.channel then
+   ac.onSharedEvent=function(key,fn) assert(key=='VC_SUITE_SYNC_V1' and type(fn)=='function','shared channel'); bus.listeners[#bus.listeners+1]=fn; return function() bus.disposed=true end end
+   ac.broadcastSharedEvent=function(key,data) assert(key=='VC_SUITE_SYNC_V1' and type(data)=='string','shared message'); bus.sent[#bus.sent+1]=data; bus.sentAt[#bus.sentAt+1]=bus.frames; return 1 end
+  end
+  bus.aiReads=0
+  io.load=function(p) if p==path then bus.reads=bus.reads+1 end; if p:sub(-3)=='.ai' then bus.aiReads=bus.aiReads+1 end return load0(p) end
+  bus.send=function(text) for _,fn in ipairs(bus.listeners) do fn(text,'AILineStudio','app',0) end end
+  bus.tick=function(seconds) for _=1,math.floor(seconds*60+0.5) do bus.frames=bus.frames+1; H.tick(HOST,1/60) end end
+  if o.file then HOST.files[path]=o.file end
+  if o.key then HOST.values['AILineStudio.reload']=o.key end
+  if o.lines then HOST.values['AILineStudio.lines']=o.lines end
+  local support=C.K.ailsSupport
+  if o.off then C.K.ailsSupport=false end
+  local ok,err=pcall(function()
+   assert(loadstring(source))(); H.tick(HOST,0.2)
+   local e=HUMANAI.engine; local p=e.p
+   for _,group in ipairs(C.sections) do p['section_'..group]=group~='traffic' end
+   E.changed(e); H.tick(HOST,1)
+   assert(e.guard=='ready','app driving: '..tostring(e.guard))
+   body(e,bus,path)
+  end)
+  C.K.ailsSupport=support
+  ac.FolderID.ACAppsLua=folder0; ac.getFolder=getFolder0; ac.onSharedEvent=listen0; ac.broadcastSharedEvent=cast0; io.load=load0
+  assert(ok,err)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+  return bus
+ end
+ local function ailsFile(extra,track,serial)
+  local TF=require('src/trackfile')
+  local list={
+   {name='zone.1',kind='attack',from=0.3,to=0.34,source='user'},
+   {name='zone.2',kind='brake',from=0.5,source='learnt',hits=9,sessions=2,last=3}}
+  for _,z in ipairs(extra or {}) do z.name='zone.'..(#list+1); list[#list+1]=z end
+  return TF.build('t',{kind='zones',track=track or 'test',layout='',length=10000,serial=serial or 3},list)
+ end
+ local ailsAttack={kind='attack',from=0.6,to=0.64,source='user',note='[AILS] exit of the hairpin'}
+ local ailsBrake={kind='brake',from=0.55,source='user',note='[AILS] brake'}
+ local function userKinds(e,kind,tagged)
+  local n=0
+  for _,z in ipairs(e.zones) do if z.source=='user' and z.kind==kind and (tagged==nil or ((z.note or ''):sub(1,6)=='[AILS]')==tagged) then n=n+1 end end
+  return n
+ end
+ check('LOCK_AILS_RELOAD_ZONES_206 : zones d AI Line Studio relues a sa demande sans relancer, zones apprises et marques gardees, une ligne ; meme serie ou autre circuit : rien',function()
+  local Zn=require('src/zones')
+  assert(C.K.ailsSupport==true,'K.ailsSupport (pass 30)')
+  ails206({installed=true,channel=true,file=ailsFile(),key='v=1;what=zones;key=test;serial=7'},function(e,bus,path)
+   assert(lines156(e,'apps compagnes: AI Line Studio presente')==1,'launch: one line')
+   assert(userKinds(e,'attack')==1 and #e.zones.learnt==1 and e.zones.serial==3,'scene: file read at the track load')
+   -- Demande déjà publiée au chargement (série 7) : rien.
+   bus.tick(2); assert(lines156(e,'zones: relues pour AI Line Studio')==0,'request already published when the zones were loaded: not reloaded')
+   -- Mémoire de la session : zone apprise comptée, marque du pilote pas encore enregistrée.
+   local learnt=e.zones.learnt[1]; learnt.hits=42
+   e.zones[#e.zones+1]={kind='caution',source='user',from=0.7,to=0.72,noYield=false,noOvertake=false,maxOffset=1,note=''}; Zn.index(e.zones)
+   local writes=HOST.trackWrites or 0
+   -- AI Line Studio enregistre : fichier réécrit (zone d'attaque et point de freinage [AILS]), nouvelle série.
+   HOST.files[path]=ailsFile({ailsAttack,ailsBrake})
+   HOST.values['AILineStudio.reload']='v=1;what=zones;key=test;serial=8'
+   local before=e.zones
+   bus.tick(1.2)
+   assert(e.zones~=before and userKinds(e,'attack',true)==1 and userKinds(e,'brake',true)==1,'AILS attack zone and braking point applied without a relaunch')
+   assert(e.zones.attackN==2 and e.zones.attackFrom[2]==0.6,'attack zones in service: '..tostring(e.zones.attackN))
+   local b={}; for _,v in ipairs(e.zones.brakes) do b[#b+1]=v end
+   assert(#b==2 and b[1]==0.5 and b[2]==0.55,'braking points in service (learnt 0.5, AILS 0.55)')
+   assert(#e.zones.learnt==1 and e.zones.learnt[1]==learnt and learnt.hits==42 and e.zones.serial==3,'learnt zones of the session kept, not the file ones')
+   assert(userKinds(e,'caution',false)==1,'unsaved driver mark kept')
+   assert(e.fl.known==e.zones.brakes,'careful first lap reads the new braking points')
+   assert(lines156(e,'zones: relues pour AI Line Studio (serie 8) : 3 du pilote dont 2 AILS, 1 marquee(s) gardee(s), 1 apprise(s) gardee(s) (test)')==1,'one line')
+   assert((HOST.trackWrites or 0)==writes,'reload writes nothing')
+   -- Même série : rien, même si le fichier change encore.
+   HOST.files[path]=ailsFile({ailsAttack,ailsBrake,{kind='caution',from=0.8,to=0.82,source='user',note='[AILS] kerb'}})
+   bus.tick(3)
+   assert(lines156(e,'zones: relues pour AI Line Studio')==1 and userKinds(e,'caution',true)==0,'same serial: nothing')
+   -- Autre circuit : rien.
+   HOST.values['AILineStudio.reload']='v=1;what=zones;key=imola;serial=9'
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=zones;key=imola;serial=9')
+   bus.tick(3)
+   assert(lines156(e,'zones: relues pour AI Line Studio')==1 and userKinds(e,'caution',true)==0,'other track: nothing')
+   -- Autres demandes de la suite (spline, pit, hints, ou cible suite) : ignorées sans un mot, aucune lecture.
+   local reads=bus.reads
+   HOST.values['AILineStudio.reload']='v=1;what=spline;key=test;serial=20'; bus.tick(1.5)
+   HOST.values['AILineStudio.reload']='v=1;what=zones;target=suite;key=test;serial=21'; bus.tick(1.5)
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=hints;key=test;serial=22')
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=pit;key=test;serial=23')
+   bus.send('v=1;type=reload;from=AILineStudio;target=suite;what=zones;key=test;serial=24')
+   bus.send('v=1;type=reload;from=AILineStudio;what=zones;key=test;serial=25')
+   bus.tick(1.5)
+   assert(lines156(e,'zones: relues pour AI Line Studio')==1 and lines156(e,'zones: relecture pour AI Line Studio')==0 and userKinds(e,'caution',true)==0 and bus.reads==reads,'what=spline/pit/hints, target=suite or no target on the message: nothing, no line, no read')
+   -- Message du canal (série 10) : relu, une ligne de plus.
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=zones;key=test;serial=10')
+   bus.tick(0.1)
+   assert(lines156(e,'zones: relues pour AI Line Studio (serie 10)')==1 and userKinds(e,'caution',true)==1,'shared message: reloaded')
+   bus.tick(3); assert(lines156(e,'zones: relues pour AI Line Studio')==2,'one reload per serial')
+   -- Jamais dans l'image où l'app écrit le fichier : relu à l'image suivante.
+   e.zoneSaveAsk='user'
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=zones;key=test;serial=11')
+   writes=HOST.trackWrites or 0
+   bus.tick(1/60)
+   assert((HOST.trackWrites or 0)==writes+1 and lines156(e,'zones: relues pour AI Line Studio')==2,'frame of the save: no reload')
+   bus.tick(1/60)
+   assert(lines156(e,'zones: relues pour AI Line Studio (serie 11)')==1,'reloaded on the next frame')
+   -- Fichier faux, ou d'un autre circuit : zones de la session gardées, une ligne, fichier laissé en place.
+   local kept=e.zones
+   HOST.files[path]='garbage'
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=zones;key=test;serial=12'); bus.tick(0.1)
+   assert(e.zones==kept and lines156(e,'zones: relecture pour AI Line Studio refusee (syntaxe), zones de la session gardees (test)')==1,'malformed file: memory kept, one line')
+   assert(HOST.files[path]=='garbage' and HOST.files[path:sub(1,-5)..'.refused.ini']==nil,'malformed file left in place')
+   HOST.files[path]=ailsFile({ailsAttack},'imola')
+   bus.send('v=1;type=reload;from=AILineStudio;target=AdvancedIA;what=zones;key=test;serial=13'); bus.tick(0.1)
+   assert(e.zones==kept and lines156(e,'zones: relecture pour AI Line Studio refusee (circuit)')==1,'foreign file: memory kept, one line')
+   bus.tick(3); assert(lines156(e,'zones: relecture pour AI Line Studio refusee')==2,'one line per refused serial')
+  end)
+ end)
+ check('LOCK_AILS_ZONES_KEPT_ON_SAVE_206 : zones d AI Line Studio ecrites avant une relecture gardees quand l app enregistre ; limites du fichier, zones de l app d abord',function()
+  local Zn=require('src/zones'); local K=C.K
+  assert(C.K.ailsSupport==true,'K.ailsSupport (pass 30)')
+  ails206({installed=true,file=ailsFile()},function(e,bus,path)
+   local function saved() return assert(Zn.decode(HOST.files[path],'test','',10000)) end
+   local function tagged(d,kind) local n=0; for _,z in ipairs(d.user) do if z.kind==kind and z.note:sub(1,6)=='[AILS]' then n=n+1 end end return n end
+   -- AI Line Studio écrit ses zones ; l'app enregistre avant toute relecture (SAVE), puis oublie le circuit.
+   HOST.files[path]=ailsFile({ailsAttack,ailsBrake})
+   e.zones[#e.zones+1]={kind='caution',source='user',from=0.7,to=0.72,noYield=false,noOvertake=false,maxOffset=1,note=''}; Zn.index(e.zones)
+   e.zoneSaveAsk='user'; bus.tick(0.1)
+   local d=saved()
+   assert(tagged(d,'attack')==1 and tagged(d,'brake')==1,'SAVE: AILS zones still in the file')
+   assert(#d.user==4 and #d.learnt==1 and d.ignored==0,'SAVE: own zones written as before ('..#d.user..' driver, '..#d.learnt..' learnt)')
+   assert(lines156(e,'zones: fichier enregistre (5 zones, test)')==1,'one save line, count with them')
+   assert(userKinds(e,'attack',true)==0,'memory unchanged (no reload asked)')
+   e.zoneSaveAsk='forget'; bus.tick(0.1)
+   d=saved(); assert(tagged(d,'attack')==1 and tagged(d,'brake')==1 and #d.learnt==0 and #d.user==4,'forget: AILS zones still in the file')
+   -- Mémoire déjà relue : rien en double.
+   e.zones[#e.zones+1]={kind='attack',source='user',from=0.6,to=0.64,noYield=false,noOvertake=false,maxOffset=1,note='[AILS] exit of the hairpin'}; Zn.index(e.zones)
+   e.zoneSaveAsk='user'; bus.tick(0.1)
+   d=saved(); assert(tagged(d,'attack')==1 and #d.user==4,'AILS zone already in memory: written once')
+   -- Décision du pilote du 30 novembre (Q1 a) : fichier relu valide = référence pour les zones d'AI Line Studio. Dans
+   -- la fenêtre de relecture, elle efface sa zone d'attaque, déplace sa zone de prudence et ajoute un point de freinage.
+   e.zones[#e.zones+1]={kind='caution',source='user',from=0.8,to=0.82,noYield=false,noOvertake=false,maxOffset=1,note='[AILS] kerb'}; Zn.index(e.zones)
+   HOST.files[path]=ailsFile({{kind='caution',from=0.85,to=0.87,source='user',note='[AILS] kerb'},ailsBrake})
+   e.zoneSaveAsk='user'; bus.tick(0.1)
+   d=saved()
+   local function has(kind,from) for _,z in ipairs(d.user) do if z.kind==kind and z.from==from and z.note:sub(1,6)=='[AILS]' then return true end end return false end
+   local function own(kind,from) for _,z in ipairs(d.user) do if z.kind==kind and z.from==from and z.note=='' then return true end end return false end
+   assert(not has('attack',0.6),'AILS zone deleted inside the reload window: not written back')
+   assert(not has('caution',0.8) and has('caution',0.85),'AILS zone moved inside the reload window: only its new place')
+   assert(has('brake',0.55),'witness: AILS zone added in the file kept')
+   assert(own('attack',0.3) and own('caution',0.7) and #d.user==4 and #d.learnt==0 and d.ignored==0,'own zones written as before')
+   -- Elle efface toutes ses zones : aucune n'est réécrite.
+   HOST.files[path]=ailsFile(); e.zoneSaveAsk='user'; bus.tick(0.1)
+   d=saved(); assert(tagged(d,'attack')==0 and tagged(d,'caution')==0 and tagged(d,'brake')==0 and #d.user==2,'every AILS zone deleted: none written back')
+   -- Fichier illisible : comportement d'avant, la mémoire écrite telle quelle (zones AILS de la mémoire comprises).
+   HOST.files[path]='garbage'; e.zoneSaveAsk='user'; bus.tick(0.1)
+   d=saved(); assert(has('attack',0.6) and has('caution',0.8) and not has('caution',0.85) and #d.user==4,'unreadable file: memory written as it is')
+   -- Limites : zones d'attaque de l'app (pilote et apprises) d'abord ; AILS au-delà laissées de côté, une ligne.
+   for i=#e.zones,1,-1 do local z=e.zones[i]; if z.source=='user' and (z.note or ''):sub(1,6)=='[AILS]' then table.remove(e.zones,i) end end
+   for k=1,K.attackMax-2 do e.zones[#e.zones+1]={kind='attack',source='user',from=0.01*k,to=0.01*k+0.005,noYield=false,noOvertake=false,maxOffset=1,note=''} end
+   e.zones.learnt[#e.zones.learnt+1]={kind='attack',source='learnt',from=0.9,to=0.92,hits=4,sessions=1,last=3,noYield=false,noOvertake=false,maxOffset=1,note=''}
+   Zn.index(e.zones)
+   HOST.files[path]=ailsFile({ailsAttack,{kind='attack',from=0.66,to=0.68,source='user',note='[AILS] second'},ailsBrake})
+   e.zoneSaveAsk='user'; bus.tick(0.1)
+   d=saved()
+   local attacks=0; for _,z in ipairs(d.user) do if z.kind=='attack' then attacks=attacks+1 end end
+   assert(tagged(d,'attack')==0 and tagged(d,'brake')==1 and attacks==K.attackMax-1 and #d.learnt==1 and d.learnt[1].kind=='attack' and d.ignored==0,'limits: own attack zones first, AILS ones left out, AILS braking point kept')
+   assert(lines156(e,'zones: 2 zone(s) AILS laissee(s) de cote a l enregistrement (limites du fichier, zones de l app d abord) (test)')==1,'one line when a limit is hit')
+  end)
+ end)
+ check('LOCK_AILS_ACK_206 : une reponse par bonjour d AI Line Studio, au plus une par seconde ; aucune sans bonjour',function()
+  assert(C.K.ailsSupport==true,'K.ailsSupport (pass 30)')
+  ails206({installed=true,channel=true},function(e,bus)
+   local ack='v=1;type=ack;from=AdvancedIA;release='..C.release
+   assert(#bus.listeners==1,'listening on the shared channel')
+   bus.tick(5); assert(#bus.sent==0,'no hello: no answer')
+   bus.send('v=1;type=hello;from=AILineStudio;release=1.0.0;caps=zones,geometry,markers,telemetry')
+   bus.tick(0.1); assert(#bus.sent==1 and bus.sent[1]==ack,'one answer: '..tostring(bus.sent[1]))
+   assert(lines156(e,'AI Line Studio: bonjour recu, reponse envoyee (une par bonjour)')==1,'one line')
+   bus.tick(5); assert(#bus.sent==1,'one answer per hello')
+   for _=1,3 do bus.send('v=1;type=hello;from=AILineStudio;release=1.0.0;caps=zones') end
+   bus.tick(0.5); assert(#bus.sent==2,'three hellos at once: one answer at first')
+   bus.tick(3); assert(#bus.sent==4,'then one per hello: '..#bus.sent)
+   for k=2,#bus.sentAt do assert(bus.sentAt[k]-bus.sentAt[k-1]>=60,'at most one answer per second') end
+   bus.tick(10); assert(#bus.sent==4,'never more')
+   -- Autres messages : jamais de réponse.
+   bus.send('v=1;type=hello;from=SetupLab;release=1'); bus.send('v=1;type=ack;from=AILineStudio;release=1'); bus.send('type=hello;from=AILineStudio')
+   bus.tick(3); assert(#bus.sent==4,'other apps, other types, no version: no answer')
+   assert(lines156(e,'AI Line Studio: bonjour recu')==1,'still one line')
+  end)
+ end)
+ -- Décision du pilote du 30 novembre : lignes qu'AI Line Studio donne aux IA (clé AILineStudio.lines) : journal seulement,
+ -- distances à la ligne des IA toujours mesurées sur la spline du circuit ; jamais le fichier .ai lu.
+ check('LOCK_AILS_LINES_LOGGED_206 : lignes d AI Line Studio notees au journal seulement (circuit charge, changement, coupure, une ligne au plus toutes les 5 s)',function()
+  assert(C.K.ailsSupport==true and C.K.ailsLinesGap==5,'K.ailsSupport, K.ailsLinesGap (pass 30)')
+  ails206({installed=true,channel=true,file=ailsFile()},function(e,bus,path)
+   local function n(text) return lines156(e,text) end
+   local active='AI Line Studio: lignes actives pour'
+   local reads=bus.reads
+   bus.tick(3); assert(n('AI Line Studio: lignes')==0,'no key: no line')
+   HOST.values['AILineStudio.lines']='v=1;key=imola;active=1;ai=5;source=stored;maxdev=2.34;meandev=0.81;serial=1'; bus.tick(2)
+   assert(n('AI Line Studio: lignes')==0,'other track: no line')
+   for _,bad in ipairs({'key=test;active=1;ai=5;maxdev=2;meandev=1','v=1;key=test;active=1;ai=-1;maxdev=2;meandev=1','v=1;key=test;active=1;ai=5;maxdev=abc;meandev=1','v=1;key=test;active=2;ai=5;maxdev=2;meandev=1','v=1;key=test;active=1;ai=5;maxdev=2;meandev=1;file='..string.rep('x',300)}) do
+    HOST.values['AILineStudio.lines']=bad; bus.tick(1.5); assert(n('AI Line Studio: lignes')==0,'malformed: no line ('..bad:sub(1,40)..')')
+   end
+   HOST.values['AILineStudio.lines']='v=1;key=test;active=1;ai=5;source=stored;maxdev=2.34;meandev=0.81;serial=2;file=C:\\x\\fast_lane.v3.ai'; bus.tick(1.5)
+   assert(n('AI Line Studio: lignes actives pour 5 IA, ecart max 2.3 m, moyen 0.8 m : distances a la ligne des IA mesurees sur la ligne du circuit')==1,'active: one line')
+   HOST.values['AILineStudio.lines']='v=1;key=test;active=1;ai=5;source=trial;maxdev=2.31;meandev=0.7;serial=3'; bus.tick(6)
+   assert(n(active)==1,'same AI count and max gap: no line')
+   HOST.values['AILineStudio.lines']='v=1;key=test;active=1;ai=6;source=trial;maxdev=2.31;meandev=0.7;serial=4'; bus.tick(1.5)
+   HOST.values['AILineStudio.lines']='v=1;key=test;active=1;ai=7;source=trial;maxdev=3.5;meandev=0.9;serial=5'; bus.tick(1.5)
+   assert(n(active)==2 and n('pour 6 IA')==1,'change: one line')
+   bus.tick(1); assert(n(active)==2,'at most one line every 5 s')
+   bus.tick(3); assert(n(active)==3 and n('pour 7 IA, ecart max 3.5 m, moyen 0.9 m')==1,'then the latest value')
+   bus.tick(6); HOST.values['AILineStudio.lines']='v=1;key=test;active=0;ai=0;source=original;maxdev=0.00;meandev=0.00;serial=6'; bus.tick(1.5)
+   assert(n('AI Line Studio: lignes coupees, IA sur la ligne du circuit')==1,'off: one line')
+   bus.send('v=1;type=lines;from=AILineStudio;key=test;serial=7'); bus.tick(10)
+   assert(n('AI Line Studio: lignes')==4,'nothing more')
+   assert(bus.aiReads==0 and bus.reads==reads,'no .ai file and no zones file read')
+  end)
+ end)
+ check('LOCK_AILS_ABSENT_NO_CHANGE_206 : sans AI Line Studio (ni cle ni message) : meme marche, aucune lecture ni ligne de plus',function()
+  local Zn=require('src/zones')
+  assert(C.K.ailsSupport==true,'K.ailsSupport (pass 30)')
+  local function run(o)
+   local out={}
+   o.file=ailsFile(); o.channel=true
+   local bus=ails206(o,function(e,b,path)
+    e.zones[#e.zones+1]={kind='caution',source='user',from=0.7,to=0.72,noYield=false,noOvertake=false,maxOffset=1,note=''}; Zn.index(e.zones)
+    b.tick(2); e.zoneSaveAsk='user'; b.tick(1); e.zoneSaveAsk='forget'; b.tick(1); e.zoneSaveAsk='user'; b.tick(3)
+    local log={}; for k=1,e.log.limit do local r=e.log[k]; if r and r.message then log[#log+1]=tostring(r.level)..' '..r.message end end
+    out.log=table.concat(log,'\n'); out.lines=lines156(e,'AI Line Studio')+lines156(e,'AILS')
+    local files={}; for p,data in pairs(HOST.files) do if p:sub(1,5)~='logs/' and not p:find('AILineStudio',1,true) then files[#files+1]=p..'='..data end end
+    table.sort(files); out.files=table.concat(files,'\n')
+    local values={}; for key,v in pairs(HOST.values) do values[#values+1]=key..'='..tostring(v) end
+    table.sort(values); out.values=table.concat(values,'\n')
+    out.storeWrites=HOST.storeWrites; out.trackWrites=HOST.trackWrites or 0; out.calls=HOST.calls; out.zones=#e.zones; out.file=HOST.files[path]
+   end)
+   out.reads=bus.reads; out.listeners=#bus.listeners; out.sent=#bus.sent
+   return out
+  end
+  local lines='v=1;key=test;active=1;ai=5;source=stored;maxdev=2.34;meandev=0.81;serial=2'
+  local off=run({installed=true,off=true})
+  local absent=run({installed=false})
+  assert(run({installed=false,lines=lines}).lines==0 and run({installed=true,off=true,lines=lines}).lines==0,'lines key present without AI Line Studio, or switch off: no line')
+  for _,k in ipairs({'log','files','values','storeWrites','trackWrites','calls','zones','reads','file'}) do assert(absent[k]==off[k],'AI Line Studio absent: '..k..' differs from K.ailsSupport=false') end
+  assert(absent.lines==0 and absent.listeners==0 and absent.sent==0,'absent: no line, no listener, nothing sent')
+  -- Témoin : installée, même marche : une ligne au lancement et une lecture du fichier avant chaque enregistrement.
+  local present=run({installed=true})
+  assert(present.lines==1 and present.listeners==1 and present.reads==absent.reads+3 and present.file==absent.file,'witness: installed, one launch line, one read before each of the 3 saves, same file')
+ end)
  -- 2.0.2 j (demandes des joueurs sur Overtake) : taille du texte de la fenêtre de réglages (réglage global windowScale).
  check('LOCK_UI_SCALE_202 : taille du texte de la fenetre gardee, bornee, appliquee au dessin, 1.0 inchange',function()
   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
@@ -4538,6 +5141,29 @@ return function(source)
   assert(screens>200,'screens drawn: '..screens)
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
  end)
+ -- 2.0.5 c (relecture, S3-5) : tracé dont le dossier ne peut pas servir de nom de fichier (espace) : dit une fois au
+ -- chargement du circuit (avant : ni zones, ni zones dangereuses, ni mémoire du circuit, sans un mot au journal).
+ check('LOCK_REVIEW205C_1 : dossier du circuit inutilisable comme nom de fichier dit une fois au chargement, jamais avec un nom utilisable',function()
+  local line='fichiers du circuit: nom du circuit ou du trace inutilisable comme nom de fichier'
+  local function boot(layout)
+   HUMANAI.release(); HOST=H.create(true); HOST.trackLayout=layout
+   assert(loadstring(source))(); H.tick(HOST,0.2)
+   local engine=HUMANAI.engine; local p=engine.p
+   for _,group in ipairs(C.sections) do p['section_'..group]=group~='traffic' end
+   E.changed(engine); H.tick(HOST,1)
+   assert(engine.guard=='ready','app driving: '..tostring(engine.guard))
+   H.tick(HOST,2)
+   return engine
+  end
+  local e=boot('gp 2019')
+  assert(e.frame.trackKey=='','scene: no file key for a layout folder with a space')
+  assert(lines156(e,line)==1,'said once at the track load: '..lines156(e,line))
+  assert((HOST.trackWrites or 0)==0,'nothing written')
+  e=boot('gp_2019')
+  assert(e.frame.trackKey=='test__gp_2019' and lines156(e,line)==0,'usable name: nothing said')
+  HOST.trackLayout=nil
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
  -- 2.0.5 d (relecture) : sens enregistré 1 / -1 réparé au lancement : la ligne du journal (AdvancedIA.lua) et sa
  -- transmission par l'applicateur (src/applier.lua, a.signsRepaired) n'étaient tenues par aucun test.
  check('LOCK_SIGN_REPAIR_LAUNCH_205 : sens enregistre 1 / -1 repare au lancement, dit au journal, enregistre',function()
@@ -4552,6 +5178,28 @@ return function(source)
   assert(logged('sens lateral repare: -1 / -1 (enregistre 1 / -1 ; convention d AC, la mesure le confirmera)'),'repair said in the journal')
   H.tick(HOST,11); assert(rawget(HOST.storage['humanai:g:'],'offsetSign')==-1 and rawget(HOST.storage['humanai:g:'],'signProvisional')==true,'repair saved ('..tostring(rawget(HOST.storage['humanai:g:'],'offsetSign'))..', '..tostring(rawget(HOST.storage['humanai:g:'],'signProvisional'))..')')
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false; C.K.signConfirm=1
+ end)
+ -- 2.0.5 d (relecture) : textes mémorisés de la fenêtre refaits au changement de langue : échelle de la fenêtre (marque
+ -- décimale) et avertissement des demandes d'arrêt ignorées par le jeu (avant : restés dans la langue d'avant).
+ check('LOCK_UI_LANGUAGE_MEMO_205 : echelle de la fenetre et avertissement des arrets ignores suivent le changement de langue',function()
+  local Locale=require('src/locale')
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.5); pause(true); redraw()
+  local e=HUMANAI.engine
+  assert(Locale.current=='en','scene: English')
+  e.g.windowScale=1.25; e.pits.ignoredCount=2
+  go('home'); redraw()
+  local english=string.format(L.pitIgnored,2)
+  assert(begins(english),'scene: warning drawn in English')
+  go('settings'); press('cat_overlay'); redraw()
+  assert(drawnText('1.25×'),'scene: window scale drawn with the English decimal mark')
+  press('lang_fr'); redraw()
+  assert(Locale.current=='fr','switched to French')
+  assert(drawnText('1,25×') and not drawnText('1.25×'),'window scale redrawn with the French decimal mark')
+  go('home'); redraw()
+  local french=string.format(L.pitIgnored,2)
+  assert(french~=english and begins(french) and not begins(english),'pit-requests-ignored warning redrawn in French')
+  press('lang_en'); redraw(); pause(false)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
  end)
  -- 2.0.5 e (relecture, banc des configurations) : décalage de la mesure du sens latéral rendu par la mesure elle-même
  -- (fin de la mesure en piste) : le suivi de l'applicateur est remis à zéro avec lui. Avant : il gardait
@@ -4586,44 +5234,219 @@ return function(source)
   C.K.calibrationMinMove=minMove; assert(ok,err)
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
  end)
- -- 2.0.5 f (relecture du 18 novembre, deuxième tour, relecteur G) : mesure du sens latéral en cours, l'app cesse d'être
- -- prête (ici : app coupée) pendant que la voiture mesurée entre dans la voie des stands. La mesure la lâche
- -- (Calibration.cancel dans stop()), mais l'applicateur gardait l'ancien numéro de la voiture mesurée (copié seulement
- -- en fin du chemin « prête ») : laneRelease la sautait et le jeu gardait le décalage de la mesure (0,5) tout le long de
- -- la voie des stands.
- check('LOCK_SIGN_PIT_NOT_READY_205 : app plus prete, voiture mesuree dans la voie des stands : decalage de la mesure rendu',function()
+ -- 2.0.6 g (relecture, deuxième tour) : mesure du sens latéral en cours, l'application cesse d'être prête (interrupteur
+ -- coupé) et la voiture mesurée entre dans la voie des stands : le décalage de la mesure y est rendu (avant : stop()
+ -- annulait la mesure mais l'applicateur gardait l'indice de la voiture mesurée et la sautait dans la voie des stands :
+ -- 0,5 gardé tout le long de la voie). Témoin : application prête, même scène.
+ for _,mode in ipairs({'ready','disabled'}) do
+ check('LOCK_SIGN_PIT_NOT_READY_205 ('..mode..') : decalage de la mesure rendu dans la voie des stands, application prete ou non',function()
   HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.2)
   local e=HUMANAI.engine; local g=e.g; local a=HUMANAI.host; local p=e.p
   for _,group in ipairs(C.sections) do p['section_'..group]=group~='traffic' end
   E.changed(e)
   g.offsetSign=0; g.sideSign=0; g.signProvisional=false
+  local index=0
   local ok,err=pcall(function()
-   local index=0
    for _=1,600 do H.tick(HOST,1/60); if a.calibrationIndex>0 then index=a.calibrationIndex; break end end
    assert(index>0,'scene: measure started ('..tostring(e.guard)..')')
    assert(HOST.offsets[index-1]==C.K.calibrationOffset,'scene: measure offset written')
    H.tick(HOST,1); assert(a.caps.probeIndex==0 and a.calibrationIndex==index and HOST.offsets[index-1]==C.K.calibrationOffset,'scene: level probe over, measure still running')
    HOST.cars[index-1].isInPitlane=true
-   g.enabled=false
+   if mode=='disabled' then g.enabled=false end
    for _=1,300 do H.tick(HOST,1/60) end
    local left=HOST.offsets[index-1]
-   HOST.cars[index-1].isInPitlane=false; g.enabled=true
-   assert(left==0,'offset of the measure still '..tostring(left)..' in the game 5 s after the car entered the pit lane (applier record '..tostring(a.cars[index].offset)..', applier calibrationIndex '..tostring(a.calibrationIndex)..', guard '..tostring(e.guard)..')')
-   -- Même chose en piste : la mesure rend elle-même son décalage (annulation) ; le suivi de l'applicateur est remis à
-   -- zéro avant sa restitution, qui n'écrit pas le même 0 une seconde fois.
-   for _=1,3600 do H.tick(HOST,1/60); if a.calibrationIndex>0 then break end end
-   index=a.calibrationIndex
-   assert(index>0 and HOST.offsets[index-1]==C.K.calibrationOffset,'scene: second measure started on the track')
-   local calls=HOST.offsetCalls
-   g.enabled=false; H.tick(HOST,1/60)
-   assert(HOST.offsets[index-1]==0 and a.cars[index].offset==0 and a.cars[index].offsetReset==true,'scene: offset given back on the track, record cleared ('..tostring(a.cars[index].offset)..')')
-   assert(HOST.offsetCalls-calls==1,'offset given back '..(HOST.offsetCalls-calls)..' times (the measure, then the restore of a record still at the measure offset)')
-   g.enabled=true
+   assert(mode=='ready' or e.guard=='disabled','scene: app not ready ('..tostring(e.guard)..')')
+   assert(left==0,mode..': offset of the measure still '..tostring(left)..' in the game 5 s after the car entered the pit lane (applier record '..tostring(a.cars[index].offset)..', applier calibrationIndex '..tostring(a.calibrationIndex)..', guard '..tostring(e.guard)..')')
+   assert(mode=='ready' or a.calibrationIndex==0,'applier still follows the dropped measure')
   end)
-  g.enabled=true; assert(ok,err)
+  if index>0 then HOST.cars[index-1].isInPitlane=false end; g.enabled=true
+  assert(ok,err)
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
  end)
- -- 2.0.5 g (relecture, tour 5, N) : câblage de la mesure du sens latéral dans le fichier d'entrée, jusque-là
+ end
+ -- 2.0.6 g (relecture, deuxième tour, relecteur H constat F6) : zones d'attaque marquées par le pilote (bouton « Fin »,
+ -- onglet Diagnostic) : pas plus que ce que la relecture du fichier garde (K.attackMax, zones du pilote et apprises
+ -- confirmées ensemble) ; avant, une neuvième était marquée et enregistrée, puis écartée au lancement suivant. Une zone
+ -- d'un autre genre reste marquée ; sous la limite, une zone d'attaque aussi.
+ check('LOCK_ZONE_ATTACK_CAP_205 : zones d attaque du pilote plafonnees a ce que le fichier garde',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.5)
+  local e=HUMANAI.engine; local K=C.K; local Zn=require('src/zones')
+  local function attack(k) return {kind='attack',source='user',from=0.05+k*0.08,to=0.07+k*0.08,noYield=false,noOvertake=false,maxOffset=1,note=''} end
+  local function users(kind) local n=0; for _,z in ipairs(e.zones) do if z.source=='user' and z.kind==kind then n=n+1 end end; return n end
+  local function mark(kindIndex) e.zoneKind=kindIndex; press('mark_start'); assert(e.zoneStart>=0,'scene: zone started'); press('mark_end') end
+  local ok,err=pcall(function()
+   pause(true); go('diagnostic')
+   e.zones.learnt=e.zones.learnt or {}
+   for k=1,K.attackMax-1 do e.zones[#e.zones+1]=attack(k) end; Zn.index(e.zones)
+   mark(3); assert(users('attack')==K.attackMax and e.zoneStart==-1,'under the limit: attack zone marked ('..users('attack')..')')
+   mark(3); assert(users('attack')==K.attackMax,'attack zone marked beyond what the file keeps: '..users('attack')..' (K.attackMax '..K.attackMax..')')
+   e.zoneStart=-1
+   mark(2); assert(users('caution')==1 and users('attack')==K.attackMax,'zone of another kind still marked')
+   local text=Zn.encode(e.zones,{track='test',layout='',length=10000,serial=0})
+   local d=assert(Zn.decode(text,'test','',10000)); assert(d.ignored==0,'every marked zone read back ('..d.ignored..' ignored)')
+  end)
+  e.zoneStart=-1; e.zoneKind=1; pause(false)
+  assert(ok,err)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 g (relecture, deuxième tour, relecteur H constat F7) : clé « AdvancedIA.session » de SetupLab : session relancée
+ -- au même indice (ac.onSessionStart) : la moyenne des tours des IA repart de zéro (avant : elle gardait les tours de la
+ -- session d'avant la relance).
+ check('LOCK_SESSION_KEY_RESTART_205 : cle de session de SetupLab reprise de zero a une relance au meme indice',function()
+  if HUMANAI then HUMANAI.release() end
+  HOST=H.create(true)
+  local SI={}
+  for _,k in ipairs({'boolean','int32','uint32','float','double'}) do SI[k]=function() return {kind=k} end end
+  SI.string=function(n) return {kind='string',cap=n} end
+  SI.key=function(s) return {kind='key',value=s} end
+  SI.struct=function(f) return {kind='struct',fields=f} end
+  SI.array=function(el,n) return {kind='array',elem=el,size=n} end
+  local function make(d)
+   if d.kind=='struct' then local o={}; for name,f in pairs(d.fields) do if f.kind~='key' then o[name]=make(f) end end; return o
+   elseif d.kind=='array' then local a={}; for i=0,d.size-1 do a[i]=make(d.elem) end; return a
+   elseif d.kind=='string' then return '' elseif d.kind=='boolean' then return false end
+   return 0
+  end
+  local struct0,connect0,folder0,getFolder0=ac.StructItem,ac.connect,ac.FolderID.ACAppsLua,ac.getFolder
+  ac.StructItem=SI
+  ac.connect=function(layout) return make({kind='struct',fields=layout}) end
+  ac.FolderID.ACAppsLua=1029
+  ac.getFolder=function(id) if id==1029 then return 'appslua' end return getFolder0(id) end
+  local sep=string.char(92); HOST.files['appslua'..sep..'SetupLab'..sep..'manifest.ini']='[ABOUT]'
+  local ok,err=pcall(function()
+   assert(loadstring(source))(); H.tick(HOST,3)
+   local function count() local text=HOST.values['AdvancedIA.session'] or ''; return tonumber(text:match(';aiLapCount=(%d+)')),text end
+   assert(count()==0,'scene: no AI lap counted yet ('..select(2,count())..')')
+   -- Deux tours bouclés par chaque IA (le premier vu ne compte pas : tour déjà commencé au lancement).
+   for lap=2,3 do for i=1,3 do HOST.cars[i].lapCount=lap; HOST.cars[i].previousLapTimeMs=90000 end; H.tick(HOST,2) end
+   local before=count()
+   assert(before and before>0,'scene: AI laps counted before the restart ('..select(2,count())..')')
+   for fn in pairs(HOST.sessions) do fn() end
+   H.tick(HOST,2)
+   local after,text=count()
+   assert(after==0,'AI laps of the run before the restart still counted after it: '..tostring(after)..' ('..text..')')
+  end)
+  ac.StructItem,ac.connect,ac.FolderID.ACAppsLua,ac.getFolder=struct0,connect0,folder0,getFolder0
+  if HUMANAI then HOST.releasing=true; HUMANAI.release(); HOST.releasing=false end
+  assert(ok,err)
+ end)
+ -- 2.0.6 i (relecture, tour 3, L1) : overlay glissé contre le bord gauche ou haut de l'écran : il y reste (avant : -1 ou
+ -- moins = « position par défaut » : panneau recentré, élément détaché rattaché, position globale refusée).
+ check('LOCK_OVERLAY_EDGE_205 : overlay glisse au-dela du bord gauche ou haut, garde au bord',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
+  local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
+  local Desk=require('src/desktops')
+  g.panelShow='always'
+  local desk=0; local getUI=ac.getUI
+  ac.getUI=function() return {windowSize={x=1920,y=1080},currentDesktop=desk} end
+  local function dragFrame(id,dx,dy) HOST.mouseDelta={x=dx,y=dy}; HOST.drags[id]=0.5; HOST.transparent={}; script.HUMANAI__HUD(); HOST.mouseDelta={x=0,y=0} end
+  local function still() HOST.transparent={}; script.HUMANAI__HUD() end
+  local ok,err=pcall(function()
+   g.overlayLocked=false; still()
+   local w=HOST.transparent.AdvancedIA_overlay; local y0=w.y
+   -- Bureau 1 : au bord haut, puis 2 px de plus.
+   dragFrame('##aai_overlay_move',0,-y0); still(); w=HOST.transparent.AdvancedIA_overlay
+   assert(w.y<=1 and Desk.layout(g,1).y==0,'scene: dragged up to the top edge ('..g.overlayLayout..')')
+   dragFrame('##aai_overlay_move',0,-2); still(); w=HOST.transparent.AdvancedIA_overlay
+   assert(w.y<=1 and Desk.layout(g,1).y==0,'desktop 1: 2 px past the top edge, overlay back at y '..w.y..' ('..g.overlayLayout..')')
+   assert(C.validateGlobals(g).overlayLayout==g.overlayLayout,'stored layout valid')
+   -- Pastilles détachées : au bord gauche, puis 2 px de plus : toujours détachées, au bord.
+   g.overlayLayout=''; Desk.setPlace(g,1,'pills',300,500)
+   e.panel.noPass=true; e.panel.kind='yellow'; e.panel.changedAt=e.time
+   still(); local pw=assert(HOST.transparent.AdvancedIA_overlay_pills,'scene: pills window')
+   dragFrame('##aai_pills_move',-pw.x,0); still(); assert(Desk.place(g,1,'pills')==0,'scene: pills at the left edge')
+   dragFrame('##aai_pills_move',-2,0); still()
+   local px,py=Desk.place(g,1,'pills')
+   assert(px==0 and py==500,'pills 2 px past the left edge: place '..tostring(px)..','..tostring(py)..' (nil = re-attached)')
+   -- Bureau illisible (overlayX / overlayY) : au bord gauche, puis 2 px de plus.
+   desk=nil; g.overlayParts=''; g.overlayLayout=''; g.overlayX=-1; g.overlayY=-1
+   still(); w=HOST.transparent.AdvancedIA_overlay
+   dragFrame('##aai_overlay_move',-w.x,0); still(); assert(g.overlayX==0,'scene: global position at the left edge')
+   dragFrame('##aai_overlay_move',-2,0); still(); w=HOST.transparent.AdvancedIA_overlay
+   assert(g.overlayX==0 and w.x<=1,'unknown desktop: 2 px past the left edge, overlayX '..tostring(g.overlayX)..', window x '..w.x)
+   -- Témoin : un glisser dans l'écran reste exact.
+   dragFrame('##aai_overlay_move',100,40); still(); assert(g.overlayX==100 and g.overlayY>=40,'control: ordinary drag')
+  end)
+  ac.getUI=getUI; g.overlayLocked=true
+  assert(ok,err)
+ end)
+ -- 2.0.6 j (relecture, tour 4, M2 ; trou de verrou de LOCK_OVERLAY_EDGE_205) : les trois autres positions glissées
+ -- gardées au bord : ligne de session détachée glissée au-delà du bord haut ; ligne attachée arrachée vers le haut avec
+ -- le panneau au bord (détachée au bord, le panneau ne bouge pas) ; pastilles attachées arrachées au-delà du coin haut
+ -- gauche (détachées au coin).
+ check('LOCK_OVERLAY_EDGE_LINE_205 : ligne de session detachee ou arrachee et zone arrachee au-dela du bord, garde au bord',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
+  local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
+  local Desk=require('src/desktops')
+  g.panelShow='always'
+  local desk=0; local getUI=ac.getUI
+  ac.getUI=function() return {windowSize={x=1920,y=1080},currentDesktop=desk} end
+  local function dragFrame(id,dx,dy) HOST.mouseDelta={x=dx,y=dy}; HOST.drags[id]=0.5; HOST.transparent={}; script.HUMANAI__HUD(); HOST.mouseDelta={x=0,y=0} end
+  local function still() HOST.transparent={}; script.HUMANAI__HUD() end
+  local ok,err=pcall(function()
+   g.overlayLocked=false
+   Desk.setLayout(g,1,600,300,400,200); still()
+   local lw=assert(HOST.transparent.AdvancedIA_overlay_line,'scene: detached line window')
+   dragFrame('##aai_line_move',0,-lw.y); still(); local l=Desk.layout(g,1); assert(l.sy==0,'scene: line at the top edge ('..g.overlayLayout..')')
+   dragFrame('##aai_line_move',0,-2); still(); l=Desk.layout(g,1)
+   assert(l.sx==400 and l.sy==0,'detached line 2 px past the top edge: '..g.overlayLayout)
+   g.overlayLayout=''; Desk.setLayout(g,1,600,0,-1,-1); still()
+   local w=assert(HOST.transparent.AdvancedIA_overlay,'scene: panel')
+   dragFrame('##aai_overlay_line',0,-5); still(); l=Desk.layout(g,1)
+   assert(l.sx>=0 and l.sy==0,'attached line torn 5 px past the top edge: '..g.overlayLayout)
+   g.overlayLayout=''; g.overlayParts=''; Desk.setLayout(g,1,0,0,-1,-1)
+   e.panel.noPass=true; e.panel.kind='yellow'; e.panel.changedAt=e.time
+   still(); assert(HOST.transparent.AdvancedIA_overlay and not HOST.transparent.AdvancedIA_overlay_pills,'scene: pills attached')
+   dragFrame('##aai_overlay_pills',-50,-2000); still()
+   local px,py=Desk.place(g,1,'pills')
+   assert(px==0 and py==0,'attached pills torn past the top-left corner: place '..tostring(px)..','..tostring(py)..' (nil = still attached) '..g.overlayParts)
+  end)
+  ac.getUI=getUI; g.overlayLocked=true
+  assert(ok,err)
+ end)
+ -- 2.0.6 i (relecture, tour 3, L2) : langue changée dans la vue compacte en jeu : ses infobulles suivent ; avertissement de
+ -- SpotterEnginer à l'accueil aussi.
+ check('LOCK_UI_LANGUAGE_INGAME_205 : infobulles de la vue compacte et avertissement de SpotterEnginer suivent la langue',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.5)
+  local v=HUMANAI.panel; local e=HUMANAI.engine; local UIm=package.loaded['src/ui']
+  local ok,err=pcall(function()
+   pause(false); HOST.windowOpen.main=true; redraw(); assert(drawnText(L.ingameTitle),'scene: compact view')
+   local lang0=e.g.language; local other=lang0=='fr' and 'en' or 'fr'
+   local old=UIm.wrap(L.ingameOverlayTip)
+   press('lang_'..other); redraw(); assert(e.g.language==other,'scene: language switched')
+   local want=UIm.wrap(L.ingameOverlayTip); assert(want~=old,'scene: texts differ')
+   local hit=HOST.hits['##aai_ingame_overlay']; HOST.mouse={x=hit.x+5,y=hit.y+5}; HOST.lastTooltip=nil; redraw()
+   local tip=HOST.lastTooltip; HOST.mouse={x=-1e6,y=-1e6}
+   assert(tip==want,'compact view tooltip still in the previous language: '..tostring(tip))
+   HOST.windowOpen.main=false; redraw(); pause(true)
+   HUMANAI.host.companionUpdate={state='available',latest='9.9.9',installed='1.0.0'}
+   go('home'); redraw()
+   press('lang_'..lang0); redraw()
+   assert(v.companionText==string.format(L.companionAvailable,'9.9.9','1.0.0'),'SpotterEnginer warning still in the previous language: '..tostring(v.companionText))
+  end)
+  HUMANAI.host.companionUpdate=nil
+  assert(ok,err)
+ end)
+ -- 2.0.6 i (relecture, tour 3, L3) : overlay coupé, messages d'AC encore masqués par CSP : le message seul sur la ligne,
+ -- jamais les valeurs de session (la case de session d'AC est rendue).
+ check('LOCK_OVERLAY_OFF_MESSAGE_ONLY_205 : overlay coupe, message d AC seul, sans valeurs de session',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))(); H.tick(HOST,1)
+  local e=HUMANAI.engine; local g=e.g; local v=HUMANAI.panel; local UIm=package.loaded['src/ui']
+  E.select(e,'C'); H.tick(HOST,1)
+  g.overlayEnabled=false; H.tick(HOST,0.3)
+  local cg=HUMANAI.host.cspgui; cg.applied.HIDE_SYSTEM_MESSAGES=true; cg.applied.HIDE_RACE_FLAGS=false
+  HOST.messageListeners[1]('ABS','3',nil,5); H.tick(HOST,0.3)
+  assert(e.hud.stripCount>0,'scene: session values exist')
+  local q=UIm.overlayParts(v); assert(q and q.strip and q.message,'scene: message drawn while CSP still hides AC messages')
+  HOST.panelTexts={}; HOST.transparent={}; script.HUMANAI__HUD()
+  assert(has(HOST.panelTexts,e.hud.msgText),'the AC message is drawn')
+  for k=1,e.hud.stripCount do assert(not has(HOST.panelTexts,e.hud.strip[k].value),'session value drawn with the overlay off: '..e.hud.strip[k].label..' '..e.hud.strip[k].value) end
+  assert(HOST.hudHidden.sessionTime==false,'AC session box given back')
+  g.overlayEnabled=true; cg.applied.HIDE_SYSTEM_MESSAGES=false; H.tick(HOST,0.3)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ do
+ -- 2.0.5 (relecture, tour 5, relecteur N) : câblage de la mesure du sens latéral dans le fichier d'entrée, jusque-là
  -- tenu par aucun test : déplacement de la voiture mesurée lu par ownLat (Snapshot.bendLat) au début et à la fin, et
  -- attente de « Relancer » limitée aux décalages encore tenus en piste (offsetOwed).
  local function measureScene()
@@ -4681,6 +5504,41 @@ return function(source)
   assert(not e.recalibrateRequested and g.signProvisional==true,'RERUN goes on once the side is free')
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
  end)
+ end
+ -- 2.0.6 l (relecture, tour 6, Q8) : texte de LOCK_SIGN_PIT_NOT_READY_205 de la 2.0.5 (deuxième partie en piste : décalage
+ -- rendu par la mesure elle-même, suivi de l'applicateur remis à zéro par stop() avant sa restitution, un seul 0 écrit).
+ check('LOCK_SIGN_PIT_NOT_READY_ONTRACK_205 (texte de la 2.0.5) : app plus prete, voiture mesuree dans la voie des stands : decalage de la mesure rendu',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.2)
+  local e=HUMANAI.engine; local g=e.g; local a=HUMANAI.host; local p=e.p
+  for _,group in ipairs(C.sections) do p['section_'..group]=group~='traffic' end
+  E.changed(e)
+  g.offsetSign=0; g.sideSign=0; g.signProvisional=false
+  local ok,err=pcall(function()
+   local index=0
+   for _=1,600 do H.tick(HOST,1/60); if a.calibrationIndex>0 then index=a.calibrationIndex; break end end
+   assert(index>0,'scene: measure started ('..tostring(e.guard)..')')
+   assert(HOST.offsets[index-1]==C.K.calibrationOffset,'scene: measure offset written')
+   H.tick(HOST,1); assert(a.caps.probeIndex==0 and a.calibrationIndex==index and HOST.offsets[index-1]==C.K.calibrationOffset,'scene: level probe over, measure still running')
+   HOST.cars[index-1].isInPitlane=true
+   g.enabled=false
+   for _=1,300 do H.tick(HOST,1/60) end
+   local left=HOST.offsets[index-1]
+   HOST.cars[index-1].isInPitlane=false; g.enabled=true
+   assert(left==0,'offset of the measure still '..tostring(left)..' in the game 5 s after the car entered the pit lane (applier record '..tostring(a.cars[index].offset)..', applier calibrationIndex '..tostring(a.calibrationIndex)..', guard '..tostring(e.guard)..')')
+   -- Même chose en piste : la mesure rend elle-même son décalage (annulation) ; le suivi de l'applicateur est remis à
+   -- zéro avant sa restitution, qui n'écrit pas le même 0 une seconde fois.
+   for _=1,3600 do H.tick(HOST,1/60); if a.calibrationIndex>0 then break end end
+   index=a.calibrationIndex
+   assert(index>0 and HOST.offsets[index-1]==C.K.calibrationOffset,'scene: second measure started on the track')
+   local calls=HOST.offsetCalls
+   g.enabled=false; H.tick(HOST,1/60)
+   assert(HOST.offsets[index-1]==0 and a.cars[index].offset==0 and a.cars[index].offsetReset==true,'scene: offset given back on the track, record cleared ('..tostring(a.cars[index].offset)..')')
+   assert(HOST.offsetCalls-calls==1,'offset given back '..(HOST.offsetCalls-calls)..' times (the measure, then the restore of a record still at the measure offset)')
+   g.enabled=true
+  end)
+  g.enabled=true; assert(ok,err)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
  -- 2.0.5 h (relecture, tour 6, Q) : Relancer pendant le tour de décélération d'une IA arrivée (décalage vers le côté libre
  -- tenu pour une voiture encore en course derrière) : la décélération continue pendant l'attente, le décalage est rendu
  -- quand la voiture de derrière est partie, puis la mesure repart ; avant : décélération figée, attente sans fin (jusqu'à
@@ -4709,7 +5567,7 @@ return function(source)
  -- contraires) pendant qu'une IA hors piste tient encore un décalage de l'app : la nouvelle mesure attend ce décalage
  -- (rendu avec le sens sous lequel il a été écrit, côté du retour libre) ; avant : mesure relancée aussitôt, puis retour
  -- à 0 jugé avec le nouveau sens (côté opposé vérifié), vers la voiture à côté.
- check('LOCK_SIGN_RERUN_OFFTRACK_SIGN_205 : Relancer qui change le sens : decalage tenu hors piste attendu, jamais rendu vers un voisin',function()
+ check('LOCK_SIGN_RERUN_OFFTRACK_SIGN_205 : Relancer qui change le sens, decalage tenu hors piste : jamais rendu vers un voisin',function()
   HUMANAI.release(); HOST=H.create(true,{rightHanded=false})
   HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=1,sideSign=1}
   assert(loadstring(source))(); H.tick(HOST,0.2)
@@ -4728,6 +5586,612 @@ return function(source)
   for _=1,60 do beside(); H.tick(HOST,1/60); assert((HOST.offsets[1] or 0)~=0,'offset given back towards the car alongside (side judged with the new sign)') end
   nb.position.z=b.position.z+5000; H.tick(HOST,1)
   assert(not e.recalibrateRequested and g.signProvisional==true,'RERUN goes on once the offset is given back: '..tostring(cal.phase))
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 l (relecture, tour 6, R2 et R3) : vue compacte en jeu : ligne « Drapeau » à « Aucun » dès que le drapeau est
+ -- fini (Panel.visible, la règle de l'overlay ; avant : titre du dernier drapeau gardé) ; ligne des IA sans séparateur
+ -- pendant ; « - » sans préréglage chargé.
+ check('LOCK_COMPACT_FLAG_CLEARED_205 : vue compacte : drapeau fini efface, ligne des IA et prereglage sans texte pendant',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.5)
+  local e=HUMANAI.engine
+  local function row(label)
+   local want=W.upper(label)
+   for k,t in ipairs(HOST.drawnTexts) do if t==want then return HOST.drawnTexts[k+1] end end
+  end
+  local ok,err=pcall(function()
+   e.g.loadedPreset=''
+   HOST.sim.raceFlagType=C.K.flagCaution; H.tick(HOST,0.5)
+   local title=e.panel.title
+   assert(e.panel.kind=='native' and title and title~='','scene: native yellow shown ('..tostring(e.panel.kind)..')')
+   pause(false); HOST.windowOpen.main=true; redraw(); assert(drawnText(L.ingameTitle),'scene: compact view')
+   assert(row(L.ingameFlag)==title,'scene: flag row shows the yellow flag ('..tostring(row(L.ingameFlag))..')')
+   HOST.sim.raceFlagType=0; H.tick(HOST,0.5); redraw()
+   assert(e.panel.kind=='none','scene: flag over ('..tostring(e.panel.kind)..')')
+   assert(row(L.ingameFlag)==L.ingameNoFlag,'compact view still shows "'..tostring(row(L.ingameFlag))..'" with no flag in progress')
+   -- Application prête (IA gérées) : puce « ACTIF · » suivie du profil, jamais seule.
+   for _,group in ipairs(C.sections) do e.p['section_'..group]=group~='traffic' end; E.changed(e); H.tick(HOST,0.5); redraw()
+   assert(e.guard=='ready','scene: app ready ('..tostring(e.guard)..')')
+   local ai=row(L.ingameAI)
+   assert(ai and ai:find(L.pillStates.ready,1,true) and not ai:find('·%s*$'),'AI row ends with a dangling separator: "'..tostring(ai)..'"')
+   assert(row(L.ingamePreset)=='-','preset row with no preset loaded: "'..tostring(row(L.ingamePreset))..'"')
+  end)
+  HOST.sim.raceFlagType=0; HOST.windowOpen.main=false; redraw(); pause(true)
+  assert(ok,err)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.5 (relecture, tour 7, T) : Relancer avec le sens enregistré -1 / -1 (toutes les installations après la réparation de
+ -- la 2.0.5) pendant qu'une IA hors piste tient encore un décalage de l'app : la nouvelle mesure ne l'attend pas (le sens
+ -- ne change pas, le retour à 0 reste jugé du bon côté) ; à son retour en piste, le décalage est gardé tant qu'une voiture
+ -- est du côté du retour, puis rendu.
+ check('LOCK_SIGN_RERUN_OFFTRACK_SAME_SIGN_205 : Relancer, sens -1 / -1 inchange : decalage tenu hors piste jamais attendu, rendu du bon cote',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=true})
+  HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=-1,sideSign=-1}
+  assert(loadstring(source))(); H.tick(HOST,0.2)
+  local e=HUMANAI.engine; for _,group in ipairs(C.sections) do e.p['section_'..group]=group~='traffic' end; E.changed(e)
+  local g=e.g; local cal=HUMANAI.panel.calibration
+  H.tick(HOST,2)
+  assert(g.offsetSign==-1 and g.sideSign==-1 and not g.signProvisional and cal.index==0,'scene: stored sign -1 / -1, no measurement ('..g.offsetSign..' / '..g.sideSign..', provisional '..tostring(g.signProvisional)..')')
+  local s=HUMANAI.host.cars[2]; local car=e.frame.cars[2]
+  s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+  physics.setAISplineOffset(1,0.4) -- SDK +0,4 : vers la droite (repère direct), retour à 0 vers +X
+  local b,nb=HOST.cars[1],HOST.cars[2]; b.wheelsOutside=4; H.tick(HOST,0.1)
+  assert(e.frame.cars[2].offtrack,'scene: car off the track')
+  e.recalibrateRequested=true; H.tick(HOST,1/60)
+  assert(not e.recalibrateRequested and g.signProvisional==true and cal.phase~='waiting_reset',
+   'RERUN waits for an off-track offset although the direction does not change: phase='..tostring(cal.phase))
+  b.wheelsOutside=0
+  local function beside() nb.position.z=b.position.z; nb.position.x=b.position.x+2.5; nb.splinePosition=b.splinePosition end
+  for _=1,60 do beside(); H.tick(HOST,1/60); assert((HOST.offsets[1] or 0)~=0,'offset given back towards the car alongside') end
+  nb.position.z=b.position.z+5000
+  local back=false; for _=1,60 do H.tick(HOST,1/60); if (HOST.offsets[1] or 0)==0 then back=true; break end end
+  assert(back,'offset not given back once the side is free: '..tostring(HOST.offsets[1]))
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 m (relecture, tour 7, T ; décision du pilote du 24 novembre) : chaque décalage de l'app garde le sens latéral
+ -- sous lequel il a été écrit. Relancer qui change le sens (1 / 1 enregistré, -1 / -1 provisoire ensuite) pendant qu'une
+ -- IA hors piste tient un décalage : la nouvelle mesure part aussitôt ; script rechargé ensuite (sens d'écriture lu dans
+ -- le point de reprise) ; au retour en piste, le décalage est gardé tant qu'une voiture est du côté du retour, puis rendu.
+ check('LOCK_OFFSET_WRITTEN_SIGN_205 : Relancer qui change le sens, decalage tenu hors piste : mesure aussitot, rendu du bon cote apres un rechargement',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=false})
+  HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=1,sideSign=1}
+  assert(loadstring(source))(); H.tick(HOST,0.2)
+  local function sections() local e=HUMANAI.engine; for _,group in ipairs(C.sections) do e.p['section_'..group]=group~='traffic' end; E.changed(e) end
+  sections()
+  local e=HUMANAI.engine; local g=e.g; local cal=HUMANAI.panel.calibration
+  H.tick(HOST,2)
+  assert(g.offsetSign==1 and g.sideSign==1 and cal.index==0,'scene: stored sign 1 / 1, no measurement')
+  local s=HUMANAI.host.cars[2]; local car=e.frame.cars[2]
+  s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+  s.offsetSign=nil -- sens d'écriture inconnu (repris d'un point de reprise d'une version plus ancienne) : celui en vigueur
+  physics.setAISplineOffset(1,0.4) -- SDK +0,4 sous le sens 1 : voiture à x=+2, retour vers x=0
+  local b,nb=HOST.cars[1],HOST.cars[2]; b.wheelsOutside=4; H.tick(HOST,0.1)
+  assert(e.frame.cars[2].offtrack and s.offsetSign==nil,'scene: car off the track, sign of the offset unknown')
+  e.recalibrateRequested=true; H.tick(HOST,1/60)
+  assert(not e.recalibrateRequested and g.offsetSign==-1 and g.signProvisional==true and cal.phase~='waiting_reset',
+   'RERUN that changes the sign waits for an off-track offset: phase='..tostring(cal.phase)..' sign '..g.offsetSign)
+  assert(s.offsetSign==1,'offset not marked with the sign it was written with: '..tostring(s.offsetSign))
+  H.tick(HOST,2) -- réglages enregistrés (sens -1 / -1 provisoire), point de reprise écrit ; la voiture reste hors piste
+  assert((HOST.offsets[1] or 0)==0.4,'scene: offset still held off the track: '..tostring(HOST.offsets[1]))
+  assert(HOST.storage['humanai:g:'].offsetSign==-1,'scene: new sign saved')
+  -- Instance arrêtée net (sans déchargement : aucune restitution finale), script rechargé ; voiture toujours hors piste.
+  rawset(_G,'HUMANAI',{}); HOST.releases={}; HOST.sessions={}
+  assert(loadstring(source))(); H.tick(HOST,0.2); sections()
+  e=HUMANAI.engine; g=e.g; s=HUMANAI.host.cars[2]
+  assert(g.offsetSign==-1 and g.signProvisional==true,'scene: reloaded with the new sign: '..g.offsetSign)
+  assert(s.owned and s.recovered and s.offset==0.4 and s.offsetSign==1,'written sign not kept across the reload: '..tostring(s.offsetSign)..' offset '..tostring(s.offset))
+  H.tick(HOST,0.5)
+  b.wheelsOutside=0
+  local function beside() nb.position.z=b.position.z; nb.position.x=b.position.x-2.5; nb.splinePosition=b.splinePosition end
+  for _=1,60 do beside(); H.tick(HOST,1/60); assert((HOST.offsets[1] or 0)~=0,'offset given back towards the car alongside (side judged with the new sign)') end
+  nb.position.z=b.position.z+5000
+  local back=false; for _=1,60 do H.tick(HOST,1/60); if (HOST.offsets[1] or 0)==0 then back=true; break end end
+  assert(back,'offset not given back once the side is free: '..tostring(HOST.offsets[1]))
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 n (relecture, tour 8, U constat 1) : « Relancer » cliqué après la fin de la session : voiture de sécurité tenue
+ -- et réserve garées par l'app restent tenues (avant : relâchées, l'appel nu stop() ne passait pas keepParked) ; second
+ -- tableau : « Relancer » pendant la session (app prête) les garde aussi.
+ check('LOCK_RERUN_FINISHED_KEEPS_PARKED_205 : Relancer apres la fin de la session (et pendant) : voiture de securite et reserve gardees garees',function()
+  local function scene(finished)
+   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=2
+   ac.getCarID=function(index) return (index==2 or index==3) and 'sc_model' or 'model_'..index end
+   assert(loadstring(source))(); local e=HUMANAI.engine
+   C.preset('Qualifications','Q',e.profiles.Q); course161(e.profiles.C)
+   e.g.safetyCarModel='sc_model'; e.g.safetyCarPicked=true; E.changed(e); H.tick(HOST,2)
+   assert(e.incidents.safety==3 and scHeld(2) and HOST.parked[3],'scene: qualifying: safety car held, spare parked')
+   local label=finished and 'session finished' or 'session running'
+   if finished then
+    HOST.sim.isSessionFinished=true; H.tick(HOST,2)
+    assert(e.guard=='finished' and scHeld(2) and HOST.parked[3],'scene: finished: still held and parked')
+   end
+   e.recalibrateRequested=true; H.tick(HOST,1/60)
+   assert(scHeld(2) and HOST.parked[3],label..': RERUN released the parked cars on the click frame: sc held '..tostring(scHeld(2))..' (startDelay '..tostring(HOST.startDelays[2])..'), spare parked '..tostring(HOST.parked[3]))
+   H.tick(HOST,2)
+   assert(scHeld(2) and HOST.parked[3],label..': RERUN released the parked cars 2 s later: sc held '..tostring(scHeld(2))..', spare parked '..tostring(HOST.parked[3]))
+   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+  end
+  scene(true); scene(false)
+ end)
+ -- 2.0.6 n (relecture, tour 8, U constat 2) : décalage écrit sous le sens -1 / -1 provisoire (une supposition), puis la mesure conclut 1 / 1 (banc :
+ -- repère où 1 est le vrai sens) pendant que l'IA est hors piste : au retour, le côté du retour doit être jugé avec le
+ -- sens mesuré (vrai), pas avec la supposition sous laquelle le décalage a été écrit.
+ check('LOCK_SIGN_MEASURED_OVERRIDES_WRITTEN_205 : mesure qui change le sens provisoire, decalage tenu hors piste : jamais rendu vers un voisin',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=false})
+  HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=1,sideSign=1}
+  local Cal=package.loaded['src/calibration']; local step0=Cal.step
+  local conclude=false
+  Cal.step=function(self,frame,caps,gg) if conclude then conclude=false; gg.signProvisional=false; self.confirmed=false; gg.offsetSign=1; gg.sideSign=1; self.phase='ready' end; return false end
+  local ok,err=pcall(function()
+   assert(loadstring(source))(); H.tick(HOST,0.2)
+   local e=HUMANAI.engine; for _,group in ipairs(C.sections) do e.p['section_'..group]=group~='traffic' end; E.changed(e)
+   local g=e.g; local cal=HUMANAI.panel.calibration
+   H.tick(HOST,2)
+   e.recalibrateRequested=true; H.tick(HOST,1/60)
+   assert(g.offsetSign==-1 and g.signProvisional==true,'scene: RERUN -> provisional -1 / -1')
+   H.tick(HOST,0.5)
+   local s=HUMANAI.host.cars[2]; local car=e.frame.cars[2]
+   -- Décalage écrit par l'app sous le sens provisoire -1 (comme M.apply le marque).
+   s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetSign=-1; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+   physics.setAISplineOffset(1,0.4) -- SDK +0,4 ; vrai sens du banc 1 : voiture à x=+2, retour vers x=0 (vers -x)
+   local b,nb=HOST.cars[1],HOST.cars[2]; b.wheelsOutside=4; H.tick(HOST,0.1)
+   assert(e.frame.cars[2].offtrack,'scene: car off the track')
+   conclude=true; H.tick(HOST,1/60)
+   assert(g.offsetSign==1 and not g.signProvisional,'scene: measured 1 / 1: '..g.offsetSign)
+   H.tick(HOST,0.2)
+   b.wheelsOutside=0
+   local function beside() nb.position.z=b.position.z; nb.position.x=b.position.x-2.5; nb.splinePosition=b.splinePosition end
+   for k=1,60 do beside(); H.tick(HOST,1/60); assert((HOST.offsets[1] or 0)~=0,'offset given back towards the car alongside (side judged with the provisional sign it was written with, not the measured one), frame '..k..', stamp '..tostring(s.offsetSign)) end
+   nb.position.z=b.position.z+5000
+   local back=false; for _=1,60 do H.tick(HOST,1/60); if (HOST.offsets[1] or 0)==0 then back=true; break end end
+   assert(back,'offset not given back once the side is free: '..tostring(HOST.offsets[1]))
+  end)
+  Cal.step=step0; assert(ok,err)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 n (relecture, tour 8, U constat 2) : sens enregistré 1 / 1 (faux sur ce banc : repère direct, vrai sens -1),
+ -- décalage écrit sous 1 tenu hors piste, Relancer (-1 / -1 provisoire), puis la mesure CONFIRME -1 (second tableau : et
+ -- corrige le second sens, ce qui journalise « sens lateral mesure » et remet calibration.confirmed à faux) : au retour, côté
+ -- du retour jugé avec le sens mesuré, jamais vers la voiture d'à côté.
+ check('LOCK_SIGN_CONFIRMED_OVERRIDES_WRITTEN_205 : mesure qui confirme le sens provisoire contre le sens d ecriture (second sens corrige ou non), decalage tenu hors piste : jamais rendu vers un voisin',function()
+  local function scene(sideFix)
+   local label=sideFix and 'confirmed, side corrected' or 'confirmed'
+   HUMANAI.release(); HOST=H.create(true,{rightHanded=true})
+   HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=1,sideSign=1}
+   local Cal=package.loaded['src/calibration']; local step0=Cal.step
+   local conclude=false
+   Cal.step=function(self,frame,caps,gg) if conclude then conclude=false; if gg.signProvisional then gg.signProvisional=false; self.confirmed=true end; if sideFix then gg.sideSign=1 end; self.phase='ready' end; return false end
+   local ok,err=pcall(function()
+    assert(loadstring(source))(); H.tick(HOST,0.2)
+    local e=HUMANAI.engine; for _,group in ipairs(C.sections) do e.p['section_'..group]=group~='traffic' end; E.changed(e)
+    local g=e.g
+    H.tick(HOST,2)
+    assert(g.offsetSign==1 and not g.signProvisional,label..': scene: stored 1 / 1')
+    local s=HUMANAI.host.cars[2]; local car=e.frame.cars[2]
+    s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetSign=1; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+    physics.setAISplineOffset(1,0.4) -- SDK +0,4 : vers la droite (repère direct), retour à 0 vers +X
+    local b,nb=HOST.cars[1],HOST.cars[2]; b.wheelsOutside=4; H.tick(HOST,0.1)
+    assert(e.frame.cars[2].offtrack,label..': scene: car off the track')
+    e.recalibrateRequested=true; H.tick(HOST,1/60)
+    assert(g.offsetSign==-1 and g.signProvisional==true and s.offsetSign==1,label..': scene: RERUN -> provisional -1, stamp 1 kept')
+    conclude=true; H.tick(HOST,1/60)
+    assert(g.offsetSign==-1 and not g.signProvisional and g.sideSign==(sideFix and 1 or -1),label..': scene: -1 confirmed by the measurement, side '..tostring(g.sideSign))
+    H.tick(HOST,0.2)
+    b.wheelsOutside=0
+    local function beside() nb.position.z=b.position.z; nb.position.x=b.position.x+2.5; nb.splinePosition=b.splinePosition end
+    for k=1,60 do beside(); H.tick(HOST,1/60); assert((HOST.offsets[1] or 0)~=0,label..': offset given back towards the car alongside (judged with the sign 1 it was written with, not the measured -1), frame '..k) end
+    nb.position.z=b.position.z+5000
+    local back=false; for _=1,60 do H.tick(HOST,1/60); if (HOST.offsets[1] or 0)==0 then back=true; break end end
+    assert(back,label..': offset not given back once the side is free: '..tostring(HOST.offsets[1]))
+   end)
+   Cal.step=step0; assert(ok,err)
+   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+  end
+  scene(false); scene(true)
+ end)
+ -- 2.0.6 n (relecture, tour 8, U constat 4 ; trou de verrou) : au début d'une mesure, le suivi de la voiture mesurée tient
+ -- le décalage brut de la mesure (K.calibrationOffset, valeur du SDK) : sens d'écriture inconnu (nil), jamais celui d'un
+ -- décalage que l'app lui avait écrit avant.
+ check('LOCK_SIGN_MEASURE_START_UNSTAMPED_205 : debut de mesure sur une voiture qui tenait un decalage ecrit : sens d ecriture efface',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=true}); assert(loadstring(source))(); H.tick(HOST,0.2)
+  local e=HUMANAI.engine; local p=e.p
+  for _,group in ipairs(C.sections) do p['section_'..group]=group~='traffic' end
+  E.changed(e)
+  local g=e.g; local a=HUMANAI.host
+  g.offsetSign=-1; g.sideSign=-1; g.signProvisional=true
+  local index=0
+  for _=1,600 do
+   -- Chaque suivi marqué d'un sens d'écriture plus ancien (1) avant l'image où la mesure démarre.
+   for i=1,#a.cars do if a.cars[i] then a.cars[i].offsetSign=1 end end
+   H.tick(HOST,1/60); if a.calibrationIndex>0 then index=a.calibrationIndex; break end
+  end
+  assert(index>0,'scene: measure started ('..tostring(e.guard)..')')
+  local s=a.cars[index]
+  assert(s.owned and s.offset==C.K.calibrationOffset,'scene: measure offset held in the record: '..tostring(s.offset))
+  assert(s.offsetSign==nil,'measured car keeps the written sign of an earlier offset: '..tostring(s.offsetSign))
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- V9A (r9, V) : mesure du sens latéral en attente de remise à zéro (voisin du côté du retour), puis stop() : la
+ -- restitution ne doit jamais rendre le décalage de la mesure vers ce voisin. how='off' (interrupteur) ou 'rerun'.
+ local function v9measureWaiting(rightHanded,race)
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=rightHanded})
+  if race then HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false} end
+  assert(loadstring(source))(); H.tick(HOST,0.2)
+  local e=HUMANAI.engine; local g=e.g; local a=HUMANAI.host; local cal=HUMANAI.panel.calibration
+  if race then C.preset('Course','C',e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+  else for _,group in ipairs(C.sections) do e.p['section_'..group]=group~='traffic' end; E.changed(e) end
+  g.offsetSign=-1; g.sideSign=-1; g.signProvisional=true
+  local index=0
+  for _=1,600 do H.tick(HOST,1/60); if a.calibrationIndex>0 then index=a.calibrationIndex; break end end
+  assert(index>0,'scene: measure started ('..tostring(e.guard)..')')
+  H.tick(HOST,0.3)
+  assert(a.calibrationIndex==index and HOST.offsets[index-1]==C.K.calibrationOffset,'scene: measure running, offset held')
+  local m=HOST.cars[index-1]; local nb
+  for k=1,3 do if k~=index-1 and k~=cal.reference-1 then nb=HOST.cars[k] end end
+  -- Sortie de piste de la voiture mesurée, une voiture arrive à sa hauteur, du côté du retour à 0 (vers x=0).
+  local side=m.position.x>0 and -1 or 1
+  local function beside() nb.position.z=m.position.z; nb.position.x=m.position.x+side*2.5; nb.splinePosition=m.splinePosition end
+  m.wheelsOutside=4; H.tick(HOST,0.2)
+  beside(); m.wheelsOutside=0
+  for _=1,10 do beside(); H.tick(HOST,1/60) end
+  assert(a.calibrationIndex==index and cal.phase=='waiting_reset' and HOST.offsets[index-1]==C.K.calibrationOffset,
+   'scene: measure waiting for the return side, offset held (phase '..tostring(cal.phase)..', offset '..tostring(HOST.offsets[index-1])..', canonical '..tostring(cal.canonical)..')')
+  return e,g,a,cal,index,m,nb,beside
+ end
+ for _,variant in ipairs({{false,'off'},{false,'rerun'},{true,'off'},{true,'rerun'}}) do
+  local rh,how=variant[1],variant[2]
+  local name=rh and ('V9A_RIGHT_'..how..' (non-regression, sens provisoire juste)') or ('LOCK_MEASURE_STOP_RETURN_SIDE_205 ('..how..')')
+  check(name..' : stop() pendant une mesure en attente (voisin du cote du retour) : decalage jamais rendu vers lui, rendu une fois le cote libre',function()
+   local e,g,a,cal,index,m,nb,beside=v9measureWaiting(rh,false)
+   local before=HOST.offsetCalls
+   if how=='off' then g.enabled=false else e.recalibrateRequested=true end
+   local given=nil
+   local ok,err=pcall(function()
+    for k=1,30 do beside(); H.tick(HOST,1/60); if (HOST.offsets[index-1] or 0)==0 and not given then given=k end end
+    print(('V9A %s host, %s: provisional sign %d, applier sign %s, cal.index %d phase %s canonical %s, offset in game %s (given back at frame %s), offset writes %d, applier owned %s'):format(
+     rh and 'right-handed (AC, true sign -1)' or 'left-handed (true sign +1)',how,g.offsetSign,tostring(a.offsetSign),cal.index,tostring(cal.phase),tostring(cal.canonical),tostring(HOST.offsets[index-1]),tostring(given),HOST.offsetCalls-before,tostring(a.cars[index].owned)))
+    assert(given==nil,'measure offset given back towards the car alongside by the restore of stop() ('..how..')')
+    -- Voisin parti : décalage rendu (app toujours coupée, ou attente de « Relancer »), suivi de l'applicateur rendu.
+    -- (« Relancer » : la nouvelle mesure peut repartir aussitôt sur la même voiture : retour à 0 vu image par image.)
+    nb.position.z=m.position.z+5000
+    local zero,free,released=false,false,false
+    for _=1,30 do H.tick(HOST,1/60); if (HOST.offsets[index-1] or 0)==0 then zero=true end; if cal.index==0 then free=true end; if a.cars[index].owned==false then released=true end end
+    print(('V9A %s after the neighbour left: offset back to 0 %s, measure released %s, record released %s, rerun pending %s, now offset %s index %d'):format(how,tostring(zero),tostring(free),tostring(released),tostring(e.recalibrateRequested),tostring(HOST.offsets[index-1]),cal.index))
+    -- « Relancer » : la nouvelle mesure peut reprendre la même voiture dans la même image (suivi repris aussitôt).
+    assert(zero and free and (released or how=='rerun'),'offset not given back once the side is free')
+    if how=='rerun' then assert(not e.recalibrateRequested,'RERUN still waiting once the offset is given back') end
+   end)
+   g.enabled=true; assert(ok,err)
+   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+  end)
+ end
+ -- V9B (r9, V) : voiture mesurée (attente de remise à zéro, voisin du côté du retour) qui passe la ligne d'arrivée de la
+ -- course : le tour de décélération ne doit jamais rendre le décalage de la mesure vers ce voisin (son plafond d'allure
+ -- reste servi) ; rendu par la mesure une fois le côté libre. Passe 12 : joué sur l'hôte d'AC (sens -1, sens provisoire
+ -- juste) et sur un hôte de sens +1 (sens provisoire faux : seule l'exclusion de la voiture mesurée la protège).
+ for _,rh in ipairs({true,false}) do
+ check('LOCK_MEASURE_COOLDOWN_205 ('..(rh and 'AC' or 'left-handed host')..') : voiture mesuree qui finit la course pendant l attente de remise a zero : decalage jamais rendu vers le voisin',function()
+  local e,g,a,cal,index,m,nb,beside=v9measureWaiting(rh,true)
+  assert(e.profile=='C','scene: race profile ('..tostring(e.profile)..')')
+  local before=HOST.offsetCalls
+  m.isRaceFinished=true
+  local given=nil; local trace={}
+  for k=1,60 do beside(); H.tick(HOST,1/60); trace[#trace+1]=tostring(HOST.offsets[index-1]); if (HOST.offsets[index-1] or 0)==0 and not given then given=k end end
+  print(('V9B %s finished: cal.index %d phase %s, cooling %s, offset in game %s (given back at frame %s), offset writes in 60 frames %d, speed cap %s, first values %s'):format(
+   rh and 'AC' or 'left-handed',cal.index,tostring(cal.phase),tostring(a.cars[index].cooling),tostring(HOST.offsets[index-1]),tostring(given),HOST.offsetCalls-before,tostring(HOST.speedLimits[index-1]),table.concat(trace,',',1,5)))
+  assert(given==nil,'measure offset given back towards the car alongside by the cool-down lap')
+  assert(a.cars[index].cooling and HOST.speedLimits[index-1] and HOST.speedLimits[index-1]<C.K.unlimitedSpeed,'cool-down speed cap still served to the measured car')
+  nb.position.z=m.position.z+5000
+  local back=false; for _=1,120 do H.tick(HOST,1/60); if cal.index==0 then back=true; break end end
+  print(('V9B %s side free: measure over %s, cal.index %d, offset %s, record %s'):format(rh and 'AC' or 'left-handed',tostring(back),cal.index,tostring(HOST.offsets[index-1]),tostring(a.cars[index].offset)))
+  assert(back and math.abs(HOST.offsets[index-1] or 0)<C.K.calibrationOffset,'measure offset not given back once the side is free')
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ end
+ -- V9B_RUN : même ligne d'arrivée pendant une mesure qui tourne normalement (personne à moins de 100 m) : la mesure est
+ -- abandonnée (jamais conclue sur le décalage du tour de décélération), son décalage rendu par elle-même.
+ check('V9B_RUN : voiture mesuree qui finit la course pendant la mesure : mesure abandonnee, jamais faussee',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=true}); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+  assert(loadstring(source))(); H.tick(HOST,0.2)
+  local e=HUMANAI.engine; local g=e.g; local a=HUMANAI.host; local cal=HUMANAI.panel.calibration
+  C.preset('Course','C',e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+  g.offsetSign=-1; g.sideSign=-1; g.signProvisional=true
+  local index=0
+  for _=1,600 do H.tick(HOST,1/60); if a.calibrationIndex>0 then index=a.calibrationIndex; break end end
+  assert(index>0,'scene: measure started')
+  H.tick(HOST,0.3)
+  local m=HOST.cars[index-1]; m.isRaceFinished=true; local finishAt=e.time
+  local seen={}
+  for k=1,240 do H.tick(HOST,1/60); seen[#seen+1]=tostring(HOST.offsets[index-1]) end
+  local function said(text) local q=e.log; for k=1,q.limit do local r=q[k]; if r and type(r.message)=='string' and r.message:find(text,1,true) and r.time and r.time>=finishAt then return r.message end end return false end
+  print(('V9B_RUN: phase %s, cal.index %d, sign %d / %d provisional %s, attempted %s, offset in game %s, values %s, sign logged %s'):format(tostring(cal.phase),cal.index,g.offsetSign,g.sideSign,tostring(g.signProvisional),tostring(cal.attempted),tostring(HOST.offsets[index-1]),table.concat(seen,',',1,4),tostring(said('sens lateral'))))
+  assert(cal.index==0 and g.offsetSign==-1 and g.sideSign==-1 and g.signProvisional==true and not said('sens lateral'),'measure concluded or changed by the finish line')
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- V9C (r9, V, voisin de b) : IA décalée par l'app (voisin à côté, du côté du retour à 0) qui passe la ligne d'arrivée :
+ -- le tour de décélération ne doit pas rendre ce décalage vers le voisin. CONTROL : même scène, tour de décélération coupé.
+ for _,control in ipairs({true,false}) do
+ check((control and 'V9C_CONTROL' or 'LOCK_COOLDOWN_HELD_OFFSET_205')..' : IA decalee par l app avec un voisin du cote du retour qui finit la course : decalage jamais rendu vers lui',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=true}); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+  HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=-1,sideSign=-1}
+  assert(loadstring(source))(); H.tick(HOST,0.5)
+  local e=HUMANAI.engine; C.preset('Course','C',e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+  local g=e.g
+  local a=HUMANAI.host
+  H.tick(HOST,2)
+  assert(a.calibrationIndex==0 and g.offsetSign==-1,'scene: no measure')
+  local Ap=package.loaded['src/applier']; local cool0=Ap.cooldown
+  if control then Ap.cooldown=function() end end
+  local s=a.cars[2]; local car=e.frame.cars[2]
+  local m,nb=HOST.cars[1],HOST.cars[2]
+  local function beside() nb.position.z=m.position.z; nb.position.x=m.position.x+2.5; nb.splinePosition=m.splinePosition end
+  s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetSign=-1; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+  physics.setAISplineOffset(1,0.4) -- SDK +0,4 : vers la droite (repère direct), retour à 0 vers +X, où roule le voisin
+  m.isRaceFinished=true
+  local given=nil; local moved=nil
+  local ok,err=pcall(function() for k=1,30 do beside(); H.tick(HOST,1/60); if (HOST.offsets[1] or 0)==0 and not given then given=k end; if HOST.offsets[1]~=0.4 and not moved then moved=k end end end)
+  Ap.cooldown=cool0; assert(ok,err)
+  print(('V9C%s after finish: offset %s (given back at frame %s), cooling %s, reset %s'):format(control and '_CONTROL' or '',tostring(HOST.offsets[1]),tostring(given),tostring(s.cooling),tostring(s.reset)))
+  assert(given==nil,'app offset given back towards the car alongside by the cool-down lap')
+  -- 2.0.6 (passe 19, campagne de mutation) : depuis la passe 13, la rampe du tour de décélération part du décalage tenu
+  -- (0 n'est plus atteint en 30 images) : décalage gardé tel quel tant que le voisin est à côté, jamais rapproché de lui.
+  assert(moved==nil,'app offset moved towards the car alongside by the cool-down lap (frame '..tostring(moved)..')')
+  -- Voisin parti : décalage rendu (tour de décélération, ou restitution sans lui).
+  nb.position.z=m.position.z+5000
+  local back=false; for _=1,60 do H.tick(HOST,1/60); if math.abs(HOST.offsets[1] or 0)<0.4-1e-6 then back=true; break end end
+  print(('V9C%s side free: offset %s, back %s'):format(control and '_CONTROL' or '',tostring(HOST.offsets[1]),tostring(back)))
+  assert(back,'held offset never given back once the side is free')
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ end
+ check('LOCK_COOLDOWN_HELD_OFFSET_SIGN_205 : decalage tenu ecrit sous un autre sens, IA qui finit la course : jamais rendu vers le voisin',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=false}); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+  HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=-1,sideSign=-1}
+  assert(loadstring(source))(); H.tick(HOST,0.5)
+  local e=HUMANAI.engine; C.preset('Course','C',e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+  local g=e.g; local a=HUMANAI.host
+  H.tick(HOST,2)
+  assert(a.calibrationIndex==0 and g.offsetSign==-1,'scene: no measure, current sign -1')
+  local s=a.cars[2]; local car=e.frame.cars[2]
+  local m,nb=HOST.cars[1],HOST.cars[2]
+  -- SDK +0,4 écrit sous le sens +1 (le vrai sens de cet hôte) : voiture à x=+2, retour à 0 vers -X, où roule le voisin.
+  local function beside() nb.position.z=m.position.z; nb.position.x=m.position.x-2.5; nb.splinePosition=m.splinePosition end
+  s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetSign=1; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+  physics.setAISplineOffset(1,0.4)
+  m.isRaceFinished=true
+  local given=nil
+  for k=1,30 do beside(); H.tick(HOST,1/60); if (HOST.offsets[1] or 0)==0 and not given then given=k end end
+  print(('W10A after finish: offset %s (given back at frame %s), cooling %s, record sign %s, current sign %d, measure %d'):format(tostring(HOST.offsets[1]),tostring(given),tostring(s.cooling),tostring(s.offsetSign),g.offsetSign,a.calibrationIndex))
+  assert(a.calibrationIndex==0,'scene: no measure during the case')
+  assert(given==nil,'held offset written under another sign given back towards the car alongside by the cool-down lap')
+  nb.position.z=m.position.z+5000
+  local back=false; for _=1,60 do H.tick(HOST,1/60); if math.abs(HOST.offsets[1] or 0)<0.4-1e-6 then back=true; break end end
+  print(('W10A side free: offset %s, back %s'):format(tostring(HOST.offsets[1]),tostring(back)))
+  assert(back,'held offset never given back once the side is free')
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 p (relecture, tour 10, W) : IA qui passe la ligne en tenant un décalage de l'app du côté où le tour de
+ -- décélération va l'écarter (voiture encore en course 120 m derrière) : la rampe part de ce décalage (avant : de 0, soit
+ -- un aller vers la ligne devant la voiture en course, puis un retour vers l'extérieur). Sans décalage tenu : rampe
+ -- inchangée. Joué sur l'hôte d'AC (sens -1) et sur un hôte de sens +1.
+ for _,rh in ipairs({true,false}) do
+ check('LOCK_COOLDOWN_STARTS_FROM_HELD_205 ('..(rh and 'AC' or 'left-handed host')..') : decalage tenu au passage de la ligne, voiture en course derriere : la rampe part de ce decalage',function()
+  local sign=rh and -1 or 1
+  local function run(held)
+   HUMANAI.release(); HOST=H.create(true,{rightHanded=rh}); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+   HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=sign,sideSign=sign}
+   assert(loadstring(source))(); H.tick(HOST,0.5)
+   local e=HUMANAI.engine; C.preset('Course','C',e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+   local a=HUMANAI.host; H.tick(HOST,2)
+   assert(a.calibrationIndex==0 and e.g.offsetSign==sign,'scene: no measure, sign '..sign)
+   local s=a.cars[3]; local car=e.frame.cars[3]; local m=HOST.cars[2]
+   local before=HOST.offsets[2] or 0
+   if held~=0 then
+    s.owned=true; s.id=car.identity or car.id; s.offset=held; s.offsetSign=sign; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+    physics.setAISplineOffset(2,held)
+   else
+    -- Aucun décalage tenu (l'hôte de sens +1 laisse un petit décalage du moteur avant l'arrivée : remis à 0 ici).
+    s.offset=0; s.offsetSign=nil; s.offsetReset=true; physics.setAISplineOffset(2,0)
+   end
+   m.isRaceFinished=true
+   local trace={}; local minAbs=math.huge
+   for k=1,150 do H.tick(HOST,1/60); local v=HOST.offsets[2] or 0; trace[k]=v; if k<=120 then minAbs=math.min(minAbs,math.abs(v)) end end
+   local text={}; for k=1,4 do text[k]=string.format('%.3f',trace[k]) end
+   print(('W10B %s (offset before %.4f) held %s -> first %s ... at 1 s %.3f, at 2.5 s %.3f, smallest |offset| in 2 s %.3f, cooling %s'):format(rh and 'AC' or 'left-handed',before,tostring(held),table.concat(text,','),trace[60],trace[150],minAbs,tostring(s.cooling)))
+   assert(s.cooling==true,'scene: cool-down lap running')
+   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+   return trace,minAbs
+  end
+  -- Sans décalage tenu : rampe d'origine (0,3/s, soit 0,005 par image à 60 images/s) jusqu'à K.coolOffset (0,5).
+  local trace=run(0)
+  local side=trace[150]>0 and 1 or -1
+  if rh then assert(side==-1,'scene: AC host ramps to -0.5') end
+  for k=1,4 do assert(math.abs(trace[k]-side*0.005*k)<1e-6,'ramp from 0 changed at frame '..k..': '..trace[k]) end
+  assert(math.abs(trace[60]-side*0.3)<1e-6 and math.abs(trace[150]-side*0.5)<1e-6,'ramp from 0 changed: '..trace[60]..', '..trace[150])
+  -- Décalage tenu de 0,4 du même côté : jamais ramené vers la ligne, puis la cible normale du tour (0,5).
+  local held,minAbs=run(0.4*side)
+  assert(minAbs>=0.39,'held offset snapped towards the line by the cool-down lap (smallest |offset| '..string.format('%.3f',minAbs)..')')
+  assert(math.abs(held[150]-side*0.5)<1e-6,'cool-down lap stuck short of its target: '..held[150])
+ end)
+ end
+ -- 2.0.6 p (relecture, tour 10, intégration) : décalage tenu écrit sous un autre sens latéral que le sens courant (Relancer
+ -- sur un jeu de sens opposé) : la rampe n'en part pas (dans le repère courant, ce serait une valeur écrite de signe
+ -- opposé, soit un saut à travers la ligne, vers la voiture à côté) ; la retenue du tour de décélération reste celle de
+ -- LOCK_COOLDOWN_HELD_OFFSET_SIGN_205.
+ check('LOCK_COOLDOWN_STARTS_FROM_HELD_205 (written under another direction) : decalage tenu ecrit sous un autre sens, voisin a cote : jamais de saut de l autre cote de la ligne',function()
+  HUMANAI.release(); HOST=H.create(true,{rightHanded=false}); HOST.sim.raceSessionType=3; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+  HOST.storage['humanai:g:']={schemaVersion=3,dataRevision=24,presetsUsed=true,offsetSign=-1,sideSign=-1}
+  assert(loadstring(source))(); H.tick(HOST,0.5)
+  local e=HUMANAI.engine; C.preset('Course','C',e.profiles.C); E.changed(e); H.tick(HOST,0.5)
+  local g=e.g; local a=HUMANAI.host
+  H.tick(HOST,2)
+  assert(a.calibrationIndex==0 and g.offsetSign==-1,'scene: no measure, current sign -1')
+  local s=a.cars[2]; local car=e.frame.cars[2]
+  local m,nb=HOST.cars[1],HOST.cars[2]
+  local function beside() nb.position.z=m.position.z; nb.position.x=m.position.x-2.5; nb.splinePosition=m.splinePosition end
+  s.owned=true; s.id=car.identity or car.id; s.offset=0.4; s.offsetSign=1; s.offsetReset=false; s.originalLevel=0.9; s.originalAggression=0.45
+  physics.setAISplineOffset(1,0.4)
+  local set0=physics.setAISplineOffset; local flipped=nil; local frameNo=0
+  physics.setAISplineOffset=function(i,v,o) if i==1 and v<0 and not flipped then flipped=frameNo end; return set0(i,v,o) end
+  m.isRaceFinished=true
+  local ok,err=pcall(function() for k=1,30 do frameNo=k; beside(); H.tick(HOST,1/60) end end)
+  physics.setAISplineOffset=set0; assert(ok,err)
+  print(('W10B written under another direction: offset %s after 30 frames alongside, cooling %s, written across the line at frame %s'):format(tostring(HOST.offsets[1]),tostring(s.cooling),tostring(flipped)))
+  assert(s.cooling==true,'scene: cool-down lap running')
+  assert(flipped==nil,'held offset written under another direction flipped across the line by the cool-down lap')
+  assert(HOST.offsets[1]==0.4,'held offset not kept while the car is alongside')
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.6 u (passe 18, relecture du tour 13, W2) : toutes les sections décochées (moteur au repos) : l'onglet Général ne
+ -- dit plus que le début de session s'applique et sa liste est voilée ; Général décoché avec une autre section cochée :
+ -- message du début de session, sans voile (passe 17). Écrêtage de CSP prouvé (mode automatique resté natif, bonus de
+ -- grip non autorisé) : suffixe du nom des IA à 100 % (avant : le niveau écrit, au-dessus de 100 %).
+ check('2.0.6 u : toutes les sections decochees, debut de session non annonce ; nom des IA a 100 % avec l ecretage prouve',function()
+  HUMANAI.release(); HOST=H.create(false); HOST.space={x=1000,y=3000}
+  ac.getDriverName=function(index) return 'Driver '..index..' (100%, 50%)' end
+  assert(loadstring(source))(); H.tick(HOST,0.5)
+  local e=HUMANAI.engine; local p=e.profiles.J
+  -- Voile : rectangles peints de la couleur du voile (coordonnées d'écran, comme les commandes dessinées).
+  local veil=W.colors().veil; local boxes={}; local fill0=ui.drawRectFilled
+  ui.drawRectFilled=function(p1,p2,col,r) if col==veil then boxes[#boxes+1]={p1.x,p1.y,p2.x,p2.y} end; return fill0(p1,p2,col,r) end
+  local function veiled(id)
+   local h=HOST.hits['##aai_'..id]; assert(h,'control not drawn: '..id); local cx,cy=h.x+h.w*0.5,h.y+h.h*0.5
+   for _,b in ipairs(boxes) do if cx>=b[1] and cx<=b[3] and cy>=b[2] and cy<=b[4] then return true end end
+   return false
+  end
+  local ok,err=pcall(function()
+   for _,group in ipairs(C.sections) do p['section_'..group]=false end
+   E.changed(e); H.tick(HOST,0.5)
+   assert(e.profile=='J' and e.guard=='nosections','scene: every section off, engine idle ('..tostring(e.guard)..')')
+   pause(true); section('general'); boxes={}; redraw()
+   assert(begins(L.sectionOff) and not begins(L.generalOff),'every section off: the session start is not announced')
+   assert(veiled('set_pitExitSpread') and veiled('set_levelPct'),'every section off: the whole General list is veiled')
+   p.section_lateral=true; E.changed(e); H.tick(HOST,0.5); boxes={}; redraw()
+   assert(begins(L.generalOff) and not veiled('set_pitExitSpread') and veiled('set_levelPct'),'General off, another section on: session start announced and not veiled')
+   pause(false)
+  end)
+  ui.drawRectFilled=fill0; assert(ok,err)
+  -- Nom des IA (suffixe de Content Manager) : niveau 105 %, écrêtage prouvé par la sonde (relue 1,00).
+  p.section_lateral=false; p.section_general=true; p.levelPct=105; p.paceSpreadPct=0; p.paceDriftPct=0; E.changed(e); H.tick(HOST,5)
+  local caps=HUMANAI.host.caps
+  assert(caps.probeDone and caps.clampProven and caps.levelMode=='native','scene: auto stays native, clamp proven ('..tostring(caps.levelMode)..')')
+  H.tick(HOST,2)
+  local named=0
+  for i=1,e.frame.count do local a=e.frame.cars[i]
+   if a.cmSuffix and not a.player and a.nameLv then named=named+1; assert(a.name:find('(100%, ',1,true),'name suffix with the CSP clamp proven: '..tostring(a.name)) end
+  end
+  assert(named>0,'scene: AI names with the suffix')
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- LOCK (rapport d'un joueur du 25 novembre, 2.0.6 v) : noms des IA suivis du niveau courant (« Pilote (87%) »),
+ -- nombre qui change avec chaque niveau écrit par l'app ; onglet Général décoché, qualifications,
+ -- 10 min de cessions répétées (joueur plus rapide) et une sortie des stands : l'identité de chaque voiture ne change
+ -- jamais, son niveau d'origine reste exactement celui de Content Manager, le niveau revient à celui-ci une fois la
+ -- piste libre, et le déchargement le rend exactement (avant : identité nouvelle à chaque point de niveau, niveau
+ -- d'origine repris de la valeur écrite par l'app, cliquet jusqu'à 30 % ou 110 %, jamais rendu). Voiture 3 : suffixe
+ -- fixe de Content Manager (« (95%, 45%) ») : identité faite du nom brut, comme avant (passe 20).
+ check('LOCK_LEVEL_NO_DRIFT_GENERAL_OFF_206 : niveau de Content Manager garde onglet General decoche, noms suffixes du niveau courant',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=2
+  local cm,ag={[1]=0.85,[2]=0.90,[3]=0.95},{[1]=0.45,[2]=0.45,[3]=0.45}
+  for i=1,3 do HOST.cars[i].aiLevel=cm[i]; HOST.cars[i].aiAggression=ag[i] end
+  -- Passe 20 (décision du 26 novembre) : voiture 4, niveau seul vivant coupé par AC (« Driver 4 (87% »).
+  do
+   local c={}; for k,v in pairs(HOST.cars[3]) do c[k]=type(v)=='table' and {x=v.x,y=v.y,z=v.z} or v end
+   c.index=4; c.aiLevel=0.80; c.aiAggression=0.45; HOST.cars[4]=c; cm[4]=0.80; ag[4]=0.45
+   HOST.tyreCatalog[4]={{short='S',name='Slick Soft'}}; HOST.controls[4]=setmetatable({},{__index={brake=0}}); HOST.sim.carsCount=5
+  end
+  local names=ac.getDriverName
+  ac.getDriverName=function(index)
+   local c=HOST.cars[index]; local lv=math.floor(c.aiLevel*100+0.5)
+   if index==3 then return 'Driver 3 (95%, 45%)' end
+   if index==4 then return 'Driver 4 ('..lv..'%' end
+   return 'Driver '..index..' ('..lv..'%)'
+  end
+  local ok,err=pcall(function()
+   assert(loadstring(source))(); local e=HUMANAI.engine
+   script.update(1/60)
+   local p=e.profiles.Q; assert(e.profile=='Q','scene: qualifying profile ('..tostring(e.profile)..')')
+   C.preset('Qualifications','Q',p); p.section_general=false; E.changed(e)
+   local L=HOST.sim.trackLengthM
+   local speed={[0]=160,108,104,112}; local z={[0]=-200,0,400,900}
+   -- Voiture 3 : 20 premières secondes dans la voie des stands (sortie des stands, tour de sortie).
+   HOST.cars[3].isInPitlane=true; speed[3]=60
+   speed[4]=108; z[4]=1500
+   local ids,dt,t,nextAt,yields,scaled={},1/20,0,0,{0,0,0},0
+   local function move()
+    for i=0,4 do
+     local c=HOST.cars[i]; z[i]=z[i]+speed[i]/3.6*dt; local zz=z[i]%L
+     c.position.z=zz; c.splinePosition=zz/L; c.speedKmh=speed[i]; c.velocity.z=speed[i]/3.6; c.lapCount=math.floor(z[i]/L)+(i==0 and 0 or 1)
+    end
+   end
+   local function step()
+    move(); HOST.sim.gameTime=HOST.sim.gameTime+dt; HOST.sim.currentSessionTime=HOST.sim.currentSessionTime+1000*dt
+    script.update(dt); t=t+dt
+    assert(HUMANAI.engine.errors==0 and HUMANAI.host.errors==0,'error')
+    if t>=20 and HOST.cars[3].isInPitlane then HOST.cars[3].isInPitlane=false; speed[3]=112 end
+    for i=1,3 do local st=e.states[i+1].state; if st=='YIELD_IN' or st=='YIELD_HOLD' then yields[i]=yields[i]+1 end; if (e.commands[i+1].levelScale or 1)<0.999 then scaled=scaled+1 end end
+   end
+   local function sample(label)
+    for i=1,3 do
+     local a=e.frame.cars[i+1]; local s=HUMANAI.host.cars[i+1]
+     ids[i]=ids[i] or a.identity
+     assert(a.identity==ids[i],label..': car '..i..' keeps its identity')
+     if i==3 then assert(a.identity==(('model_3\0Driver 3 (95%, 45%)'):gsub('.',function(ch) return string.format('%02x',ch:byte()) end)),label..': car 3 (two-value suffix of Content Manager): identity from the raw name, as before') end
+     if s.owned then assert(math.abs(s.originalLevel-cm[i])<1e-6,string.format('%s: car %d original level %.4f, Content Manager %.2f',label,i,s.originalLevel,cm[i])) end
+    end
+    -- Voiture 4 (niveau seul coupé) : même identité, niveau d'origine de Content Manager.
+    local a4,s4=e.frame.cars[5],HUMANAI.host.cars[5]
+    ids[4]=ids[4] or a4.identity
+    assert(a4.identity==ids[4],label..': car 4 (level alone cut by AC) keeps its identity')
+    if s4.owned then assert(math.abs(s4.originalLevel-cm[4])<1e-6,string.format('%s: car 4 (cut suffix) original level %.4f, Content Manager %.2f',label,s4.originalLevel,cm[4])) end
+   end
+   while t<600 do step(); if t>=nextAt then nextAt=nextAt+5; sample(string.format('%.0f s',t)) end end
+   assert(HUMANAI.host.cars[2].owned and HUMANAI.host.cars[3].owned and HUMANAI.host.cars[4].owned,'scene: the three AI driven by the app')
+   assert(HUMANAI.host.cars[5].owned and e.frame.cars[5].rawName:match('%(%d+%%?$') and e.frame.cars[5].baseName=='Driver 4','scene: car 4 driven by the app, name cut after its level')
+   assert(yields[1]>0 and yields[2]>0 and yields[3]>0,string.format('scene: each AI yields to the player (%d, %d, %d frames)',yields[1],yields[2],yields[3]))
+   -- Piste libre (joueur loin derrière, à la même allure) : niveau revenu à celui de Content Manager.
+   speed[0]=104; z[0]=z[1]-3000; for _=1,math.floor(30/dt) do step() end
+   sample('free track')
+   for i=1,3 do assert(math.abs(HOST.cars[i].aiLevel-cm[i])<0.02,string.format('car %d back to Content Manager: %.4f (%.2f)',i,HOST.cars[i].aiLevel,cm[i])) end
+   assert(math.abs(HOST.cars[4].aiLevel-cm[4])<0.02,string.format('car 4 (cut suffix) back to Content Manager: %.4f (%.2f)',HOST.cars[4].aiLevel,cm[4]))
+   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+   for i=1,3 do assert(math.abs(HOST.cars[i].aiLevel-cm[i])<1e-6,string.format('car %d unload: %.4f, Content Manager %.2f',i,HOST.cars[i].aiLevel,cm[i])) end
+   assert(math.abs(HOST.cars[4].aiLevel-cm[4])<1e-6,string.format('car 4 (cut suffix) unload: %.4f, Content Manager %.2f',HOST.cars[4].aiLevel,cm[4]))
+  end)
+  ac.getDriverName=names
+  assert(ok,err)
+ end)
+ -- 2.0.6 (passe 34, qualification du 30 novembre : app activée en pleine session à 15 h 18, aucune ligne du niveau : la
+ -- ligne de la sonde, finie dans la même seconde que les lignes « rythme » de 22 voitures, était perdue à la limite du
+ -- journal) : seconde déjà pleine (K.logRate lignes) quand l'app est allumée, pendant une pause : la ligne de la sonde est
+ -- écrite ; app éteinte puis rallumée (sonde faite) : une ligne du mode de niveau ; onglets décochés puis recochés :
+ -- aucune ligne de plus.
+ check('LOCK_LEVEL_MODE_LOGGED_ON_ENABLE_206 : app allumee en cours de session (pendant une pause) : ligne du niveau ecrite meme seconde pleine, mode redit a chaque allumage',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=2
+  HOST.storage['humanai:g:']={schemaVersion=3,enabled=false}
+  assert(loadstring(source))(); local e=HUMANAI.engine; local caps=HUMANAI.host.caps
+  local p=e.profiles.Q; C.preset('Qualifications','Q',p); p.section_general=true; E.changed(e)
+  H.tick(HOST,3)
+  assert(e.guard=='disabled' and not caps.probeDone and caps.probeIndex==0,'scene: app off, no probe yet ('..tostring(e.guard)..')')
+  local function lines(text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
+  local function early() while e.time%1>0.3 do H.tick(HOST,1/60) end end
+  local function full() e.log.second=math.floor(e.time); e.log.rateCount=e.log.rate end
+  -- Allumée pendant une pause, seconde pleine à la reprise.
+  early(); pause(true); e.g.enabled=true; E.changed(e); H.tick(HOST,0.3)
+  assert(e.guard=='paused','scene: paused')
+  pause(false); full(); H.tick(HOST,0.5)
+  assert(e.guard=='ready' and caps.probeDone and math.floor(e.time)==e.log.second,'scene: probe done in the same second ('..tostring(caps.probeDone)..')')
+  assert(lines('niveau au-dessus de 100 %: sonde 1.05 relue 1.05 (niveau d origine')==1,'probe line written although the second was full')
+  -- Éteinte puis rallumée : mode redit une fois.
+  e.g.enabled=false; E.changed(e); H.tick(HOST,6)
+  early(); e.g.enabled=true; E.changed(e); full(); H.tick(HOST,0.5)
+  local mode='niveau au-dessus de 100 %: mode natif (jusqu a 110 %) (mode demande auto, bonus de grip non autorise)'
+  assert(lines(mode)==1,'mode line when the app is switched on again ('..lines(mode)..')')
+  -- Onglets décochés puis recochés (au-delà de la fenêtre des doublons du journal) : aucune ligne de plus.
+  H.tick(HOST,6)
+  local saved={}; for k,v in pairs(p) do if type(k)=='string' and k:find('^section_') then saved[k]=v; p[k]=false end end
+  E.changed(e); H.tick(HOST,1); assert(e.guard=='nosections','scene: every section off ('..tostring(e.guard)..')')
+  for k,v in pairs(saved) do p[k]=v end; E.changed(e); H.tick(HOST,1)
+  assert(e.guard=='ready' and lines(mode)==1,'no mode line for sections ticked again ('..lines(mode)..')')
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
  end)
  C.globalDefaults.presetBySession=presetDefault; C.K.signConfirm=signConfirm

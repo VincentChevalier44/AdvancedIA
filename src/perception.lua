@@ -68,7 +68,13 @@ function M.prepare(self,cars,count,stamp)
   while n>0 and (cars[self.order[n]].spline>v or cars[self.order[n]].spline==v and self.order[n]>value) do self.order[n+1]=self.order[n]; n=n-1 end
   self.order[n+1]=value
  end
- for j=1,count do self.rank[self.order[j]]=j end
+ -- 2.0.5 d (relecture) : rang parmi les seules voitures qui peuvent être voisines (valides, en piste, ou de la voie des
+ -- stands près de la jonction) : les voitures garées dans leurs stands n'usent plus les places de voisins de la ligne
+ -- droite des stands (huit voitures garées : la voiture 60 m devant sur la trajectoire n'était plus vue du tout). Une
+ -- voiture sans rang prend celui de la voiture classée juste avant elle.
+ local r=0
+ for j=1,count do local k=self.order[j]; local c=cars[k]; if c.valid and (not c.pit or c.merging) and not c.offtrack then r=r+1 end; self.rank[k]=r end
+ self.ranked=r
 end
 function M.refresh(self,cars,count,i,length,stamp)
  local a=cars[i]; local row=self.rows[i]
@@ -79,7 +85,7 @@ function M.refresh(self,cars,count,i,length,stamp)
  for j=1,count do
   local b=cars[j]
   local distance=abs(self.rank[j]-at)
-  local selected=b.player or distance<=K.neighbors or distance>=count-K.neighbors
+  local selected=b.player or distance<=K.neighbors or distance>=(self.ranked or count)-K.neighbors
   -- Beta 1.41 : une voiture de la voie des stands près de la jonction (a.merging, moteur) est vue comme en piste (radar
   -- avant, obstacle, dépassement) ; jamais dans l'occupation latérale (les voies des stands longent souvent la piste).
   if j~=i and selected and b.valid and (not b.pit or b.merging) and not b.offtrack then

@@ -88,21 +88,27 @@ function M.create(native110,options)
  local function isState(path) local root=ac.getFolder(ac.FolderID.ExtCfgState); return root~=nil and (path==root..'\\ACAdvancedIA-cspgui.ini' or path==root..'\\ACAdvancedIA-cspgui.ini.bak') end
  -- Beta 1.61 : fichiers par circuit (zones et allure), dans les deux dossiers de l'app sous Documents ou sous son
  -- dossier d'état dans CSP ; h.trackReadonly : écriture refusée. Rien d'autre n'est permis.
+ -- 2.0.6 h (relecture, tour 2) : aussi les zones dangereuses gardées (dossier danger, src/dangerfile.lua) ; avant, toute
+ -- écriture y était refusée et leur enregistrement jamais exercé. Renvoie le dossier ; écritures comptées à part
+ -- (h.dangerWrites), h.trackWrites inchangé pour les zones et l'allure.
  local function isTrackFile(path)
   for _,id in ipairs({'ACDocuments','ScriptConfig'}) do
    local root=ac.FolderID[id] and ac.getFolder(ac.FolderID[id])
-   if root then for _,folder in ipairs({'tracks','pace'}) do
+   if root then for _,folder in ipairs({'tracks','pace','danger'}) do
     local head=root..(id=='ACDocuments' and '\\AdvancedIA\\' or '\\')..folder..'\\'
     local rest=path:sub(1,#head)==head and path:sub(#head+1) or ''
-    if rest:match('^[%w_%-]+%.ini$') or rest:match('^[%w_%-]+%.ini%.bak$') then return true end
+    if rest:match('^[%w_%-]+%.ini$') or rest:match('^[%w_%-]+%.ini%.bak$') then return folder end
    end end
   end
   return false
  end
  io.save=function(path,data,ensure)
-  if isTrackFile(path) then
+  local folder=isTrackFile(path)
+  if folder then
    assert(type(data)=='string' and ensure==true,'track file write'); if h.trackReadonly then return false end
-   if h.files[path]~=nil then h.files[path..'.bak']=h.files[path] end; h.files[path]=data; h.trackWrites=(h.trackWrites or 0)+1; return true
+   if h.files[path]~=nil then h.files[path..'.bak']=h.files[path] end; h.files[path]=data
+   if folder=='danger' then h.dangerWrites=(h.dangerWrites or 0)+1 else h.trackWrites=(h.trackWrites or 0)+1 end
+   return true
   end
   assert((path=='cfgext\\new_behaviour.ini' or path==gui or isState(path)) and type(data)=='string' and ensure==true,'write outside the CSP user config: '..tostring(path))
   if path==gui and h.guiReadonly or isState(path) and h.stateReadonly then return false end
@@ -221,7 +227,7 @@ function M.create(native110,options)
  physics.setCarBodyDamage=function(index,damage) repairable(index); assert(damage~=nil); h.bodyRepairs[index]=(h.bodyRepairs[index] or 0)+1; h.cars[index].damage={[0]=0,[1]=0,[2]=0,[3]=0,[4]=0} end
  physics.setSuspensionDamage=function(index,wheels,damage) repairable(index); assert(wheels==nil and damage==0); h.suspensionRepairs[index]=(h.suspensionRepairs[index] or 0)+1; h.cars[index].suspensionDamage={[0]=0,[1]=0,[2]=0,[3]=0} end
  physics.setCarEngineLife=function(index,life) repairable(index); assert(life==1000); h.engineRepairs[index]=(h.engineRepairs[index] or 0)+1; h.cars[index].engineLifeLeft=1000 end
- physics.setCarFuel=function(index,fuel) weatherVerify(index); assert(index~=0 and not h.sim.isSessionStarted and fuel>=0); h.calls=h.calls+1; h.fuelSets[index]=fuel; h.cars[index].fuel=fuel end
+ physics.setCarFuel=function(index,fuel) weatherVerify(index); assert(index~=0 and fuel>=0 and (not h.sim.isSessionStarted or h.cars[index].isInPit and h.cars[index].speedKmh<=1),'fuel written before the start, or in the pit box with the car stopped (fuel of a run, Beta 1.59)'); h.calls=h.calls+1; h.fuelSets[index]=fuel; h.cars[index].fuel=fuel end
  physics.setAITyres=function(index,compound)
   -- Dans la voie des stands (même en roulant), ou à l'arrêt sur la grille avant le départ ou au début de la session.
   weatherVerify(index)

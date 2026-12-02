@@ -42,13 +42,28 @@ function M.log(q,t,level,message,index)
     if row.level==level and row.message==message and row.index==index then return end
   end
   local s=math.floor(t)
-  if q.second~=s then q.second=s; q.rateCount=0 end
-  if q.rateCount>=q.rate then return end
-  q.rateCount=q.rateCount+1; q.head=q.head%q.limit+1; q.count=min(q.limit,q.count+1)
+  if q.second~=s then q.second=s; q.rateCount=0; q.alertCount=0 end
+  -- 2.0.5 e (relecture) : lignes WARN et ERROR comptées à part, avec la même limite : une seconde chargée de lignes
+  -- INFO (début de session, départ) ne les chasse plus ; un flot de WARN reste borné.
+  if level=='ERROR' or level=='WARN' then
+    if (q.alertCount or 0)>=q.rate then return end
+    q.alertCount=(q.alertCount or 0)+1
+  else
+    -- 2.0.6 x (passe 22, sessions du 26 et du 27 novembre : lignes « rythme » des voitures 11 à 22 et retenue de la voiture
+    -- de sécurité perdues à la première seconde de la course) : au début d'une session (M.logBurst), une réserve de lignes
+    -- au-delà de la limite, pendant un temps borné ; ensuite, la limite seule.
+    if q.rateCount>=q.rate then
+      if (q.burstLeft or 0)<=0 or t>=(q.burstUntil or -math.huge) then return end
+      q.burstLeft=q.burstLeft-1
+    else q.rateCount=q.rateCount+1 end
+  end
+  q.head=q.head%q.limit+1; q.count=min(q.limit,q.count+1)
   -- Numéro croissant : le journal sur disque reprend chaque ligne une seule fois.
   q.serial=q.serial+1
   local r=q[q.head]; r.time=t; r.level=level; r.message=message; r.index=index or -1; r.serial=q.serial
 end
+-- 2.0.6 x (passe 22) : réserve du début de session : lines lignes INFO ou DEBUG de plus que la limite jusqu'à t+duration.
+function M.logBurst(q,t,duration,lines) q.burstUntil=t+duration; q.burstLeft=lines end
 -- Découpe un texte en lignes d'au plus width octets, mots entiers, paragraphes conservés. Nom distinct de M.wrap,
 -- qui ramène un angle dans [-π, π[ (lecture du cap et du glissement des voitures).
 function M.wrapText(source,width)

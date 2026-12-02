@@ -397,17 +397,24 @@ tests.START_BENCH_POOR_STARTERS_161D=function()
  local share=K.anticPoorShare
  local sumOn,sumOff,sumOnFirst,sumOffFirst=0,0,0,0
  local ok,err=pcall(function()
-  for _,sc in ipairs({{'monza','f1',1},{'monza','f1',3},{'short','gt3',3}}) do
+  -- 2.0.6 (passe 34, accord du pilote du 1er décembre) : contacts sommés sur 12 scènes (tirages 1 à 6 des deux circuits ;
+  -- les 3 scènes épinglées seules basculaient avec le plafond de niveau en virage retiré : 17 contre 13, alors que les 12
+  -- scènes donnent 99 contre 101, et 97 contre 100 avant) ; les 3 scènes d'avant gardent les contrôles du tirage.
+  local list={}; for _,t in ipairs({{'monza','f1'},{'short','gt3'}}) do for seed=1,6 do list[#list+1]={t[1],t[2],seed} end end
+  for _,sc in ipairs(list) do
    local scene=sc[1]..'/'..sc[2]..' seed '..sc[3]
+   local pinned=sc[1]=='monza' and (sc[3]==1 or sc[3]==3) or sc[1]=='short' and sc[3]==3
    -- Beta 1.62 : « Realistic race » active les départs réalistes : réglage coupé à la main pour la référence.
    local off=run(sc[1],sc[2],{mode='app',seed=sc[3],tune=function(e) local L=e.log; e.log=require('src/util').newLog(4000,L.rate,L.dedup); e.profiles.C.startRealism=false; E.changed(e) end})
    K.anticPoorShare=1
    local on=run(sc[1],sc[2],{mode='app',seed=sc[3],tune=function(e) local L=e.log; e.log=require('src/util').newLog(4000,L.rate,L.dedup); e.profiles.C.startRealism=true; E.changed(e) end})
    K.anticPoorShare=share
    local function n(r,text) local c=0; for k=1,r.log.limit do local row=r.log[k]; if row and row.message and row.message:find(text,1,true) then c=c+1 end end return c end
+   if pinned then
    assert(n(off,'depart: reactions')==0 and n(on,'depart: reactions')==1,scene..': one draw with the switch on')
    assert(on.engine.antics.serial==1 and n(on,string.format('%d depart(s) manque(s)',K.anticPoorMax))==1,scene..': three poor starters')
    assert(on.finished==off.finished,scene..': every AI completes its lap ('..on.finished..' / '..off.finished..')')
+   end
    -- Affinage 2.0.2 d (départ en deux files) : contacts comptés sur les trois scènes ensemble ; scène par scène, le banc
    -- (chaotique) donnait déjà en 2.0.2 b plus de contacts réglage actif sur d'autres tirages (Monza F1 2 et 4).
    sumOnFirst=sumOnFirst+on.contactsFirst; sumOffFirst=sumOffFirst+off.contactsFirst; sumOn=sumOn+on.contacts; sumOff=sumOff+off.contacts

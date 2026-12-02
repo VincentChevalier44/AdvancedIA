@@ -73,6 +73,29 @@ local function rebuild(t)
  for k=1,#t.classRows do rows[#rows+1]=t.classRows[k] end
  t.dirty=true
 end
+-- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : nouvelle course au même indice : drapeaux noirs des IA, compte
+-- des sanctions vers le drapeau noir et motif du drapeau noir du rapport oubliés (IA rendues à la course, avec
+-- e.penalties : src/penalties.lua, M.newRace) ; IA rendues notées dans out.
+function M.newRaceFlags(t,out)
+ for i=1,K.maxCars do local c=t.cars[i]; if c.dq then out[i]=true end; c.dq=false; c.count=0; c.rBlack='' end
+ t.dirty=true
+end
+-- 2.0.6 y (passe 23b, décision du pilote du 27 novembre) : nouvelle course au même indice de session (src/engine.lua,
+-- départ retombé ou horloge de la session repartie) : arrivées, classement corrigé, temps ajouté et compteurs du rapport
+-- (vos limites de piste comprises) oubliés, rapport de nouveau dû ; le récapitulatif et le rapport de la nouvelle course
+-- sont les siens (avant : place corrigée de la course d'avant). Pénalités à purger, avertissements et drapeaux noirs des
+-- IA gardés, comme avant.
+function M.newRace(t)
+ for i=1,K.maxCars do
+  local c=t.cars[i]
+  c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.corrected=0; c.time=0
+  c.rWarn=0; c.trackN=0; c.trackTime=0; c.invalid=0; c.rCut=0; c.rDrive=0; c.rStopgo=0; c.rServed=0; c.rOwed=0; c.rGiven=0; c.rUnserved=0
+ end
+ for k=#t.classRows,1,-1 do t.classRows[k]=nil end
+ t.order=0; t.classDirty=false; t.classText=nil
+ t.reportDone=false; t.raceSeen=false; t.playerDoneAt=nil
+ rebuild(t)
+end
 -- Changement de session : avertissements, pénalités et classement corrigé oubliés.
 function M.reset(t,now)
  for i=1,K.maxCars do clearCar(t.cars[i]) end
@@ -435,7 +458,7 @@ local function playerStrike(t,e,frame,i,a,c,now)
   if id then
    c.cutRequest=id; c.cutAt=now; c.rCut=c.rCut+1
    U.log(e.log,now,'WARN',string.format('limites de piste joueur: coupure des gaz %.0f s demandee a AC',p.sanTimeSeconds),i)
-   event(t,string.format(L.sanctionTexts.throttle,name(a),p.sanTimeSeconds),'warn')
+   event(t,string.format(L.sanctionTexts.limitsThrottle,name(a),p.sanTimeSeconds),'warn') -- 2.0.5 c (relecture) : texte des limites de piste
    return
   end
   why=', coupure des gaz refusee par AC'..(why or '')
@@ -1023,9 +1046,10 @@ function M.restore(t,text,session)
   if first then first=false; if line~=tostring(session) then return end
   else
    local index,identity,time,count,kind,laps,strikes,dq=line:match('^(%d+),([%w_%-]+),([%d%.]+),(%d+),([%a%-]+),(%d+),(%d+),([01])$')
-   index=tonumber(index)
-   if index and index>=1 and index<=K.maxCars and (kind=='-' or kind=='drive' or kind=='stopgo') then
-    pending.rows[#pending.rows+1]={index=index,identity=identity,time=math.min(tonumber(time),K.counterMax),count=math.min(tonumber(count),K.counterMax),
+   -- 2.0.5 c (relecture) : durée mal formée (« 1.2.3 ») : ligne écartée (avant : erreur, rappels de l'app jamais posés).
+   index=tonumber(index); time=tonumber(time)
+   if index and time and index>=1 and index<=K.maxCars and (kind=='-' or kind=='drive' or kind=='stopgo') then
+    pending.rows[#pending.rows+1]={index=index,identity=identity,time=math.min(time,K.counterMax),count=math.min(tonumber(count),K.counterMax),
      kind=kind=='-' and '' or kind,laps=math.min(tonumber(laps),K.counterMax),strikes=math.min(tonumber(strikes),K.counterMax),dq=dq=='1'}
    end
   end

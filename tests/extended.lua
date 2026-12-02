@@ -380,8 +380,9 @@ tests.WEATHER_SWITCH_PHYSICS=function()
   return e.commands[2].level,e.commands[2].caution
  end
  local dryLevel,dryCaution=run(false); local wetLevel,wetCaution=run(true)
- assert(math.abs(dryLevel-1)<0.001 and math.abs(dryCaution-1.2)<0.001)
- assert(math.abs(wetLevel-0.9)<0.001 and math.abs(wetCaution-1.68)<0.001)
+ -- 2.0.6 q (étude 14) : niveau réglé relevé de 2 % (K.levelLift) : 1,02 au sec, 0,918 sous la pluie (même facteur).
+ assert(math.abs(dryLevel-1.02)<0.001 and math.abs(dryCaution-1.2)<0.001)
+ assert(math.abs(wetLevel-0.918)<0.001 and math.abs(wetCaution-1.68)<0.001)
 end
 tests.LAPSE_SWITCH_ENDURANCE=function()
  local function run(enabled,human)
@@ -835,8 +836,9 @@ tests.NEUTRALIZATION_FCY_VSC=function()
  F.tick(e,f,10); assert(not e.incidents.neutral,'not yet a major incident')
  F.tick(e,f,8); assert(e.incidents.neutral and e.incidents.messageKind=='fcy','FCY after the major incident time')
  F.tick(e,f,8); assert(fallback(e.commands[2].yellowLimit,80) and e.states[2].yellow and fallback(e.commands[3].yellowLimit,80),'whole field at the FCY fallback speed (pace unknown)')
- F.place(f,4,6000,120); F.tick(e,f,20); assert(e.incidents.neutral,'minimum neutralization time')
- F.tick(e,f,14); assert(not e.incidents.neutral and e.incidents.messageKind=='green','green flag')
+ -- 2.0.6 r (décision du pilote du 25 novembre) : fin 10 s après la piste dégagée, au moins la durée minimale depuis le début.
+ F.place(f,4,6000,120); F.tick(e,f,17); assert(e.incidents.neutral,'minimum neutralization time from its start')
+ F.tick(e,f,4); assert(not e.incidents.neutral and e.incidents.messageKind=='green','green flag')
  local e2,f2=F.scene('C',3); e2.profiles.C.neutralization='vsc'; E.changed(e2)
  local s2=e2.states[2]; for b=1,#s2.pace do s2.pace[b]=150/3.6 end; s2.paceCount=400; s2.paceMean=150/3.6
  F.place(f2,2,0,150); F.place(f2,3,6000,0); F.tick(e2,f2,25)
@@ -993,7 +995,9 @@ end
 local function wanting(e,f) local n=0; for i=2,f.count do if e.commands[i].rulePit then n=n+1 end end return n end
 -- 1.8.0 (relecture) : une IA arrivée ne garde pas sa place d'appel ; une IA disqualifiée n'est plus comptée.
 tests.PIT_CALLS_RELEASED=function()
- local e,f=race(8); f.leaderLaps=15; F.tick(e,f,1)
+ -- 2.0.6 g (décision du pilote du 23 novembre, appels adaptés) : fenêtre large (5 à 95 %, 2,5 tours restants au tour 16) :
+ -- trois au plus, comme avant (au dernier tour d'une fenêtre, toutes les IA qui doivent l'arrêt sont appelées).
+ local e,f,p=race(8); p.pitWindowOpenPct=5; p.pitWindowClosePct=95; E.changed(e); f.leaderLaps=16; F.tick(e,f,1)
  assert(wanting(e,f)==C.K.pitConcurrent)
  for i=2,f.count do if e.commands[i].rulePit then f.cars[i].finished=true end end
  F.tick(e,f,0.5)
@@ -1018,7 +1022,8 @@ tests.MANDATORY_PIT_WINDOW=function()
  assert(e2.pits.cars[2].windowStops==1 and not e2.commands[2].rulePit,'single stop done: no further call')
  f2.leaderLaps=16; F.tick(e2,f2,0.5); assert(e2.pits.state=='closed' and not e2.commands[3].rulePit,'window closed: no call')
  -- Concurrence : au plus trois IA appelées hors des stands.
- local e3,f3=race(8); f3.leaderLaps=15; F.tick(e3,f3,1); assert(wanting(e3,f3)==C.K.pitConcurrent,'at most three at once')
+ -- 2.0.6 g (décision du pilote du 23 novembre, appels adaptés) : fenêtre large (5 à 95 %, 2,5 tours restants au tour 16).
+ local e3,f3,p3=race(8); p3.pitWindowOpenPct=5; p3.pitWindowClosePct=95; E.changed(e3); f3.leaderLaps=16; F.tick(e3,f3,1); assert(wanting(e3,f3)==C.K.pitConcurrent,'at most three at once')
  -- Hors course, sans règles ou sans arrêt demandé : rien.
  local e4,f4=race(4,'Q'); f4.leaderLaps=15; F.tick(e4,f4,1); assert(wanting(e4,f4)==0)
  local e5,f5,p5=race(4); p5.section_rules=false; E.changed(e5); f5.leaderLaps=15; F.tick(e5,f5,1); assert(wanting(e5,f5)==0)
@@ -1549,7 +1554,11 @@ tests.NEUTRALIZATION_STILL_AND_MAX=function()
  F.tick(e,f,30); assert(e.incidents.cars[4].incident and not e.incidents.neutral,'a crawling car is not a major incident')
  F.place(f,4,6000,0); F.tick(e,f,18); assert(e.incidents.neutral,'stationary car: neutralization')
  F.tick(e,f,10); assert(e.commands[4].recover and not e.commands[1].recover,'stationary AI recovered under neutralization, never the player')
- F.tick(e,f,C.K.neutralMax); assert(not e.incidents.neutral,'neutralization lifted after the maximum')
+ -- 2.0.6 (passe 19, campagne de mutation) : levée au délai maximal lui-même ; depuis la passe 15, la fin ordinaire
+ -- (K.neutralClearHold s après le dernier incident majeur) tombait avant la vérification suivante, même sans la borne.
+ local atMax=e.incidents.neutralSince+C.K.neutralMax+1-e.time
+ F.tick(e,f,atMax); assert(not e.incidents.neutral,'neutralization lifted at the maximum itself')
+ F.tick(e,f,C.K.neutralMax-atMax); assert(not e.incidents.neutral,'neutralization lifted after the maximum')
  F.tick(e,f,60); assert(not e.incidents.neutral,'the same incident does not trigger it again')
  -- Beta 1.7 : hors piste aussi, une IA immobile est dépannée après le court délai tant que la neutralisation dure.
  local e2,f2=F.scene('C',4); e2.profiles.C.neutralization='fcy'; E.changed(e2)
@@ -1922,8 +1931,9 @@ tests.PLAYER_PENALTY_NEUTRAL_GRACE=function()
 end
 -- 1.6.0 : IA bloquée longtemps en piste (contre un mur, en travers) dépannée par les commissaires, onglet Accidents coché.
 tests.STUCK_AI_RECOVERED=function()
- for _,accidents in ipairs({true,false}) do for _,off in ipairs({false,true}) do
-  local e,f=F.scene('J',3); e.profiles.J.section_accidents=accidents; E.changed(e)
+ -- 2.0.6 (passe 31) : avec et sans la fonction de dépannage de CSP (comme en jeu : e.teleportCap).
+ for _,cap in ipairs({false,true}) do for _,accidents in ipairs({true,false}) do for _,off in ipairs({false,true}) do
+  local e,f=F.scene('J',3); e.profiles.J.section_accidents=accidents; E.changed(e); if cap then e.teleportCap=true end
   F.place(f,3,5000,0); f.cars[3].offtrack=off
   -- Beta 1.7 : en pleine piste, dépannée vite ; hors piste, après un délai plus long (Beta 1.24 : 8 s et 30 s).
   local delay=off and C.K.stuckRecoverTime or C.K.trackRecoverTime
@@ -1931,7 +1941,7 @@ tests.STUCK_AI_RECOVERED=function()
   F.tick(e,f,10); assert(e.commands[3].recover==accidents,'recovered only with the Accidents tab')
   if accidents then assert(e.commands[3].recoverReason==(off and 'bloquee' or 'en piste'),e.commands[3].recoverReason) end
   assert(not e.commands[1].recover,'never the player')
- end end
+ end end end
 end
 -- 1.6.0 : bouchon qui avance au pas : ni incident ni évitement ; une voiture approchée vite reste un obstacle.
 tests.JAM_IS_NOT_AN_INCIDENT=function()
@@ -2744,7 +2754,8 @@ end
 -- gardée est sanctionnée à l'échéance (l'attente survit à la fin du régime).
 tests.PASS_PENDING_SURVIVES_ZONE_EXIT=function()
  local e,f=F.scene('C',3)
- local c3=F.place(f,3,5000,0); c3.offtrack=true
+ -- 2.0.6 r (passe 15) : hors piste, 2 m au-delà du bord (jaune simple ; à moins de 1,5 m du bord : double).
+ local c3=F.place(f,3,5000,0,8); c3.offtrack=true
  F.place(f,1,1000,100); F.place(f,2,1100,100)
  F.tick(e,f,4); assert(e.incidents.cars[3].incident,'incident')
  local zp,za=4500,4650; local pending,exited=false,false
@@ -2771,6 +2782,23 @@ tests.DELTA_ZONE_OVERLAP=function()
  end
  assert(blind==0 and shown,'delta measured in the double zone reached from the single one')
  assert(e.penalties.count>=1 and e.penalties.deltaKind=='zone','150 km/h through the double zone judged')
+ -- 2.0.6 (passe 19, campagne de mutation) : depuis la passe 15, une voiture hors piste juste au-delà du bord donne aussi
+ -- une zone double (la scène ci-dessus entre donc tout de suite dans une double) ; même traversée avec la voiture hors
+ -- piste loin du bord (zone simple) : la zone devient double pendant la traversée, delta de zone dès ce moment.
+ local e2,f2=F.scene('C',4)
+ local d3=F.place(f2,3,5000,0,20); d3.offtrack=true; F.place(f2,4,5200,0)
+ F.place(f2,1,1000,100); F.place(f2,2,1500,100)
+ F.tick(e2,f2,4)
+ local zp2=4500; local blind2=0; local shown2=false; local single=false
+ for _=1,60*20 do
+  zp2=zp2+150/3.6/60; F.place(f2,1,zp2,150); F.tick(e2,f2,1/60)
+  if e2.incidents.playerInside and not e2.incidents.playerZoneDouble and not shown2 then single=true end
+  if e2.incidents.playerInside and e2.incidents.playerZoneDouble and e2.delta.value==nil then blind2=blind2+1 end
+  if e2.delta.kind=='zone' then shown2=true end
+ end
+ assert(single,'scene: single zone entered first (car far off the track)')
+ assert(blind2==0 and shown2,'delta measured in the double zone reached from the single one (car far off the track)')
+ assert(e2.penalties.count>=1 and e2.penalties.deltaKind=='zone','150 km/h through the double zone judged (car far off the track)')
 end
 -- Beta 1.4 : place rendue entre IA (dynamique) : la voiture doublée n'est jamais en file derrière celle qui lui doit la
 -- place ; elle repasse, sans spirale de ralentissement ni sanction.
@@ -3028,6 +3056,9 @@ tests.RED_FLAG_RELAUNCH_SC=function()
  -- sous VSC ou FCY après K.scPlaceMax s (avant : aucun point, K.scExitMax s), puis retenue levée, départs espacés.
  local e4,f4=scene(nil); local t4=e4.incidents
  F.tick(e4,f4,C.K.scPlaceMax+0.5); assert(t4.safetyPhase=='parked' and t4.safetyFailed and t4.relaunch,'never placed: relaunch under VSC or FCY')
+ -- 2.0.6 w (passe 21) : joueur qui démarre à son emplacement (immobile, il est sauté après K.redExitStill s :
+ -- tests/review206f.lua, LOCK_RED_EXIT_SKIP_STILL_206).
+ f4.cars[1].kmh=8; f4.cars[1].speed=8/3.6
  F.tick(e4,f4,C.K.redReleaseGap+C.K.redExitWait+1)
  assert(e4.commands[2].pitHold,'behind the player still in its box: waits beyond K.redExitWait s')
  F.tick(e4,f4,C.K.redExitWaitPlayer-C.K.redExitWait); assert(not e4.commands[2].pitHold,'at most K.redExitWaitPlayer s')
@@ -4253,7 +4284,8 @@ tests.MIGRATION_LANGUAGE=function()
  assert(C.validateGlobals({language='de'}).language=='en','unknown language replaced')
  for _,key in ipairs(C.globalRuntimeKeys) do assert(key~='language','language never carried by a custom preset') end
 end
--- Beta 1.18 : voiture de sécurité en escalade. VSC sur l'incident majeur ; deuxième voiture immobilisée en piste, ou
+-- Beta 1.18 : voiture de sécurité en escalade. VSC sur l'incident majeur ; troisième voiture immobilisée en piste (2.0.6 r,
+-- décision du pilote du 25 novembre : deuxième avant), ou
 -- dépannage long : la voiture de sécurité est appelée puis sort ; sans l'option ou sans voiture de sécurité sur la
 -- grille, la VSC reste ; voiture de sécurité immobilisée en piste : la neutralisation continue en FCY.
 tests.SAFETY_CAR_ESCALATION=function()
@@ -4269,41 +4301,49 @@ tests.SAFETY_CAR_ESCALATION=function()
  end
  local e,f,t=scene(true)
  assert(t.neutral and t.neutralMode=='vsc' and t.safetyPhase=='parked' and t.safety==6,'one car stopped on track: VSC first')
- F.place(f,5,3000,0); F.tick(e,f,17)
- assert(t.neutral and t.neutralMode=='sc' and t.escalated and t.safetyPhase=='call' and t.messageKind=='sc' and not t.ending,'second car stopped: safety car called')
+ F.place(f,5,3000,0); F.place(f,3,2000,0); F.tick(e,f,17)
+ assert(t.neutral and t.neutralMode=='sc' and t.escalated and t.safetyPhase=='call' and t.messageKind=='sc' and not t.ending,'third car stopped: safety car called')
  F.tick(e,f,11); assert(t.safetyPhase=='place' and not e.commands[6].scPark and e.commands[6].place>=0,'released after the call time, placed on track')
  -- Piste dégagée : la voiture de sécurité reste en piste, rentre au tour suivant, drapeau vert à l'entrée des stands.
  f.cars[6].pit=false; f.cars[6].inPitBox=false; F.place(f,6,e.commands[6].place*f.length,120); F.tick(e,f,0.1)
- F.place(f,6,1000,120); F.place(f,4,5000,150); F.place(f,5,3000,150)
+ F.place(f,6,1000,120); F.place(f,4,5000,150); F.place(f,5,3000,150); F.place(f,3,2000,150)
  F.tick(e,f,5); assert(t.neutral and t.neutralMode=='sc' and t.safetyPhase=='out','incident cleared: the safety car stays out')
  F.tick(e,f,C.K.scMinOut+math.min(C.K.scBunchMax,C.K.scBunchLaps*f.length/(C.K.scNominalKmh/3.6))+2); assert(t.neutral and t.safetyPhase=='in' and t.messageKind=='scIn','in this lap')
  F.place(f,6,3100,80); F.tick(e,f,0.1); f.cars[6].pit=true; F.tick(e,f,0.5)
  assert(not t.neutral and t.messageKind=='restart' and t.restart and not t.escalated,'green at the pit entry, no overtaking until the line')
  -- Voiture de sécurité immobilisée en piste : la neutralisation continue en FCY jusqu'au bout de sa durée minimale.
- e,f,t=scene(true); F.place(f,5,3000,0); F.tick(e,f,28)
+ e,f,t=scene(true); F.place(f,5,3000,0); F.place(f,3,2000,0); F.tick(e,f,28)
  assert(t.safetyPhase=='place' and e.commands[6].place>=0)
  f.cars[6].pit=false; f.cars[6].inPitBox=false; F.place(f,6,e.commands[6].place*f.length,0); F.tick(e,f,C.K.scStuckTime+1)
  assert(t.neutral and t.neutralMode=='fcy' and t.safetyFailed,'safety car unavailable: FCY carries on')
- f.cars[6].pit=true; F.place(f,4,5000,150); F.place(f,5,3000,150); F.tick(e,f,5)
+ f.cars[6].pit=true; F.place(f,4,5000,150); F.place(f,5,3000,150); F.place(f,3,2000,150); F.tick(e,f,5)
  assert(t.neutral and t.neutralMode=='fcy','FCY kept for its minimum time once the track is clear')
  F.tick(e,f,40); assert(not t.neutral,'then green')
- e,f,t=scene(false); F.place(f,5,3000,0); F.tick(e,f,17)
+ e,f,t=scene(false); F.place(f,5,3000,0); F.place(f,3,2000,0); F.tick(e,f,17)
  assert(t.neutral and t.neutralMode=='vsc' and not t.escalated and t.safetyPhase=='parked','no escalation without the option')
- e,f,t=scene(true); F.tick(e,f,24)
+ e,f,t=scene(true); F.tick(e,f,54)
  assert(t.neutral and t.neutralMode=='vsc','long recovery: not yet')
  F.tick(e,f,5); assert(t.neutralMode=='sc' and t.escalated,'long recovery: safety car')
- e,f,t=scene(true,'missing'); F.place(f,5,3000,0); F.tick(e,f,17)
+ e,f,t=scene(true,'missing'); F.place(f,5,3000,0); F.place(f,3,2000,0); F.tick(e,f,17)
  assert(t.neutral and t.neutralMode=='vsc' and t.safety==0,'no safety car on the grid: VSC kept')
  -- Beta 1.19 : règles de base (zone jaune locale seule) : la voiture de sécurité sort directement quand l'incident
  -- s'aggrave ; jamais hors course.
  e,f,t=scene(true,nil,'local'); assert(not t.neutral,'local yellow zone only: no neutralisation for one car')
- F.place(f,5,3000,0); F.tick(e,f,17)
- assert(t.neutral and t.neutralMode=='sc' and t.escalated and t.safetyPhase=='call','second car stopped: safety car straight from the local yellow')
- e,f,t=scene(true,'missing','local'); F.place(f,5,3000,0); F.tick(e,f,17)
+ F.place(f,5,3000,0); F.place(f,3,2000,0); F.tick(e,f,17)
+ assert(t.neutral and t.neutralMode=='sc' and t.escalated and t.safetyPhase=='call','third car stopped: safety car straight from the local yellow')
+ e,f,t=scene(true,'missing','local'); F.place(f,5,3000,0); F.place(f,3,2000,0); F.tick(e,f,17)
  assert(not t.neutral and not t.escalated and t.safety==0,'local yellow without a safety car on the grid: stays local')
  local q,fq=F.scene('Q',6); q.profiles.Q.safetyCarEscalation=true; q.profiles.Q.redFlagEnabled=false; q.g.safetyCarModel='sc_car'; E.changed(q); fq.cars[6].id='sc_car'
  for i=2,5 do F.place(fq,i,(i-2)*400,150) end; F.place(fq,6,7000,0); fq.cars[6].pit=true; fq.cars[6].inPitBox=true; F.tick(q,fq,1)
  F.place(fq,4,5000,0); F.place(fq,5,3000,0); F.tick(q,fq,20); assert(not q.incidents.neutral,'never outside the race')
+ -- 2.0.6 (passe 19, campagne de mutation) : depuis la passe 15, la voiture de sécurité attend K.scEscalateCars (3)
+ -- voitures immobilisées : même scène hors course avec trois voitures, jamais de voiture de sécurité.
+ assert(C.K.scEscalateCars<=3,'scene: three stopped cars are enough for the safety car in a race')
+ local q3,f3=F.scene('Q',6); q3.profiles.Q.safetyCarEscalation=true; q3.profiles.Q.redFlagEnabled=false; q3.g.safetyCarModel='sc_car'; E.changed(q3); f3.cars[6].id='sc_car'
+ for i=2,5 do F.place(f3,i,(i-2)*400,150) end; F.place(f3,6,7000,0); f3.cars[6].pit=true; f3.cars[6].inPitBox=true; F.tick(q3,f3,1)
+ F.place(f3,4,5000,0); F.place(f3,5,3000,0); F.place(f3,3,2000,0); F.tick(q3,f3,20)
+ assert(q3.incidents.safety==6,'scene: safety car found on the grid')
+ assert(not q3.incidents.neutral and not q3.incidents.escalated,'never outside the race, three cars stopped')
 end
 -- Interrupteurs de l'onglet Règles de course : Essais, Qualifications et Course ensemble ; nombre d'arrêts gardé ;
 -- préréglage recommandé d'abord pour un profil jamais réglé ; chaque jeu de règles les règle.
@@ -4620,6 +4660,20 @@ tests.BROKEN_CAR_RECOVERED=function()
   assert(t<plain and t>=C.K.brokenRecoverTime and reason=='cassee',case[1]..': evacuated early ('..t..', '..tostring(reason)..')')
  end
  local light=when('damageSuspension',0.2); assert(light==plain,'light damage: not broken')
+ -- 2.0.6 (passe 31, Q1 a, accord du pilote) : avec la fonction de dépannage de CSP (comme en jeu) : IA cassée dépannée au
+ -- verdict (au plus K.unfitTowMax s après), raison « cassee » ; intacte ou peu endommagée : comme plus haut.
+ local function whenCap(field,value)
+  local e,f=F.scene('J',3); e.teleportCap=true; F.place(f,3,5000,0); if field then f.cars[3][field]=value end
+  local c=e.incidents.cars[3]
+  for k=1,80 do F.tick(e,f,0.25); if e.commands[3].recover then return k*0.25,e.commands[3].recoverReason,c.unfitAt and e.incidents.now-c.unfitAt,e.commands[3].recoverUnfit end end
+  return math.huge,nil
+ end
+ assert(whenCap()==plain or math.abs(whenCap()-plain)<0.5,'with the tow function: intact on track as before')
+ for _,case in ipairs({{'damageSuspension',0.8},{'engineLife',0},{'damageGearbox',1}}) do
+  local t,reason,since,unfit=whenCap(case[1],case[2])
+  assert(t<plain and reason=='cassee' and unfit and since and since<=(C.K.unfitTowMax or 3),case[1]..': with the tow function, towed at its verdict ('..t..')')
+ end
+ assert(math.abs(whenCap('damageSuspension',0.2)-plain)<0.5,'with the tow function: light damage, not broken')
 end
 -- Beta 1.24 : voiture ramenée à son stand par l'app (dépannage) ou voiture de sécurité : aucun arrêt compté ; un vrai
 -- arrêt l'est.
@@ -5415,6 +5469,20 @@ tests.STUCK_GRAVEL_129=function()
  local e2,f2,b=scene()
  b.kmh=8; b.speed=8/3.6
  for _=1,80 do F.tick(e2,f2,0.5,true); assert(not e2.commands[2].recover,'a car driving out of the gravel is left alone') end
+ -- 2.0.6 (passe 31, décision du pilote du 30 novembre, Q2 a) : avec la fonction de dépannage de CSP (comme en jeu), la même
+ -- IA intacte jugée incapable de repartir (essais sans effet) est dépannée au plus K.unfitTowMax s après ce verdict, sans
+ -- neutralisation, raison d'avant ; celle qui sort du bac : jamais.
+ local function capScene() local g,h,b2=scene(); g.teleportCap=true; return g,h,b2 end
+ local g,h,c2=capScene(); local d=g.incidents.cars[2]; local verdict,tow; t=0
+ while t<K.stuckRecoverTime and not tow do
+  c2.kmh=(math.floor(t*2)%2==0) and 8 or 0; c2.speed=c2.kmh/3.6; F.tick(g,h,0.5); t=t+0.5
+  if d.cannot and not verdict then verdict=t end
+  if g.commands[2].recover then tow=t end
+ end
+ assert(verdict and tow and tow-verdict<=(K.unfitTowMax or 3)+0.5,'with the tow function: towed at its verdict ('..tostring(verdict)..', '..tostring(tow)..')')
+ assert(g.commands[2].recoverUnfit and g.commands[2].recoverReason=='bloquee' and not g.incidents.neutral,'intact: usual reason, no neutralisation')
+ local g2,h2,b3=capScene(); b3.kmh=8; b3.speed=8/3.6
+ for _=1,80 do F.tick(g2,h2,0.5,true); assert(not g2.commands[2].recover,'with the tow function: a car driving out of the gravel is left alone') end
 end
 -- Beta 1.29 (bilan des journaux) : une cession tenue du même côté, dont la cible bornée par la largeur retombe à zéro à
 -- chaque virage, ne compte aucun changement de direction ; un vrai zigzag (côté visé qui change) reste plafonné.
@@ -6423,8 +6491,38 @@ for name,test in pairs(require('tests/review204h')) do assert(tests[name]==nil,n
 for name,test in pairs(require('tests/review204rE')) do assert(tests[name]==nil,name); tests[name]=test end -- relecture 2.0.4, tour 2 (E)
 for name,test in pairs(require('tests/review204rF')) do assert(tests[name]==nil,name); tests[name]=test end -- relecture 2.0.4, tour 2 (F)
 for name,test in pairs(require('tests/review204rG')) do assert(tests[name]==nil,name); tests[name]=test end -- relecture 2.0.4, tour 2 (G)
+for name,test in pairs(require('tests/review205a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 a (passage franc qui n'aboutit pas)
 for name,test in pairs(require('tests/review205b')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 b (sens latéral enregistré à l'envers)
-for name,test in pairs(require('tests/review205f')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 f (Beta 2.0.5 : mesure du sens latéral)
+for name,test in pairs(require('tests/review205c')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 c (relecture adversariale du 18 novembre)
+for name,test in pairs(require('tests/review205d')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 d (relecture du 18 novembre, deuxième passe)
+for name,test in pairs(require('tests/review205e')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 e (relecture du 18 novembre, troisième passe)
+for name,test in pairs(require('tests/review205f')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.5 f / g (verrous de la Beta 2.0.5 portés par la 2.0.6)
+for name,test in pairs(require('tests/review205g')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 g (relecture du 18 novembre, deuxième tour ; décisions du pilote du 23 novembre)
+for name,test in pairs(require('tests/review205h')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 h (relecture du 18 novembre, deuxième tour : banc de vie ; taille du journal, décision du pilote du 23 novembre)
+for name,test in pairs(require('tests/review205i')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 i (relecture du 18 novembre, troisième tour : relecteurs J, K et L)
+for name,test in pairs(require('tests/review205j')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 k (relecture du 18 novembre, cinquième tour : relecteurs N, O et P)
+for name,test in pairs(require('tests/review205k')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 l (relecture du 18 novembre, sixième tour : relecteurs Q, R et S)
+for name,test in pairs(require('tests/review205l')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 m (relecture du 18 novembre, septième tour : relecteur T ; sens d'écriture des décalages)
+for name,test in pairs(require('tests/review205m')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 n (relecture du 18 novembre, huitième tour : relecteur U)
+for name,test in pairs(require('tests/review206a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 q (étude 14 du 25 novembre : premier tour attentif, niveau relevé de 2 %)
+for name,test in pairs(require('tests/review206b')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 r (passe 15 : moins de neutralisations, étude 14 du 25 novembre)
+for name,test in pairs(require('tests/review206c')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 s (passe 16 : départ à fond, premier tour attentif aux freinages, intérieur du virage)
+for name,test in pairs(require('tests/review206d')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 t (passe 17 : relecture du tour 12, décisions du pilote du 25 novembre)
+for name,test in pairs(require('tests/review206e')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 u (passe 18 : relecture du tour 13, aspiration du lancement après le tour de formation)
+for name,test in pairs(require('tests/review206f')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 w (passe 21 : course du 26 novembre sur un circuit urbain, décisions du pilote du 26 novembre)
+for name,test in pairs(require('tests/review206g')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 x (passe 22 : course du 27 novembre sur un circuit urbain, décisions du pilote du 27 novembre)
+for name,test in pairs(require('tests/review206h')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 z (passe 24 : audit des lignes droites du 27 novembre, décisions du pilote du 27 novembre)
+for name,test in pairs(require('tests/review206i')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 25 : course du 28 novembre, zones dangereuses, décisions du pilote du 28 novembre)
+for name,test in pairs(require('tests/review206j')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 25b : course du 28 novembre, cession de classe, décisions du pilote du 28 novembre)
+for name,test in pairs(require('tests/review206k')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 26 : course du 29 novembre, zone gardée jamais ignorée, décision du pilote du 29 novembre)
+for name,test in pairs(require('tests/review206l')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 27 : course du 29 novembre, point de freinage fantôme du lancement, décision du pilote du 29 novembre)
+for name,test in pairs(require('tests/review206m')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 28 : course du 29 novembre, premier freinage du peloton posé par un frein léger, décision du pilote du 29 novembre)
+for name,test in pairs(require('tests/review206r')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 29 : course du 29 novembre au soir, creux de pédale d'AC dans un vrai premier freinage, décision du pilote du 30 novembre)
+for name,test in pairs(require('tests/review206o')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 31 : course du 30 novembre, IA hors d'état de rouler retirée de la piste, décision du pilote du 30 novembre)
+for name,test in pairs(require('tests/review206n')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 32 : premier tour attentif coupé par défaut, points appris quand même ; zones gardées au départ seulement ; décisions du pilote du 30 novembre)
+for name,test in pairs(require('tests/review206p')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 33 : IA pas lancée qui laisse passer une voiture lancée, niveau du tour de chauffe ; vitesse de repli des zones gardées aux passages libres ; décisions du pilote du 30 novembre)
+for name,test in pairs(require('tests/review206q')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 34 : niveau réglé appliqué en virage, vrai bonus de grip, ligne « meilleur tour » ; décisions du pilote du 30 novembre)
+for name,test in pairs(require('tests/review206s')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.6 (passe 35 : IA dépannée de nouveau en piste, passages des essais et qualifications ; décision du pilote du 1er décembre)
 for name,test in pairs(require('tests/review202h')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 2.0.2 h (joueur hors piste ou lent : doublé)
 for name,test in pairs(require('tests/review164i1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 i1 (fenêtre ouverte en jeu)
 for name,test in pairs(require('tests/review164h1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 h1 (overlay par bureau)

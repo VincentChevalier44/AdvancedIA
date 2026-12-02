@@ -3,6 +3,9 @@
 --       remplissait la limite de K.logRate lignes par seconde et chassait les autres lignes de la seconde du départ.
 --  H2 : « tours du leader indisponibles » dit dès qu'une voiture avait 1 tour et le leader 0 (compteur lu une image après
 --       celui des voitures au passage de la ligne : faux avertissement possible dans chaque course).
+-- 2.0.6 (passe 32, décision du pilote du 30 novembre : premier tour attentif coupé par défaut) : scènes réglées par le
+-- préréglage Course : premier tour attentif coché exprès (firstLapCare=true), comme avec l'ancien défaut ; assertions
+-- inchangées.
 local F=require('tests/fixture')
 local C=require('src/config')
 local E=require('src/engine')
@@ -13,7 +16,7 @@ local tests={}
 
 local function count(e,text) local n=0; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then n=n+1 end end return n end
 local function grid(n)
- local e,f=F.scene('C',n+1); C.preset('Course','C',e.profiles.C)
+ local e,f=F.scene('C',n+1); C.preset('Course','C',e.profiles.C); e.profiles.C.firstLapCare=true
  E.changed(e); E.configure(e)
  e.g.offsetSign=-1; e.g.sideSign=-1
  f.started=false

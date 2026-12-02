@@ -190,7 +190,11 @@ tests.LOCK_SC_UNLAP_FREE_164=function()
  assert(#t.scPasses==0 and count(e,'doublee par')==0 and not t.cars[4].scPassed and not t.cars[4].scLift,'Safety Car passed freely')
  assert(e.penalties.ai.owe[4]==nil and count(e,'sanction IA')==0,'no place to give back, no sanction')
  for _,z in ipairs({1935,1960,1995,2020}) do put(f,L,5,z,140); F.tick(e,f,0.2) end
- assert(count(e,'voiture de securite: doublee par Driver_5')==1 and (e.penalties.ai.owe[5]~=nil or count(e,'sanction IA')>0),'witness: Driver_5 must give the places back')
+ -- 2.0.6 w (passe 21) : assertion du dépassement de la voiture de sécurité révisée avec l'accord du pilote du 26 novembre
+ -- (place à rendre d'abord, sanction si elle n'est pas rendue à temps ; avant : sanction aussitôt) ; le reste inchangé.
+ assert(count(e,'voiture de securite: doublee par Driver_5')==1 and t.cars[5].scPassed and count(e,'sanction IA: Driver_5 a double Driver_8')==0 and (e.penalties.ai.owe[5]~=nil or count(e,'sanction IA')>0),'witness: Driver_5 must give the places back')
+ F.tick(e,f,K.scPassedMax+0.5)
+ assert(count(e,'voiture de securite: place non rendue par Driver_5 (delai depasse)')==1 and count(e,'sanction IA: Driver_5 a double Driver_8 sous drapeau jaune')==1,'witness: Safety Car place not given back in time: sanctioned')
 end
 
 -- Directeur : l'autorisée hors de la file (au plus +SK.rel km/h sur la voiture devant) ; la file derrière elle ; rabattue

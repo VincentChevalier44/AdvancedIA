@@ -60,7 +60,32 @@ local function draw(u)
 end
 local function between(lo,hi,u) return lo+floor(u*(hi-lo+1)) end
 -- Durée estimée d'un tour (meilleur ou dernier tour, au moins K.qualiCoolLapMin s).
-local function lapTime(a) return max(K.qualiCoolLapMin,a.lastLap or 0,a.bestLap or 0) end
+-- 2.0.6 (passe 35, essais et qualifications d'un joueur du 28 novembre : « reste aux stands » à plus de 10 min de la fin,
+-- le dernier tour d'AC comptant l'attente à l'emplacement ou l'arrêt d'un dépannage : plus de 377 s pour un tour de
+-- 100 s ; décision du pilote du 1er décembre) : meilleur tour réel de l'IA d'abord (src/engine.lua, passe 34 : vraiment
+-- roulé sous les yeux de l'app, jamais par la voie des stands), au moins K.qualiCoolLapMin s ; inconnu : comme avant.
+-- 2.0.6 (passe 35b, décision du pilote du 2 décembre, Q4 « meilleur de sa classe » : IA sans tour propre de la session,
+-- chaque tour lancé fini dans un tête-à-queue, restée aux stands à 14 min de la fin) : sinon le meilleur tour réel de sa
+-- classe dans la session (plateau vu en plusieurs classes, e.incidents.classes, src/engine.lua), sinon celui du plateau
+-- (e.bestLap.field) ; tours réels seulement (jamais par la voie des stands) ; aucun : comme avant.
+local function lapTime(e,frame,a,i)
+ local b=e.bestLap
+ local r=b and b.cars[i]
+ if r and r.id==(a.identity or a.id) and (r.best or 0)>0 then return max(K.qualiCoolLapMin,r.best) end
+ if b then
+  local s=e.states and e.states[i]
+  if e.incidents and e.incidents.classes==2 and s and s.classified then
+   local best=0
+   for j=1,frame.count do
+    local o=b.cars[j]; local q=e.states[j]; local c=frame.cars[j]
+    if j~=i and o and (o.best or 0)>0 and q and q.classified and q.class==s.class and c and c.valid and o.id==(c.identity or c.id) and (best<=0 or o.best<best) then best=o.best end
+   end
+   if best>0 then return max(K.qualiCoolLapMin,best) end
+  end
+  if (b.field or 0)>0 then return max(K.qualiCoolLapMin,b.field) end
+ end
+ return max(K.qualiCoolLapMin,a.lastLap or 0,a.bestLap or 0)
+end
 local function name(a) return a and a.name or '?' end
 -- Prochain passage d'une IA à son emplacement : programme, tours lancés prévus, pneus, carburant, attente. Renvoie faux
 -- si plus aucun passage ne tient avant la fin de la session (l'IA reste à son stand).
@@ -71,7 +96,7 @@ local function plan(t,e,frame,a,i,c,profile,now,first)
  local program=profile=='Q' and 'flying' or draw(u1)
  local laps=program=='flying' and 1 or program=='quali' and 1 or program=='long' and between(K.runsLongMin,K.runsLongMax,u2)
   or program=='tyre' and between(K.runsTyreMin,K.runsTyreMax,u2) or program=='fuel' and between(K.runsFuelMin,K.runsFuelMax,u2) or between(K.runsSetupMin,K.runsSetupMax,u2)
- local lap=lapTime(a)
+ local lap=lapTime(e,frame,a,i)
  -- Temps restant : le tour de sortie et les tours prévus doivent tenir avant le drapeau (qualifications : le dernier
  -- essai compte) ; en essais, le programme est raccourci, au moins un tour, sinon l'IA reste à son stand.
  if frame.left and frame.left>0 then
@@ -111,6 +136,9 @@ local function plan(t,e,frame,a,i,c,profile,now,first)
  local inc=e.incidents
  if inc and (inc.red or inc.gate and inc.gate[i]) then wait=0 end
  c.waitUntil=now+wait
+ -- 2.0.6 (passe 35) : demande d'arrêt de l'app levée K.runsLiftLead s avant la fin de l'attente, voiture encore retenue
+ -- (M.update, cmd.laneServed) ; sans attente : comme avant (levée à la sortie de l'emplacement).
+ c.liftAt=wait>0 and c.waitUntil-K.runsLiftLead or nil
  if e.note then
   e.note('INFO',string.format('passage en piste: %s, %s, %d tour(s) prevu(s), pneu %s, carburant %s, attente %.0f s',name(a),programNames[program],laps,
    compound>=0 and ((a.tyreNames and a.tyreNames[compound]) or tostring(compound)) or '-',c.fuel>=0 and string.format('%.0f L',c.fuel) or '-',wait),i)
@@ -184,6 +212,16 @@ function M.update(e,frame,now)
      if c.fuel>=0 then cmd.runFuelSet=c.fuel; cmd.runFuelVisit=pc.visit end
     end
     if c.stay or now<c.waitUntil then cmd.pitHold=true end
+    -- 2.0.6 (passe 35, mêmes essais : « emplacement de nouveau sans sortie de la voie des stands » 1 à 11 s après la fin de
+    -- l'attente, sortie plus tardive) : la demande d'arrêt du tour de rentrée restait posée toute l'attente et n'était
+    -- levée qu'une fois la voiture sortie de son emplacement (jusqu'à 1 s plus tard, onglet Météo coché) : AC pouvait
+    -- l'arrêter de nouveau à son emplacement et la servir encore. Levée pendant les K.runsLiftLead dernières secondes de
+    -- l'attente, voiture arrêtée à son emplacement et encore retenue (src/applier.lua, cmd.laneServed).
+    -- 2.0.6 (passe 35b, décision du pilote du 2 décembre) : seulement une fois le service d'AC fini (réparation, plein,
+    -- pneus : a.repairingNative, a.servingNative, src/snapshot.lua) ; AC encore au travail : comme avant la passe 35
+    -- (levée à la sortie de l'emplacement).
+    if c.liftAt and now>=c.liftAt and not c.stay and pc.laneStopped then cmd.laneServed=true end
+    if a.repairingNative or a.servingNative then cmd.laneServed=false end
    elseif a.pit then
     -- Voie des stands : rien à demander (la demande d'arrêt est levée par applier une fois servie).
     if c.phase=='in' then c.phase='lane' end
@@ -231,6 +269,7 @@ function M.rebase(t,amount)
  for _,c in ipairs(t.cars) do
   if c.exitAt>-math.huge then c.exitAt=c.exitAt-amount end
   if c.waitUntil>-math.huge then c.waitUntil=c.waitUntil-amount end
+  if c.liftAt then c.liftAt=c.liftAt-amount end -- 2.0.6 (passe 35)
  end
 end
 return M

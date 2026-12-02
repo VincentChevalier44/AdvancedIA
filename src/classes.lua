@@ -14,6 +14,22 @@ function M.update(self,cars,states,count,p,now)
  if now<self.nextAt then return end
  self.nextAt=now+K.classPeriod
  local n=0
+ -- 2.0.6 (passe 25b, course du 28 novembre : « classes reconnues: 1 = 1 voiture(s) ... (262 km/h) ; 2 = 19 voiture(s) ...
+ -- (238 km/h) » dans un plateau d'une seule classe, mêmes temps au tour ; la moyenne ne portait que sur les endroits
+ -- appris de chaque voiture, plus rapides pour celle qui roulait libre surtout en ligne droite) : allure de référence à
+ -- chaque endroit (moyenne des voitures qui l'ont apprise) ; chaque voiture comparée sur ses endroits appris à cette
+ -- référence (moyenne des rapports), ramenée à l'échelle d'un tour (moyenne de la référence). Tables réutilisées.
+ local ref,refN=self.ref or {},self.refN or {}; self.ref=ref; self.refN=refN
+ local bins,refMean=0,0
+ if K.classSameBins then
+  for i=1,count do local s=states[i]; if cars[i].valid and s.paceCount>=K.paceMinBins and #s.pace>bins then bins=#s.pace end end
+  for b=1,bins do ref[b]=0; refN[b]=0 end
+  for b=bins+1,#ref do ref[b]=nil; refN[b]=nil end
+  for i=1,count do local s=states[i]; if cars[i].valid and s.paceCount>=K.paceMinBins then for b=1,#s.pace do local v=s.pace[b]; if v>0 then ref[b]=ref[b]+v; refN[b]=refN[b]+1 end end end end
+  local sum,m=0,0
+  for b=1,bins do if refN[b]>0 then ref[b]=ref[b]/refN[b]; sum=sum+ref[b]; m=m+1 end end
+  refMean=m>0 and sum/m or 0
+ end
  for i=1,count do
   local s=states[i]; s.manualClass=false
   for j=1,#self.patterns do local pat=self.patterns[j]
@@ -22,6 +38,11 @@ function M.update(self,cars,states,count,p,now)
   -- Beta 1.61 (tranche B) : tant que la voiture n'a pas appris assez d'endroits, la moyenne de l'allure gardée du
   -- circuit (s.priorMean, src/pacemap.lua) en tient lieu : les classes existent dès le premier virage.
   local mean=s.paceCount>=K.paceMinBins and s.paceMean or (s.priorMean or 0)
+  if refMean>0 and s.paceCount>=K.paceMinBins then
+   local sum,m=0,0
+   for b=1,#s.pace do local v=s.pace[b]; local w=ref[b] or 0; if v>0 and w>0 then sum=sum+v/w; m=m+1 end end
+   if m>0 then mean=refMean*sum/m end
+  end
   s.classMean=mean
   if (s.paceCount>=K.paceMinBins or mean>0) and cars[i].valid then
    n=n+1; self.order[n]=i; local at=n

@@ -13,7 +13,8 @@ function M.dryChoice(a,seed)
 end
 -- Beta 1.61 (tranche E, réglage weatherLive) : arrêts météo étalés. Au plus K.wxPitWave IA appelées à la fois hors de
 -- la voie des stands ; les plus mal chaussées d'abord (live.urgency), jamais retenue en pneus secs sous forte pluie
--- (live.critical) ; une IA appelée garde sa place jusqu'à la voie des stands, K.wxCallMax s au plus (relecture : une IA
+-- (live.critical) ; 2.0.6 l (relecture, tour 6, Q ; décision du pilote du 24 novembre) : une IA en pneus secs sous
+-- forte pluie est appelée en plus des K.wxPitWave (jamais retenue ni comptée dans la vague) ; une IA appelée garde sa place jusqu'à la voie des stands, K.wxCallMax s au plus (relecture : une IA
 -- qui ne rentre pas libère sa place et repasse derrière les autres pendant le même temps).
 local function stagger(live,frame,commands,now)
  local busy=0

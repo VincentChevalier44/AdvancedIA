@@ -73,6 +73,8 @@ tests.SC_FIELD_CAP_160S=function()
  assert(math.abs(cap-300/(1+K.scCatchPct/100))<1e-6,'ahead, never behind it before: ordinary catch-up: '..cap)
 end
 -- Voiture de sécurité doublée : journal, sanction de l'IA, place à rendre (limite sous son allure), puis place rendue.
+-- 2.0.6 w (passe 21, décision du pilote du 26 novembre) : place à rendre d'abord, sanction seulement si elle n'est pas
+-- rendue dans le délai (avant : sanction aussitôt).
 -- Dans un virage (caps différents : la perception oublie la voiture de devant), le dépassement est vu quand même.
 tests.SC_PASSED_160S=function()
  local e,f,t=deployed()
@@ -81,13 +83,13 @@ tests.SC_PASSED_160S=function()
  -- Virage serré : la voiture 2 tourne (cap à 90 degrés), puis se retrouve entièrement devant.
  f.cars[2].lx=1; f.cars[2].lz=0; F.place(f,2,1210,130); F.tick(e,f,0.1)
  assert(t.cars[2].scPassed and count(e,'voiture de securite: doublee par Driver_2 a 1200 m, place a rendre')==1,'pass seen on the track position')
- assert(count(e,'sanction IA: Driver_2 a double Driver_5 sous drapeau jaune (infraction 1 / ')==1,'AI sanctioned, same line as any pass under neutralisation')
+ assert(count(e,'sanction IA: Driver_2')==0,'2.0.6 w: no sanction yet, the place is to give back first')
  local cap=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
  assert(math.abs(cap-(100-K.giveBackDrop))<1e-6,'gives the place back: below its pace: '..cap)
- F.tick(e,f,1); assert(count(e,'voiture de securite: doublee')==1 and count(e,'sanction IA: Driver_2')==1,'noted and sanctioned once')
+ F.tick(e,f,1); assert(count(e,'voiture de securite: doublee')==1 and count(e,'sanction IA: Driver_2')==0,'noted once, not sanctioned while giving the place back')
  -- La voiture de sécurité repasse devant : place rendue, plus de limite propre.
  f.cars[2].lx=0; f.cars[2].lz=1; F.place(f,2,1150,70); F.tick(e,f,0.1)
- assert(not t.cars[2].scPassed and count(e,'voiture de securite: place rendue par Driver_2')==1,'place given back')
+ assert(not t.cars[2].scPassed and count(e,'voiture de securite: place rendue par Driver_2')==1 and count(e,'sanction IA: Driver_2')==0,'place given back: no sanction')
  -- Voiture vue devant elle sans l'avoir doublée (pose en piste derrière elle) : notée une fois, jamais sanctionnée.
  F.place(f,3,5000,100); F.tick(e,f,0.1); F.place(f,3,1300,100); F.tick(e,f,0.5)
  assert(t.cars[3].scAhead,'noted once: remembered')
@@ -95,11 +97,14 @@ tests.SC_PASSED_160S=function()
  -- Place jamais rendue : abandonnée après K.scPassedMax s.
  F.place(f,2,1210,100); F.tick(e,f,0.1); assert(t.cars[2].scPassed,'passed again')
  F.tick(e,f,K.scPassedMax+0.5); assert(not t.cars[2].scPassed and count(e,'place non rendue par Driver_2')==1,'dropped after the time limit')
+ assert(count(e,'sanction IA: Driver_2 a double Driver_5 sous drapeau jaune (infraction 1 / ')==1,'not given back in time: AI sanctioned, same line as any pass under neutralisation')
  -- Sanctions des IA coupées : dépassement noté, place à rendre, aucune infraction.
  local e2,f2,t2=deployed(function(x) x.profiles.C.aiPenalties=false end)
  F.place(f2,5,1200,100); F.place(f2,2,1150,100); F.tick(e2,f2,0.3)
  f2.cars[2].lx=1; f2.cars[2].lz=0; F.place(f2,2,1210,130); F.tick(e2,f2,0.1)
  assert(t2.cars[2].scPassed and count(e2,'voiture de securite: doublee par Driver_2')==1 and count(e2,'sanction IA')==0,'AI sanctions off: noted, place to give back, no strike')
+ -- 2.0.6 w (chaîne) : place jamais rendue, échéance passée : toujours aucune infraction, réglage coupé.
+ F.tick(e2,f2,K.scPassedMax+0.5); assert(not t2.cars[2].scPassed and count(e2,'place non rendue par Driver_2')==1 and count(e2,'sanction IA')==0,'AI sanctions off: not given back in time, still no strike')
 end
 -- Elle ne rentre qu'une fois le peloton regroupé derrière elle ; attente bornée (voiture qui se traîne).
 tests.SC_BUNCH_160S=function()

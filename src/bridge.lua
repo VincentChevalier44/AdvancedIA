@@ -22,6 +22,9 @@ local function bool(x) return x==true end
 local function index(slot) if finite(slot) and slot>=1 then return math.floor(slot)-1 end return -1 end
 -- Secondes restantes jusqu'à un instant du moteur (0 si passé ou inconnu).
 local function left(untilAt,now) if finite(untilAt) and finite(now) and untilAt>now then return untilAt-now end return 0 end
+-- 2.0.6 l (relecture, tour 6, S) : secondes écoulées depuis un instant du moteur ; -1 : inconnu (0, jamais posé). Un instant
+-- négatif est valable : posé avant le recalage de l'horloge (K.timeWrap, M.rebase de src/engine.lua).
+local function since(at,now) if finite(at) and at~=0 and finite(now) then return math.max(0,now-at) end return -1 end
 -- Texte coupé à la capacité, jamais au milieu d'un caractère UTF-8.
 local function fit(s,cap)
  if #s<cap then return s end
@@ -83,7 +86,7 @@ local function cars(out,e,frame,now)
    local cmd=commands[i] or EMPTY
    c.called=bool(st.wanted) or bool(cmd.stratCalled)
    local pc=pits[i] or EMPTY
-   c.stops=int(pc.stops); c.boxed=bool(pc.boxed); c.stintFor=finite(pc.lastStop) and pc.lastStop>0 and math.max(0,now-pc.lastStop) or -1
+   c.stops=int(pc.stops); c.boxed=bool(pc.boxed); c.stintFor=since(pc.lastStop,now)
    c.mistakeId=int(cmd.mistakeId); c.mistakeKind=code(Layout.mistakes,cmd.mistakeKind)
    c.overtake=bool((states[i] or EMPTY).overtakeArmed)
    c.retired=bool((states[i] or EMPTY).retired)
@@ -97,6 +100,10 @@ function M.publish(b,out,e,frame)
  local g=e.g or EMPTY; local p=e.run or EMPTY; local now=num(e.time)
  b.serial=b.serial%2147483647+1
  out.serial=b.serial
+ -- 2.0.6 l (relecture, tour 6, S) : événements d'une image (infraction au delta, fenêtre fermée) comptés une fois, sur une
+ -- image où le moteur a tourné (e.frames avance) ; moteur arrêté (pause, fin de séance…), l'indicateur de la dernière
+ -- image vaut encore vrai et était recompté à chaque image.
+ local ran=e.frames~=b.frames; b.frames=e.frames
  out.enabled=bool(g.enabled); out.ready=e.guard=='ready'; out.panic=bool(e.panic)
  out.online=bool(frame.online); out.replay=bool(frame.replay); out.paused=bool(frame.paused)
  text(b,out,'guard',e.guard); text(b,out,'profile',e.profile); text(b,out,'language',g.language)
@@ -143,7 +150,7 @@ function M.publish(b,out,e,frame)
  -- Delta
  local d=e.delta or EMPTY
  out.deltaOn=finite(d.value); out.deltaValue=num(d.value); text(b,out,'deltaKind',d.kind)
- if d.infraction then b.infractions=b.infractions%2147483647+1 end
+ if ran and d.infraction then b.infractions=b.infractions%2147483647+1 end
  out.deltaInfraction=b.infractions; text(b,out,'deltaInfractionKind',d.infractionKind); out.deltaInfractionValue=num(d.infractionValue)
  out.deltaBeep=int((e.deltaBeep or EMPTY).beepId)
  -- Pénalités du joueur
@@ -161,7 +168,7 @@ function M.publish(b,out,e,frame)
  -- Arrêts
  local pits=e.pits or EMPTY
  text(b,out,'pitState',pits.state)
- if pits.justClosed then b.pitClosed=b.pitClosed%2147483647+1 end
+ if ran and pits.justClosed then b.pitClosed=b.pitClosed%2147483647+1 end
  out.pitClosedSerial=b.pitClosed; out.pitCsp=bool(pits.csp); out.pitPosition=num(pits.position); out.pitOpen=num(pits.open); out.pitClose=num(pits.close)
  out.pitDone=int(pits.done); out.pitTotal=int(pits.total); out.pitWaived=bool(pits.waived)
  out.mandatoryStops=int(p.mandatoryStops); out.maxStintMin=num(p.maxStintMin); out.minPitTime=num(p.minPitTime)
@@ -169,7 +176,7 @@ function M.publish(b,out,e,frame)
  -- Beta 1.63 (contrat avec SpotterEnginer 1.3.9) : fenêtre pas encore ouverte : pitDue dit si l'arrêt obligatoire du joueur
  -- est encore dû (1) ou déjà compté, par exemple sous neutralisation (0). Ailleurs, valeur inchangée.
  if pits.state=='pending' then out.pitDue=(not pits.waived and int(p.mandatoryStops)>0 and int(own.windowStops)<int(p.mandatoryStops)) and 1 or 0 end
- out.playerStops=int(own.stops); out.playerStintFor=finite(own.lastStop) and own.lastStop>0 and math.max(0,now-own.lastStop) or -1
+ out.playerStops=int(own.stops); out.playerStintFor=since(own.lastStop,now)
  -- Course
  local race=e.race or EMPTY
  out.raceProgress=num(race.progress); out.raceLapsLeft=num(race.lapsLeft); out.raceKnown=bool(race.known)
@@ -179,7 +186,12 @@ function M.publish(b,out,e,frame)
  local hud=e.hud or EMPTY
  out.finished=bool(hud.finished); out.dnf=bool(hud.dnf); out.dq=bool(hud.dq)
  out.finalPosition=int(hud.final); out.gridPosition=int(hud.grid); out.correctedPosition=int(hud.corrected)
- out.aiSerial=int(hud.aiSerial); text(b,out,'aiCode',hud.aiCode); text(b,out,'aiTitle',hud.aiTitle); text(b,out,'aiShort',hud.aiShort); out.aiBlack=bool(hud.aiBlack)
+ -- 2.0.6 g (relecture) : textes de l'annonce lus sur la sanction elle-même (l'overlay ne les copie que s'il reprend les
+ -- messages d'AC ; avant, option coupée : numéro nouveau publié avec des textes vides ou ceux d'une ancienne annonce).
+ -- 2.0.6 i (relecture, tour 3) : numéro lu sur la sanction lui aussi (celui de l'overlay est copié avant l'annonce de l'image :
+ -- il avait une image de retard sur les textes).
+ local an=e.sanctions or EMPTY
+ out.aiSerial=int(an.aiSerial); text(b,out,'aiCode',an.aiCode); text(b,out,'aiTitle',an.aiTitle); text(b,out,'aiShort',an.aiShort); out.aiBlack=bool(an.aiBlack)
  if out.cars then cars(out,e,frame,now) end
 end
 return M

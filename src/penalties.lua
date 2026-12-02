@@ -24,6 +24,18 @@ function M.reset(t)
  t.lastAt=-math.huge; t.regime=false; t.whole=false; t.passedUnder=false; t.passMade=false; clear(t.ahead); clear(t.waiting); t.giveBack=0; t.dirty=true
  t.redBefore=false; t.redPending=false; t.stopPending=false; t.jumpPending=false; clear(t.retake)
 end
+-- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : nouvelle course au même indice de session (src/engine.lua,
+-- relance confirmée seulement) : escalade de la course d'avant oubliée : infractions du joueur et des IA, coupure des gaz
+-- en cours, IA disqualifiées rendues à la course (notées dans out). La disqualification du joueur suit son drapeau noir
+-- (AdvancedIA.lua, passe 23b). Places dues, dépassements en attente et pied levé en cours gardés (procédure de la
+-- course). Renvoie le nombre d'infractions du joueur oubliées.
+function M.newRace(t,out)
+ local n=t.count
+ t.count=0; t.lastAt=-math.huge; t.seconds=0; t.dirty=true
+ for i in pairs(t.ai.dq) do out[i]=true end
+ clear(t.ai.count); clear(t.ai.dq); clear(t.ai.lastAt)
+ return n
+end
 function M.rebase(t,amount)
  if t.lastAt>-math.huge then t.lastAt=t.lastAt-amount end
  -- Relecture 1.52 : giveBackUntil n'est pas décalé, il est recalculé à chaque image (M.update).
@@ -223,7 +235,13 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
  -- 2.0.4 (pilote, Monza, 18 novembre 10:53 : « place a rendre IA » sur le chemin de la grille, juste avant un
  -- tête-à-queue) : formation de la grille et feux d'un départ arrêté : les places de la grille décident de l'ordre, aucun
  -- dépassement d'IA jugé, aucune place à rendre.
- if (inc.standing=='grid' or inc.standing=='lights') and not inc.red then clear(t.ai.giveBack); t.whole=false; return nil end
+ if (inc.standing=='grid' or inc.standing=='lights') and not inc.red then
+  -- 2.0.5 c (relecture) : places dues avant la grille abandonnées avec elle (avant : la place et son délai survivaient
+  -- pendant la retenue, l'IA était sanctionnée « delai depasse » à l'extinction des feux, voiture doublée revenue devant).
+  for i,j in pairs(t.ai.owe) do t.ai.notes[#t.ai.notes+1]={kind='dropped',i=i,j=j,why='depart arrete'} end
+  clear(t.ai.giveBack); clear(t.ai.owe); clear(t.ai.oweUntil); clear(t.ai.oweLate); for _,w in pairs(t.ai.waiting) do clear(w) end
+  t.whole=false; return nil
+ end
  local s=t.ai; local events=nil
  local whole=inc.neutral or inc.red
  if whole and not t.whole then t.wholeAt=now end
@@ -254,7 +272,8 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
     local why=(not b.valid or b.finished) and 'hors course' or b.pit and 'aux stands' or (inc.cars[owed] and inc.cars[owed].incident) and 'accidentee'
      or s.dq[owed] and 'disqualifiee' or now>=(s.oweUntil[i] or 0) and 'delai depasse'
     local back=P.relative(a,b,frame.length,t.rel)
-    if not why and back.same and back.long>(a.length+b.length)*0.5 then
+    -- 2.0.5 c (relecture) : place rendue constatée même à l'échéance (jamais « delai depasse » voiture doublée devant).
+    if (not why or why=='delai depasse') and back.same and back.long>(a.length+b.length)*0.5 then
      s.notes[#s.notes+1]={kind='given',i=i,j=owed}; s.owe[i]=nil; s.oweUntil[i]=nil; s.oweLate[i]=nil
     elseif why then
      s.notes[#s.notes+1]={kind='dropped',i=i,j=owed,why=why}; s.owe[i]=nil; s.oweUntil[i]=nil

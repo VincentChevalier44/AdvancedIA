@@ -83,6 +83,18 @@ tests.WEDGED_ON_TRACK_159N=function()
  assert(c.incident,'still an incident (under the obstacle speed)')
  assert(at and at>=K.trackWedgedTime-1 and at<=K.trackWedgedTime+2,'recovered after K.trackWedgedTime s ('..tostring(at)..')')
  assert(e.commands[3].recoverReason=='bloquee','reason of the journal line')
+ -- 2.0.6 (passe 31, décision du pilote du 30 novembre, Q2 a) : avec la fonction de dépannage de CSP (comme en jeu), la
+ -- même IA intacte jugée incapable de repartir (essais sans effet) est dépannée au plus K.unfitTowMax s après ce verdict,
+ -- avant le délai du blocage, sans neutralisation.
+ local g,h=F.scene('P',3); g.teleportCap=true; F.place(h,2,-4000,120); F.place(h,3,1000,0); F.tick(g,h,3)
+ local d=g.incidents.cars[3]; local verdict,tow; t=3
+ while t<K.trackWedgedTime+10 and not tow do
+  F.place(h,3,1000+(t%2<1 and 0 or 1),t%2<1 and 15 or 3); F.tick(g,h,0.5); t=t+0.5
+  if d.cannot and not verdict then verdict=t end
+  if g.commands[3].recover then tow=t end
+ end
+ assert(verdict and tow and tow-verdict<=(K.unfitTowMax or 3)+0.5 and tow<K.trackWedgedTime,'with the tow function: towed at its verdict ('..tostring(verdict)..', '..tostring(tow)..')')
+ assert(g.commands[3].recoverUnfit and g.commands[3].recoverReason=='en piste' and not g.incidents.neutral,'intact: usual reason, no neutralisation')
 end
 -- Dépassement sous drapeau : voiture accidentée ou tout juste repartie dépassable K.passAfterIncident s.
 tests.PASS_AFTER_INCIDENT_159N=function()

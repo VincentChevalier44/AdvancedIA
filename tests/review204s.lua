@@ -53,6 +53,7 @@ tests.LOCK_PIT_REQUEST_IGNORED_204=function()
   for i=2,6 do f.cars[i].lap=60+lap end
   if lap==1 then for k=2,#called do f.cars[called[k]].pit=true end end
   F.tick(e,f,0.5)
+  if lap<K.pitIgnoredLaps then assert(e.pits.ignoredCount==0 and count(e,'arret demande ignore par le jeu: ')==0,'not reported before '..K.pitIgnoredLaps..' laps (lap '..lap..')') end
  end
  assert(e.pits.cars[ignoredCar].requestIgnored and e.pits.ignoredCount==1,'ignored once: '..tostring(e.pits.ignoredCount))
  assert(not e.pits.cars[goodCar].requestIgnored,'a car that entered the pits is never reported')

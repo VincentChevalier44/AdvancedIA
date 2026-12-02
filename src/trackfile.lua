@@ -74,6 +74,12 @@ function M.build(title,head,sections)
  end
  return table.concat(out,'\n')
 end
+-- 2.0.5 c (relecture) : espaces coupés aux deux bouts en temps linéaire (avant : gsub('%s+$','') coûtait un temps
+-- quadratique sur une longue suite d'espaces suivie d'un caractère : 20 s pour un fichier de zones de 64 Ko abîmé).
+function M.trim(line)
+ local first=line:find('%S')
+ return first and line:match('^.*%S',first) or ''
+end
 -- Lecture brute : {head=<clés de l'en-tête>, sections={ {name=…, values={clé=chaîne}} … }, dropped=<lignes ou
 -- sections écartées>}, ou nil et la raison ('corrupt', 'big', 'format'). maxBytes : taille maximale du texte ;
 -- maxSections : nombre maximal de sections gardées (le reste est compté dans dropped).
@@ -86,7 +92,7 @@ function M.parse(text,maxBytes,maxSections)
  local current=nil
  local count=0
  for line in (text..'\n'):gmatch('([^\n]*)\n') do
-  line=line:gsub('\r$',''):gsub('^%s+',''):gsub('%s+$','')
+  line=M.trim((line:gsub('\r$','')))
   if line=='' or line:sub(1,1)==';' or line:sub(1,1)=='#' then
   elseif line:match('^%[[%w%._:%-]+%]$') then
    local name=line:sub(2,-2)
