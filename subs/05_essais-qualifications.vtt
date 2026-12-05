@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 5 — Essais et qualifications
+
+00:00:07.004 --> 00:00:10.952
+Comme en F1, chaque voiture (vous compris) est en tour lancé… ou pas : tour de sortie, refroidissement, tour rentrant, voiture endommagée.
+
+00:00:10.952 --> 00:00:14.900
+Une IA qui n’est pas en tour lancé s’écarte pour la voiture lancée la plus proche, à moins de 6 s, comme sous drapeau bleu.
+
+00:00:14.900 --> 00:00:18.848
+Elle n’attaque jamais une voiture lancée devant elle, sauf invitation ou voiture anormalement lente.
+
+00:00:18.848 --> 00:00:23.300
+Une IA qui sort des stands attend en bout de voie qu’une voiture lancée passe la jonction.
+
+00:00:23.804 --> 00:00:27.752
+Tour de sortie : niveau abaissé de 12 %, atteint en 3 s et rendu après la ligne.
+
+00:00:27.752 --> 00:00:31.700
+Qualifications : après un ou deux tours lancés, une IA fait un tour de refroidissement à −18 %, puis repart.
+
+00:00:31.700 --> 00:00:35.648
+Pendant ce tour, elle n’est pas lancée et laisse passer les voitures lancées.
+
+00:00:35.648 --> 00:00:40.100
+Jamais quand il reste moins de 2,5 tours de session, pour que la dernière tentative compte.
+
+00:00:40.604 --> 00:00:44.552
+Qualifications : tour de sortie, un tour lancé, tour rentrant, attente au stand (60 à 150 s), puis nouveau run.
+
+00:00:44.552 --> 00:00:48.500
+En qualifications, chaque run part en gomme sèche la plus tendre, avec juste assez de carburant.
+
+00:00:48.500 --> 00:00:52.448
+Essais : pour chaque IA et chaque run, un programme tiré au sort.
+
+00:00:52.448 --> 00:00:56.900
+Un run qui ne pourrait plus finir avant le drapeau n’est pas lancé : l’IA reste à son stand.
+
+00:00:57.404 --> 00:01:01.352
+En essais et qualifications, les IA quittent les stands l’une après l’autre, dans un ordre tiré au sort.
+
+00:01:01.352 --> 00:01:05.300
+Dix secondes entre deux IA par défaut ; avec beaucoup de voitures l’écart diminue, jamais sous 2 s.
+
+00:01:05.300 --> 00:01:09.248
+Toutes sont en piste en 3 minutes au plus, ou dans le premier quart d’une session courte.
+
+00:01:09.248 --> 00:01:13.700
+Seule l’attente native d’AC est utilisée : aucune voiture n’est garée.
+
+00:01:14.204 --> 00:01:18.152
+Sur votre tour de sortie ou de refroidissement, l’overlay vous prévient quand une IA lancée arrive.
+
+00:01:18.152 --> 00:01:22.100
+L’écart est un écart en temps, mesuré au même point de la piste : ni mètres, ni km/h.
+
+00:01:22.100 --> 00:01:26.048
+L’IA doit vraiment vous rattraper (au moins 0,1 s par seconde) et être à moins de 3 s.
+
+00:01:26.048 --> 00:01:30.500
+Une voiture à votre rythme n’est jamais annoncée ; une IA donnée au plus toutes les 30 s.

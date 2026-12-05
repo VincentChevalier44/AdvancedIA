@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 11 — Pits, strategy and weather
+
+00:00:07.004 --> 00:00:10.952
+A stop is required within a window (off by default; on with F1 and GT): from 25% to 75% of the race by default (in leader laps, or in time).
+
+00:00:10.952 --> 00:00:14.900
+Each AI stops at its own moment in the window, three called in at once at most.
+
+00:00:14.900 --> 00:00:18.848
+You: the overlay warns you when the window opens, then at most once a lap, just before the pit entry.
+
+00:00:18.848 --> 00:00:23.300
+Stop missing when the window closes: penalty. A configured stop is never lifted because of the race length.
+
+00:00:23.804 --> 00:00:27.752
+New tyres at every visit once a stop rule is active: wets if the weather requires them, otherwise another compound (F1) or a fresh set.
+
+00:00:27.752 --> 00:00:31.700
+Repairs at every stop: 3 s plus a damage-based time, 60 s at most.
+
+00:00:31.700 --> 00:00:35.648
+Fuel: refuel at the stop, race fuel from the start, or left to AC.
+
+00:00:35.648 --> 00:00:40.100
+Consumption measured lap by lap and remembered per car and track; an AI never runs dry.
+
+00:00:40.604 --> 00:00:44.552
+Cautious or bold, each strategist plans its stops from its tyre wear, its fuel and the laps left.
+
+00:00:44.552 --> 00:00:48.500
+Undercut: a bold strategist a few laps from its stop pits before the rival just ahead.
+
+00:00:48.500 --> 00:00:52.448
+Cover: a cautious one answers the rival behind that pits; overcut: an AI on good tyres stays out two laps when the rival ahead pits.
+
+00:00:52.448 --> 00:00:56.900
+Advanced strategy (option): pit-lane loss learnt, cheap stop under the Safety Car.
+
+00:00:57.404 --> 00:01:01.352
+Varied starting strategies (option): part of the AI swap compound on the grid; the back leans harder, the front softer.
+
+00:01:01.352 --> 00:01:05.300
+Wear: the app waits until it has seen a fresh tyre and the wear rising before using it.
+
+00:01:05.300 --> 00:01:09.248
+Pace from tyre wear, compound and fuel load (option): worn tyres cost more and more.
+
+00:01:09.248 --> 00:01:13.700
+Rare progressive failures: leak, battery drain, overheating, slow puncture; the AI pits, is repaired in 8 to 20 s and goes again.
+
+00:01:14.204 --> 00:01:18.152
+The app watches rain, track wetness and standing water, with 15 s of confirmation.
+
+00:01:18.152 --> 00:01:22.100
+Wet track: level down by up to 10%, aggression lower, caution higher, rear detection range +30%.
+
+00:01:22.100 --> 00:01:26.048
+Rain: intermediates, or wets in heavy rain, fitted at the stop; back to dry tyres when the track dries.
+
+00:01:26.048 --> 00:01:30.500
+On the grid, the right compound is fitted at once rather than making a stop on lap 1.
+
+00:01:31.004 --> 00:01:34.952
+The AI follow the grip as it changes instead of switching at one instant.
+
+00:01:34.952 --> 00:01:38.900
+Each driver has its own crossover point: a bold one stays on dry tyres a little longer.
+
+00:01:38.900 --> 00:01:42.848
+Stops are spread: three cars called at a time, the worst-shod first.
+
+00:01:42.848 --> 00:01:47.300
+The weather controller’s forecast is used when CSP provides it.
+
+00:01:47.804 --> 00:01:51.752
+Pace varies from one stint to the next (3%), drawn at each stop.
+
+00:01:51.752 --> 00:01:55.700
+It drops slightly over a stint (1%, reached after 40 min, reset in the pits).
+
+00:01:55.700 --> 00:01:59.648
+Extra caution for 8 s on pit exit.
+
+00:01:59.648 --> 00:02:04.100
+Lapses in focus become more frequent after 1 h 30 without an incident; TO CHECK suggests the Endurance layer beyond one hour.

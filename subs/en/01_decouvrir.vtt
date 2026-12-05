@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 1 — Discovering AdvancedIA
+
+00:00:07.004 --> 00:00:10.952
+A Lua app for Assetto Corsa, run by Custom Shaders Patch (CSP).
+
+00:00:10.952 --> 00:00:14.900
+Its HumanAI engine sits on top of the game’s own AI and drives up to 60 AI cars.
+
+00:00:14.900 --> 00:00:18.848
+Offline only: online, the app stands aside and sends no command.
+
+00:00:18.848 --> 00:00:23.300
+It never drives your car: steering, throttle and brakes stay yours.
+
+00:00:23.804 --> 00:00:27.752
+Assetto Corsa for PC and Custom Shaders Patch installed, with Lua apps working.
+
+00:00:27.752 --> 00:00:31.700
+The app was developed and checked against CSP 0.3.0-preview675; a missing CSP function is simply left unused.
+
+00:00:31.700 --> 00:00:35.648
+Content Manager is recommended: the app reads the session type it writes into race.ini.
+
+00:00:35.648 --> 00:00:40.100
+Offline sessions only, up to 60 AI cars driven.
+
+00:00:40.604 --> 00:00:44.552
+Close Assetto Corsa.
+
+00:00:44.552 --> 00:00:48.500
+Download AdvancedIA-Beta-<version>.zip from the latest GitHub release.
+
+00:00:48.500 --> 00:00:52.448
+Drag the zip onto the Content Manager window and confirm.
+
+00:00:52.448 --> 00:00:56.900
+Check the path: assettocorsa/apps/lua/AdvancedIA/manifest.ini.
+
+00:00:57.404 --> 00:01:01.352
+Start an offline session: practice, track day, race weekend, race or hotlap.
+
+00:01:01.352 --> 00:01:05.300
+Open the pause menu (Esc) or the setup screen: the AdvancedIA window opens by itself.
+
+00:01:05.300 --> 00:01:09.248
+While you drive it stays closed: open it from AC’s apps bar if you need it.
+
+00:01:09.248 --> 00:01:13.700
+The interface starts in English; FR | EN at the top right switches language and the choice is saved.
+
+00:01:14.204 --> 00:01:18.152
+The state chip says what the app is doing: ACTIVE, PAUSED, SUSPENDED, ONLINE, NATIVE AI…
+
+00:01:18.152 --> 00:01:22.100
+The APP switch turns the whole app off: the AI become fully native again.
+
+00:01:22.100 --> 00:01:26.048
+PANIC stops every command at once, until RESUME.
+
+00:01:26.048 --> 00:01:30.500
+Next to it: the track, the profile in use, how many AI are driven and the installed version.
+
+00:01:31.004 --> 00:01:34.952
+One request to GitHub, about ten seconds after launch; nothing about you is sent.
+
+00:01:34.952 --> 00:01:38.900
+When a newer version exists, UPDATE · <version> appears in the header.
+
+00:01:38.900 --> 00:01:42.848
+One click, while stopped: SHA-256 digest and package downloaded, checked and unpacked outside the app folder.
+
+00:01:42.848 --> 00:01:47.300
+Installed on the first stop, the previous version kept for rolling back, then the app restarts.
+
+00:01:47.804 --> 00:01:51.752
+It never drives your car and never changes a track, car or surfaces.ini.
+
+00:01:51.752 --> 00:01:55.700
+It contacts no server but GitHub, and only for updates.
+
+00:01:55.700 --> 00:01:59.648
+It only changes two CSP display options and the [AI_FLOOD] section, after saving your original values.
+
+00:01:59.648 --> 00:02:04.100
+It never executes stored text: preset names, class patterns and zones are read as data.

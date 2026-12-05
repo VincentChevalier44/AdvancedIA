@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 2 — The window, profiles and presets
+
+00:00:07.004 --> 00:00:10.952
+HOME: detected session, built-in presets, racing rules, the TO CHECK list, custom presets.
+
+00:00:10.952 --> 00:00:14.900
+SETTINGS: a sidebar in four groups, DRIVING, TRAFFIC, RACE & SAFETY, ADVANCED.
+
+00:00:14.900 --> 00:00:18.848
+RACING RULES: switches, mandatory stop, Safety Car and championship rule sets.
+
+00:00:18.848 --> 00:00:23.300
+DIAGNOSTICS: updates, calibration, headlight flashes, zones, CSP capabilities, AI table, log.
+
+00:00:23.804 --> 00:00:27.752
+Five independent profiles: Track day, Practice, Qualifying, Race and Hotlap.
+
+00:00:27.752 --> 00:00:31.700
+With "Automatic profile", the profile follows the session Content Manager declares in race.ini.
+
+00:00:31.700 --> 00:00:35.648
+In a race weekend: practice, then qualifying, then race: the profile changes at each session.
+
+00:00:35.648 --> 00:00:40.100
+Clicking a profile only shows it so you can edit it; without "Automatic profile", the click chooses it.
+
+00:00:40.604 --> 00:00:44.552
+Each profile has 16 sections (Global options included), plus the racing rules in their own tab.
+
+00:00:44.552 --> 00:00:48.500
+An unticked section keeps its values but stops applying; its settings stay visible, dimmed.
+
+00:00:48.500 --> 00:00:52.448
+No section ticked: the app sends no command ("native AI").
+
+00:00:52.448 --> 00:00:56.900
+The counter shows changed settings; a right click puts a setting back to its default.
+
+00:00:57.404 --> 00:01:01.352
+One click sets the profile concerned and ticks every section that acts in that session.
+
+00:01:01.352 --> 00:01:05.300
+Nordschleife Touristenfahrten and Track day: yielding and spacing for the track day.
+
+00:01:05.300 --> 00:01:09.248
+Free practice and Flying-lap qualifying: yielding, sanctions, flying laps first.
+
+00:01:09.248 --> 00:01:13.700
+Realistic race and Multi-class endurance: blue flags, start, strategy, sanctions, classes.
+
+00:01:14.204 --> 00:01:18.152
+On by default: at each new session, its built-in preset is applied and lit.
+
+00:01:18.152 --> 00:01:22.100
+Track day → Nordschleife Touristenfahrten on its own track, Track day elsewhere; Practice → Free practice; Qualifying → Flying-lap qualifying; Race → Realistic race.
+
+00:01:22.100 --> 00:01:26.048
+Your championship rules, preferences and class patterns are kept.
+
+00:01:26.048 --> 00:01:30.500
+Your presets win: a profile loaded from a custom preset (Custom) is never replaced.
+
+00:01:31.004 --> 00:01:34.952
+Type a name then SAVE: the profile shown and the global options are saved.
+
+00:01:34.952 --> 00:01:38.900
+Up to 16 presets, names of 64 bytes at most; they survive updates.
+
+00:01:38.900 --> 00:01:42.848
+EXPORT writes your presets and your five profiles to Documents\Assetto Corsa\AdvancedIA\AdvancedIA-presets.ini.
+
+00:01:42.848 --> 00:01:47.300
+IMPORT reads that file back; nothing changes before CONFIRM, every value is checked.
+
+00:01:47.804 --> 00:01:51.752
+One setting: right click, back to the profile default.
+
+00:01:51.752 --> 00:01:55.700
+One section: RESET SECTION, at the top of the section.
+
+00:01:55.700 --> 00:01:59.648
+A whole profile: HOME › RESTORE DEFAULTS: <profile>.
+
+00:01:59.648 --> 00:02:04.100
+Everything: first set the distribution back to Native and untick the two CSP options, then, with the game closed, delete Documents/Assetto Corsa/cfg/extension/state/lua/app/AdvancedIA.ini.

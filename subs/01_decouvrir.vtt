@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 1 — Découvrir AdvancedIA
+
+00:00:07.004 --> 00:00:10.952
+Une app Lua pour Assetto Corsa, exécutée par Custom Shaders Patch (CSP).
+
+00:00:10.952 --> 00:00:14.900
+Son moteur HumanAI se place au-dessus de l’IA du jeu et pilote jusqu’à 60 IA.
+
+00:00:14.900 --> 00:00:18.848
+Hors ligne uniquement : en ligne, l’app se met en retrait et n’envoie aucune commande.
+
+00:00:18.848 --> 00:00:23.300
+Elle ne pilote jamais votre voiture : volant, gaz et freins restent les vôtres.
+
+00:00:23.804 --> 00:00:27.752
+Assetto Corsa sur PC et Custom Shaders Patch installé, avec les apps Lua actives.
+
+00:00:27.752 --> 00:00:31.700
+L’app a été développée et vérifiée sur CSP 0.3.0-preview675 ; une fonction CSP absente est simplement ignorée.
+
+00:00:31.700 --> 00:00:35.648
+Content Manager est recommandé : l’app lit le type de session qu’il écrit dans race.ini.
+
+00:00:35.648 --> 00:00:40.100
+Sessions hors ligne seulement, jusqu’à 60 IA pilotées.
+
+00:00:40.604 --> 00:00:44.552
+Fermez Assetto Corsa.
+
+00:00:44.552 --> 00:00:48.500
+Téléchargez AdvancedIA-Beta-<version>.zip depuis la dernière release GitHub.
+
+00:00:48.500 --> 00:00:52.448
+Glissez le zip sur la fenêtre de Content Manager et confirmez.
+
+00:00:52.448 --> 00:00:56.900
+Vérifiez le chemin : assettocorsa/apps/lua/AdvancedIA/manifest.ini.
+
+00:00:57.404 --> 00:01:01.352
+Lancez une session hors ligne : essais, journée circuit, week-end de course, course ou hotlap.
+
+00:01:01.352 --> 00:01:05.300
+Ouvrez la pause (Échap) ou l’écran setup : la fenêtre AdvancedIA s’ouvre d’elle-même.
+
+00:01:05.300 --> 00:01:09.248
+En roulant, elle reste fermée : ouvrez-la au besoin depuis la barre des apps d’AC.
+
+00:01:09.248 --> 00:01:13.700
+Cliquez FR en haut à droite : tout passe en français et le choix est mémorisé.
+
+00:01:14.204 --> 00:01:18.152
+La pastille d’état dit ce que fait l’app : ACTIF, PAUSE, SUSPENDU, EN LIGNE, IA NATIVES…
+
+00:01:18.152 --> 00:01:22.100
+L’interrupteur APP coupe toute l’app : les IA redeviennent entièrement natives.
+
+00:01:22.100 --> 00:01:26.048
+PANIQUE arrête toutes les commandes d’un coup, jusqu’à REPRENDRE.
+
+00:01:26.048 --> 00:01:30.500
+À côté : piste, profil utilisé, nombre d’IA pilotées et version installée.
+
+00:01:31.004 --> 00:01:34.952
+Une seule requête à GitHub, environ dix secondes après le lancement ; rien sur vous n’est envoyé.
+
+00:01:34.952 --> 00:01:38.900
+Si une version plus récente existe, METTRE À JOUR · <version> apparaît dans l’en-tête.
+
+00:01:38.900 --> 00:01:42.848
+Un clic, à l’arrêt : empreinte SHA-256 et paquet téléchargés, vérifiés, décompressés hors du dossier de l’app.
+
+00:01:42.848 --> 00:01:47.300
+Installation au premier arrêt, ancienne version gardée pour le retour arrière, puis redémarrage de l’app.
+
+00:01:47.804 --> 00:01:51.752
+Elle ne pilote jamais votre voiture et ne modifie aucun circuit, voiture ou surfaces.ini.
+
+00:01:51.752 --> 00:01:55.700
+Elle ne contacte que GitHub, et seulement pour les mises à jour.
+
+00:01:55.700 --> 00:01:59.648
+Elle ne change que deux options d’affichage CSP et la section [AI_FLOOD], après avoir sauvegardé vos valeurs d’origine.
+
+00:01:59.648 --> 00:02:04.100
+Elle n’exécute jamais un texte stocké : noms de préréglages, motifs de classes et zones sont lus comme des données.

@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 11 — Stands, stratégie et météo
+
+00:00:07.004 --> 00:00:10.952
+Un arrêt est exigé dans une fenêtre (désactivé par défaut ; actif avec F1 et GT) : de 25 % à 75 % de la course par défaut (en tours du leader, ou en temps).
+
+00:00:10.952 --> 00:00:14.900
+Chaque IA s’arrête à son moment dans la fenêtre, trois appelées au plus en même temps.
+
+00:00:14.900 --> 00:00:18.848
+Vous : l’overlay prévient à l’ouverture puis au plus une fois par tour, juste avant l’entrée des stands.
+
+00:00:18.848 --> 00:00:23.300
+Arrêt manquant à la fermeture : pénalité. Un arrêt réglé n’est jamais levé à cause de la longueur de la course.
+
+00:00:23.804 --> 00:00:27.752
+Pneus neufs à chaque passage dès qu’une règle d’arrêt est active : pluie si la météo l’exige, sinon une autre gomme (F1) ou un train neuf.
+
+00:00:27.752 --> 00:00:31.700
+Réparations à chaque arrêt : 3 s plus selon les dégâts, 60 s au plus.
+
+00:00:31.700 --> 00:00:35.648
+Carburant : ravitaillement à l’arrêt, plein de course dès le départ, ou laissé à AC.
+
+00:00:35.648 --> 00:00:40.100
+Consommation mesurée tour par tour et mémorisée par voiture et circuit ; une IA ne tombe jamais en panne sèche.
+
+00:00:40.604 --> 00:00:44.552
+Prudent ou audacieux, chaque stratège planifie ses arrêts selon son usure, son carburant et les tours restants.
+
+00:00:44.552 --> 00:00:48.500
+Undercut : un audacieux à quelques tours de son arrêt passe avant le rival juste devant.
+
+00:00:48.500 --> 00:00:52.448
+Couverture : un prudent répond au rival derrière qui s’arrête ; overcut : une IA aux bons pneus reste dehors deux tours quand le rival devant s’arrête.
+
+00:00:52.448 --> 00:00:56.900
+Stratégie avancée (option) : temps perdu aux stands appris, arrêt bon marché sous voiture de sécurité.
+
+00:00:57.404 --> 00:01:01.352
+Stratégies de départ variées (option) : une partie des IA change de gomme sur la grille ; l’arrière penche vers le dur, l’avant vers le tendre.
+
+00:01:01.352 --> 00:01:05.300
+Usure : l’app attend d’avoir vu un pneu neuf et l’usure monter avant de s’en servir.
+
+00:01:05.300 --> 00:01:09.248
+Rythme selon l’usure, la gomme et le carburant (option) : les pneus usés coûtent de plus en plus.
+
+00:01:09.248 --> 00:01:13.700
+Pannes progressives rares : fuite, batterie, surchauffe, crevaison lente ; l’IA rentre, est réparée en 8 à 20 s et repart.
+
+00:01:14.204 --> 00:01:18.152
+L’app surveille la pluie, l’humidité de la piste et l’eau stagnante, avec 15 s de confirmation.
+
+00:01:18.152 --> 00:01:22.100
+Piste mouillée : niveau jusqu’à −10 %, agressivité en baisse, prudence en hausse, vigilance arrière +30 %.
+
+00:01:22.100 --> 00:01:26.048
+Pluie : intermédiaires, ou pneus pluie si elle est forte, montés à l’arrêt ; retour aux secs quand la piste sèche.
+
+00:01:26.048 --> 00:01:30.500
+Sur la grille, la bonne gomme est montée tout de suite plutôt qu’un arrêt au premier tour.
+
+00:01:31.004 --> 00:01:34.952
+Les IA suivent le grip au fur et à mesure au lieu de basculer à un instant précis.
+
+00:01:34.952 --> 00:01:38.900
+Chaque pilote a son point de bascule : un audacieux reste un peu plus longtemps en pneus secs.
+
+00:01:38.900 --> 00:01:42.848
+Les arrêts sont étalés : trois voitures appelées à la fois, les plus mal chaussées d’abord.
+
+00:01:42.848 --> 00:01:47.300
+Les prévisions du contrôleur météo sont utilisées quand CSP les fournit.
+
+00:01:47.804 --> 00:01:51.752
+L’allure varie d’un relais à l’autre (3 %), tirée à chaque arrêt.
+
+00:01:51.752 --> 00:01:55.700
+Elle baisse légèrement au fil d’un relais (1 %, atteint après 40 min, remis à zéro aux stands).
+
+00:01:55.700 --> 00:01:59.648
+Prudence supplémentaire 8 s en sortie des stands.
+
+00:01:59.648 --> 00:02:04.100
+Les pertes de concentration deviennent plus fréquentes après 1 h 30 sans incident ; À VÉRIFIER suggère la surcouche Endurance au-delà d’une heure.

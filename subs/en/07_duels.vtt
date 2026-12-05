@@ -1,0 +1,100 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 7 — Race battles
+
+00:00:07.004 --> 00:00:10.952
+A slower car within 50 m, caught within 6 s with at least 3 km/h of advantage (in the race).
+
+00:00:10.952 --> 00:00:14.900
+Or the AI is held up: below 93–95% of its usual pace at that point.
+
+00:00:14.900 --> 00:00:18.848
+It prepares, pulls out, runs side by side, then moves back across with a margin: two car lengths plus 10 m.
+
+00:00:18.848 --> 00:00:23.300
+An occupied side is always respected; the attack is dropped if the side closes or a yellow flag comes out.
+
+00:00:23.804 --> 00:00:27.752
+Side: Opposite to yield side, Automatic, Left or Right; the free side always has priority.
+
+00:00:27.752 --> 00:00:31.700
+In the race, Automatic chooses from the position of the car ahead and the next corner.
+
+00:00:31.700 --> 00:00:35.648
+Faster target (outside races also: no progress, attempt too long): the AI leaves that car alone for 45 s, then 3 min, then 10 min.
+
+00:00:35.648 --> 00:00:40.100
+In the race, the wait is 180 s at most and the pair is judged again if the gap closes at 25 km/h or more.
+
+00:00:40.604 --> 00:00:44.552
+Against an attacker within 12 m, an AI may cover its line once per attacker and per lap.
+
+00:00:44.552 --> 00:00:48.500
+A single move, of at most 0.35 of the half-width, at least 8 s between two defences.
+
+00:00:48.500 --> 00:00:52.448
+Never against a car lapping it or a faster class, never under braking.
+
+00:00:52.448 --> 00:00:56.900
+The defence ends as soon as the cars overlap; never a move towards a car alongside.
+
+00:00:57.404 --> 00:01:01.352
+Above 150 km/h behind a car, the AI lowers its caution after 1 s to use the tow.
+
+00:01:01.352 --> 00:01:05.300
+Slipstream seeking: it moves in behind, stays in the tow and pulls out late enough to get alongside before braking.
+
+00:01:05.300 --> 00:01:09.248
+Breaking the tow (race): the car ahead makes one move away from a direct rival, and returns before braking.
+
+00:01:09.248 --> 00:01:13.700
+Dirty air: in a corner, in the wake, the AI lifts slightly and its line turns into small corrections.
+
+00:01:14.204 --> 00:01:18.152
+Two cars side by side at a corner entry: the one whose nose is ahead by more than 2.2 m has priority.
+
+00:01:18.152 --> 00:01:22.100
+The AI whose nose is behind leaves its attack or defence and lifts off gently.
+
+00:01:22.100 --> 00:01:26.048
+It never moves towards the other car and does not attack again for 1.5 s.
+
+00:01:26.048 --> 00:01:30.500
+The decision is made in the first second of the corner: a pass already alongside is not cut.
+
+00:01:31.004 --> 00:01:34.952
+Passing aid: when the attacker is alongside with room, the defender holds its line.
+
+00:01:34.952 --> 00:01:38.900
+Attack push: within 1 s, the AI pushes on the straight and under braking (+3%, 10 s at most).
+
+00:01:38.900 --> 00:01:42.848
+No hesitation: a car within 1 s with room beside it is attacked after 0.2 s.
+
+00:01:42.848 --> 00:01:47.300
+Last-laps urgency: against a direct rival, aggression rises step by step in the last 3 laps.
+
+00:01:47.804 --> 00:01:51.752
+An AI about to be lapped moves aside to let the lapping car (you or an AI) through.
+
+00:01:51.752 --> 00:01:55.700
+Limited loss of pace: a fixed 8%; side Automatic, Left or Right.
+
+00:01:55.700 --> 00:01:59.648
+When you sit within 40 m behind, the blue flag stays waved even if you are not faster: it keeps its line through the corner and moves over at the exit.
+
+00:01:59.648 --> 00:02:04.100
+A blue flag only concerns a car a lap down; a slower car on the same lap is simply overtaken.
+
+00:02:04.604 --> 00:02:08.552
+The AI are split into classes by pace: a new class opens at an 8% gap, four at most.
+
+00:02:08.552 --> 00:02:12.500
+A slower class yields to a faster one, which overtakes it more easily and gets a longer blue-flag range.
+
+00:02:12.500 --> 00:02:16.448
+Class patterns (for example lmp1:1,lmp3:2,gt3:3) take priority over the automatic split.
+
+00:02:16.448 --> 00:02:20.900
+Endurance rules: the slower class holds a predictable line; it is up to the faster car to overtake cleanly.
