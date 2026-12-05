@@ -1478,7 +1478,7 @@ MUTATIONS = [
     ('1.42m place due sous drapeau jaune', 'src/sanctions.lua', " or (e.states[i].yellow or e.states[j].yellow) and 'drapeau jaune'\n", '\n', 'SANREV_GIVEBACK'),
     ('1.42m voie des stands jamais prise : drapeau noir', 'src/sanctions.lua', '  if c.askedLaps>=K.sanNoPitLaps and not t.pitSeen then', '  if false then', 'SANREV_NO_PIT'),
     ('1.42m stop-and-go sans retenue d AC', 'src/sanctions.lua', " if kind=='stopgo' and e.stopCap==false then kind='drive' end\n", '', 'SANREV_NO_PIT'),
-    ('1.42m classement corrigé sur des rangs', 'src/sanctions.lua', '  local place=any and slots[rank] or c.finishPos; c.corrected=place', '  local place=rank; c.corrected=place', 'SANREV_CLASSIFICATION'),
+    ('1.42m classement corrigé sur des rangs', 'src/sanctions.lua', '  local place=any and slots[rank] or c.finishSlot; c.corrected=place', '  local place=rank; c.corrected=place', 'SANREV_CLASSIFICATION'),
     ('1.42m point de reprise gardé au changement de session', 'src/sanctions.lua', ' rebuild(t); t.dirty=true\nend\nfunction M.rebase', ' rebuild(t); t.dirty=false\nend\nfunction M.rebase', 'SANREV_RESET_DIRTY'),
     ('1.42m limites de piste vers le drapeau noir', 'src/sanctions.lua', " local counted=reason~='trackLimits'", ' local counted=true', 'SANREV_TRACK_LIMITS'),
     ('1.42m sortie due à l app sanctionnée', 'src/sanctions.lua', '  if e.states[i].yellow or appManoeuvre(e,i) then c.outApp=true end\n', '', 'SANREV_TRACK_LIMITS'),
@@ -3923,7 +3923,7 @@ MUTATIONS = [
     ('206y horloge hors course finie', 'src/engine.lua', 'if frame.time>c.last-K.raceClockBack or not e.hud.finished then', 'if frame.time>c.last-K.raceClockBack then', 'INT:LOCK_SECOND_RACE_SAME_SESSION_CLEARS_FINISH_206'),
     ('206y relance sans oubli des arrivees', 'src/engine.lua', ' HudInfo.restart(e.hud); raceRules(e,frame); U.log(', ' HudInfo.restart(e.hud); U.log(', 'INT:LOCK_SECOND_RACE_SANCTIONS_RESET_206'),
     ('206y rapport de la course d avant jamais ecrit', 'src/engine.lua', ' e.reportLines=Sanctions.flushReport(e.sanctions,e,frame) or e.reportLines\n Sanctions.newRace(e.sanctions)\n', ' Sanctions.newRace(e.sanctions)\n', 'INT:LOCK_SECOND_RACE_SANCTIONS_RESET_206'),
-    ('206y place corrigee de la course d avant gardee', 'src/sanctions.lua', '  c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.corrected=0; c.time=0\n', '  c.time=0\n', 'INT:LOCK_SECOND_RACE_SANCTIONS_RESET_206'),
+    ('206y place corrigee de la course d avant gardee', 'src/sanctions.lua', '  c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.finishSlot=0; c.corrected=0; c.time=0\n', '  c.time=0\n', 'INT:LOCK_SECOND_RACE_SANCTIONS_RESET_206'),
     ('206y rapport de la nouvelle course jamais du', 'src/sanctions.lua', ' t.reportDone=false; t.raceSeen=false; t.playerDoneAt=nil\n rebuild(t)\nend\n-- Changement de session', ' rebuild(t)\nend\n-- Changement de session', 'INT:LOCK_SECOND_RACE_SANCTIONS_RESET_206'),
     ('206y disqualification gardee a la relance', 'AdvancedIA.lua', 'if host.raceGen then Applier.releaseBlackFlag(host);', 'if false then Applier.releaseBlackFlag(host);', 'INT:LOCK_SECOND_RACE_SANCTIONS_RESET_206'),
     ('206z courbe a fond jamais reconnue', 'src/director.lua', 'local np=FirstLap.nextPoint(e.fl,a,frame.length); flatBend=np<math.huge and np>=', 'local np=FirstLap.nextPoint(e.fl,a,frame.length); flatBend=false and np>=', 'LOCK_CORNER_PRIORITY_FLAT_BEND_206'),
@@ -4223,6 +4223,13 @@ MUTATIONS = [
     ('207t6 abandon malgre une retenue', 'src/engine.lua', '    if moving or held or not c.stillAt then c.stillAt=now end', '    if moving or not c.stillAt then c.stillAt=now end', 'LOCK_TOWED_AI_REPLACED_LANE_207'),
     ('207t6 abandon sans replacement', 'src/engine.lua', "    elseif K.towReplace and c.replacedAt and e.profile=='C' and", "    elseif K.towReplace and e.profile=='C' and", 'LOCK_TOWED_AI_REPLACED_LANE_207'),
     ('207t6 reveil apres replacement', 'src/engine.lua', 'a.inPitBox and not c.replacedAt and not cmd.rulePit', 'a.inPitBox and not cmd.rulePit', 'LOCK_TOWED_AI_REPLACED_LANE_207'),
+    # 2.0.7.1 (signalé par SpotterEngineer le 5 décembre, décision du pilote du 5 décembre) : tests/review2071a.lua.
+    ('2071 classement corrige avec la voiture de securite', 'src/sanctions.lua', '   c.finishSlot=(a.position or 0)>0 and slotOf(frame,a) or t.order\n', '   c.finishSlot=(a.position or 0)>0 and a.position or t.order\n', 'LOCK_CORRECTED_NO_SAFETY_CAR_2071'),
+    ('2071 places redistribuees d AC', 'src/sanctions.lua', 'slots[#slots+1]=c.finishSlot;', 'slots[#slots+1]=c.finishPos;', 'LOCK_CORRECTED_NO_SAFETY_CAR_2071'),
+    ('2071 place sans penalite d AC', 'src/sanctions.lua', '  local place=any and slots[rank] or c.finishSlot; c.corrected=place', '  local place=any and slots[rank] or c.finishPos; c.corrected=place', 'LOCK_CORRECTED_NO_SAFETY_CAR_2071'),
+    ('2071 voiture de securite derriere comptee', 'src/sanctions.lua', ' and (b.position or 0)>0 and b.position<a.position then p=p-1 end', ' and (b.position or 0)>0 then p=p-1 end', 'LOCK_CORRECTED_NO_SAFETY_CAR_2071'),
+    ('2071 bandeau POS place d AC', 'src/hudinfo.lua', "string.format('%d/%d',placeOf(frame,a),h.cars)", "string.format('%d/%d',a.position,h.cars)", 'LOCK_POS_STRIP_NO_SAFETY_CAR_2071'),
+    ('2071 place d AC perdue', 'src/sanctions.lua', 'c.finishPos=(a.position or 0)>0 and a.position or t.order\n', 'c.finishPos=(a.position or 0)>0 and slotOf(frame,a) or t.order\n', 'LOCK_CORRECTED_NO_SAFETY_CAR_2071'),
 ]
 
 

@@ -32,7 +32,7 @@ local function car()
   -- Pénalité à purger aux stands ('drive', 'stopgo'), raison, tours écoulés, purge possible pendant ce tour.
   pending='',pendingReason='',pendingLaps=0,could=false,asked=false,entry=false,boxAt=-1,held=false,
   -- Classement corrigé : temps ajouté, pénalités, drapeau noir, arrivée.
-  time=0,count=0,dq=false,finishAt=-1,finishLaps=0,finishPos=0,corrected=0,
+  time=0,count=0,dq=false,finishAt=-1,finishLaps=0,finishPos=0,finishSlot=0,corrected=0,
   wrongFor=0,lastSpline=-1,rejoinAt=-math.huge,cutBlocked=false,outApp=false,issueLap=-1,askedLap=false,askedLaps=0,laneOff=0,exitSpline=-1,lineHits={},
   laneFor=0,speedFor=0,speedDone=false,wasPit=false,noOutUntil=-math.huge,noOutSet=false,
   -- Place à rendre : voiture à laisser repasser, échéance, levée de pied ; voitures devant au début de la sortie.
@@ -88,7 +88,7 @@ end
 function M.newRace(t)
  for i=1,K.maxCars do
   local c=t.cars[i]
-  c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.corrected=0; c.time=0
+  c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.finishSlot=0; c.corrected=0; c.time=0
   c.rWarn=0; c.trackN=0; c.trackTime=0; c.invalid=0; c.rCut=0; c.rDrive=0; c.rStopgo=0; c.rServed=0; c.rOwed=0; c.rGiven=0; c.rUnserved=0
  end
  for k=#t.classRows,1,-1 do t.classRows[k]=nil end
@@ -920,7 +920,7 @@ local function classify(t,e,frame,now)
  local any=false
  for i=1,frame.count do
   local c=t.cars[i]
-  if c.finishAt>=0 and not c.dq and not e.penalties.ai.dq[i] then list[#list+1]=i; slots[#slots+1]=c.finishPos; if c.time>0 then any=true end end
+  if c.finishAt>=0 and not c.dq and not e.penalties.ai.dq[i] then list[#list+1]=i; slots[#slots+1]=c.finishSlot; if c.time>0 then any=true end end
  end
  table.sort(list,function(x,y) return better(t,x,y) end); table.sort(slots)
  local rows=t.classRows; for k=#rows,1,-1 do rows[k]=nil end
@@ -929,9 +929,9 @@ local function classify(t,e,frame,now)
  -- rien sans pénalité de temps.
  for rank=1,#list do
   local i=list[rank]; local c=t.cars[i]
-  local place=any and slots[rank] or c.finishPos; c.corrected=place
-  if any and (place~=c.finishPos or c.time>0) then
-   if #rows<K.sanClassRows then rows[#rows+1]={text=string.format(L.sanctions142.classRow,place,name(frame.cars[i]),c.time,c.finishPos),kind=place~=c.finishPos and 'warn' or 'text'} end
+  local place=any and slots[rank] or c.finishSlot; c.corrected=place
+  if any and (place~=c.finishSlot or c.time>0) then
+   if #rows<K.sanClassRows then rows[#rows+1]={text=string.format(L.sanctions142.classRow,place,name(frame.cars[i]),c.time,c.finishPos),kind=place~=c.finishSlot and 'warn' or 'text'} end
    if #parts<K.sanClassLog then parts[#parts+1]=string.format('P%d %s%s',place,name(frame.cars[i]),c.time>0 and string.format(' (+%.0f s, AC P%d)',c.time,c.finishPos) or string.format(' (AC P%d)',c.finishPos)) end
   end
  end
@@ -939,12 +939,23 @@ local function classify(t,e,frame,now)
  if any and text~=t.classText then t.classText=text; U.log(e.log,now,'INFO','classement corrige (le classement d AC reste inchange): '..text,-1) end
  rebuild(t)
 end
+-- 2.0.7.1 (K.recapNoSafetyCar ; signalé par SpotterEngineer le 5 décembre, décision du pilote du 5 décembre) : place à
+-- l'arrivée sans la voiture de sécurité classée devant, même règle que la place du récapitulatif (src/hudinfo.lua).
+-- Sert au classement corrigé (récapitulatif, pont, rapport) ; finishPos garde la place d'AC (« P%d in AC », ac_pos).
+local function slotOf(frame,a)
+ local p=a.position or 0
+ if K.recapNoSafetyCar and p>0 then
+  for j=1,frame.count do local b=frame.cars[j]; if b.valid and b.safetyCar and (b.position or 0)>0 and b.position<a.position then p=p-1 end end
+ end
+ return p
+end
 function M.watch(t,frame,e,now)
  if e.profile~='C' or frame.count==0 or not C.on(e.p,'sanctions') then return end
  for i=1,frame.count do
   local a=frame.cars[i]; local c=t.cars[i]
   if a.valid and a.finished and c.finishAt<0 and not a.safetyCar then
    c.finishAt=frame.time; c.finishLaps=a.lap; t.order=t.order+1; c.finishPos=(a.position or 0)>0 and a.position or t.order
+   c.finishSlot=(a.position or 0)>0 and slotOf(frame,a) or t.order
    if c.pending~='' and not a.player then
     local kind=c.pending; c.pending=''
     if e.run.sanUnservedTime then

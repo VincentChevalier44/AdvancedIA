@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.0.7.1 — December 2026
+
+Fix for the race places shown with a Safety Car classified ahead of you.
+
+### Fixes
+- **Places without the Safety Car, everywhere.** 2.0.7 removed the Safety Car from your finishing place in the race
+  recap (no more "P23 of 22"), but two places still counted it when AC classified it ahead of you: the corrected
+  classification (the recap then added "Corrected classification: P23" under "P22 of 22", and the race report and the
+  place read by companion apps were one place too far back) and POS in the overlay during the race ("6/22" instead of
+  "5/22"). Both now leave out a Safety Car classified ahead, like the recap. AC's own place is kept where the app shows it
+  ("P23 in AC" in the corrected classification lines, ac_pos column of the race report). Real time penalties move places as before.
+
+### Verification
+1756 unit checks, 244 integration cases, 4022 of 4022 mutations detected, endurance run with 0 errors, and the in-game update replayed with the updater of 2.0.7, 2.0.6, 2.0.5, 2.0.4, 2.0.3, 2.0.2, 2.0.1, 2.0.0, 1.62, 1.59.1 and 1.58 (package accepted, every file in place, fonts held open as in the game).
+
 ## Beta 2.0.7 — December 2026
 
 Fixes from race logs and replays, and better-timed attacks in the race.
