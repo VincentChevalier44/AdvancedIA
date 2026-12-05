@@ -515,6 +515,11 @@ M.rules={
  {'sortie des stands: {n} attend {n}','pit exit: {1} waits for {2}'},
  -- 2.0.6 (passe 35) : IA dépannée (ou revenue à son emplacement) de nouveau en piste, ou encore aux stands
  {'IA de nouveau en piste {} s apres {p}, {n}','AI back on track {1} s after {2}, {3}'},
+ -- 2.0.7 : IA dépannée restée à son emplacement sans retenue, réveillée ; sa sortie
+ {'IA reveillee a son stand {} s apres {p} ({} s sans retenue de l app, reveil toutes les {} s), {n}','AI woken in its pit box {1} s after {2} ({3} s without an app hold, woken every {4} s), {5}'},
+ {'IA reveillee: sortie de son stand apres {} reveil(s), {n}','Woken AI: left its pit box after {1} wake-up(s), {2}'},
+ {'IA bloquee dans la voie des stands replacee a son emplacement {} s apres {p} (arretee depuis {} s, {} s sans retenue de l app), {n}','AI stuck in the pit lane put back in its pit box {1} s after {2} (stopped for {3} s, {4} s without an app hold), {5}'},
+ {'IA qui ralentit d un coup: {n} ({} km/h, allure ici {} km/h, {} m/s2 sans freiner), obstacle aussitot','AI slowing down suddenly: {1} ({2} km/h, pace here {3} km/h, {4} m/s2 without braking), obstacle at once'},
  {'IA encore aux stands {} s apres {p} ({p}, {} s sans retenue de l app, {} km/h ; demande d arret de l app: {p} ; impulsion d arret de l app: {p} ; demande d arret AC: {p} ; reparation AC: {p} ; retraite CSP: {p}), {n}','AI still in the pits {1} s after {2} ({3}, {4} s without an app hold, {5} km/h; app pit request: {6}; app stop pulse: {7}; AC pit request: {8}; AC repair: {9}; CSP retirement: {10}), {11}'},
  -- Correctif 1.64 : délai maximal du drapeau rouge, piste non dégagée
  {'drapeau rouge: delai maximal atteint, piste non degagee, {} IA en piste depannees vers leur stand (attente au plus {} s)','red flag: maximum delay reached, track not clear, {1} AI on track being recovered to their pit box (waiting at most {2} s)'},
@@ -923,7 +928,7 @@ M.generic={
  'lectures de l etat du jeu en echec','failed game-state reads','appels de phares suspendus','headlight flashes suspended','retenus apres abandon','held after an abort',
  'drapeau pluie de CSP','CSP rain flag','intermediaire','intermediate','non autorise','not allowed','depassements tentes','overtakes tried','reussis','succeeded','annules','cancelled',
  'plancher de prudence en virage','corner caution floor','meilleur tour reel :','real best lap:', -- 2.0.6 (passe 34)
- 'aspiration relevee au lancement','slipstream boost at the launch','(cumul des IA)','(all AI summed)','aspirations recherchees','slipstreams sought','attaques poussees','attack pushes','attaques au freinage','late-braking attacks','voiture lente devant','slow car ahead','cote ferme','side closed','cible plus rapide','target faster','sans rapprochement','not closing','suiveur rapide','fast follower',
+ 'aspiration relevee au lancement','slipstream boost at the launch','(cumul des IA)','(all AI summed)','aspirations recherchees','slipstreams sought','departs refuses sur cible au freinage','starts refused on a braking target','attaques poussees','attack pushes','attaques au freinage','late-braking attacks','voiture lente devant','slow car ahead','cote ferme','side closed','cible plus rapide','target faster','sans rapprochement','not closing','suiveur rapide','fast follower',
  'cible perdue','target lost','invitations du joueur','player invitations','passages sur cession','passes on yield',
  'cessions sans passage','yields without a pass','cessions','yields','abouties','completed','defenses','defences',
  'evitements refuses (voiture pas assez lente)','avoidances refused (car not slow enough)','evitements','avoidances',

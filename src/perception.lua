@@ -99,6 +99,43 @@ function M.refresh(self,cars,count,i,length,stamp)
   end
  end
 end
+-- 2.0.7 (courses du pilote du 3 décembre, décision du pilote du 3 décembre) : avancement de chaque voiture le long de la
+-- piste (m, continu d'un tour à l'autre) et sa vitesse, gardés K.tgSlots échantillons d'une image toutes les K.tgSample s ; remis à
+-- zéro sur un saut de position (dépannage) ou une voiture sans position sur la piste. Appelé une fois par image, en course
+-- seulement (src/engine.lua, drive).
+function M.track(self,cars,count,now,length)
+ local hist=self.hist; if not hist then hist={}; self.hist=hist end
+ for j=1,count do
+  local b=cars[j]; local h=hist[j]
+  if not h then h={t={},p={},v={},head=0,n=0,prog=0,last=nil,at=-math.huge}; hist[j]=h end
+  if not (b.valid and b.splineValid and length>0) or b.teleport then h.n=0; h.last=nil
+  else
+   local d=h.last and U.spline(b.spline-h.last)*length
+   if not d or abs(d)>K.tgJump then h.n=0; h.prog=0 else h.prog=h.prog+d end
+   h.last=b.spline
+   if h.n==0 or now-h.at>=K.tgSample then h.head=h.head%K.tgSlots+1; h.t[h.head]=now; h.p[h.head]=h.prog; h.v[h.head]=b.speed or 0; h.at=now; h.n=min(h.n+1,K.tgSlots) end
+  end
+ end
+end
+-- Écart en temps vrai : temps écoulé depuis le passage de la voiture j à ds m derrière sa position actuelle (l'endroit où
+-- se trouve la voiture qui la suit), et sa vitesse à ce passage (m/s) ; nil : inconnu (historique trop court ou remis à
+-- zéro). Insensible au freinage : deux voitures qui suivent la même allure à T s d'intervalle restent à T s, même quand
+-- l'écart en mètres fond ; l'écart en temps varie de 1 - (vitesse de la suiveuse / vitesse de j à ce passage) par seconde.
+function M.timeGap(self,j,ds,now)
+ local h=self.hist and self.hist[j]
+ if not h or h.n==0 or not ds or ds<0 then return nil end
+ local x=h.prog-ds; local newerT,newerP,newerV=now,h.prog,h.v[h.head]; local k=h.head
+ for _=1,h.n do
+  local t,p,v=h.t[k],h.p[k],h.v[k]
+  if p<=x then local f=newerP>p and (x-p)/(newerP-p) or 1; return now-(t+(newerT-t)*f),v+(newerV-v)*f end
+  newerT,newerP,newerV=t,p,v; k=k>1 and k-1 or K.tgSlots
+ end
+ return nil
+end
+function M.rebaseTrack(self,amount)
+ if not self.hist then return end
+ for _,h in pairs(self.hist) do for k=1,K.tgSlots do if h.t[k] then h.t[k]=h.t[k]-amount end end; h.at=h.at-amount end
+end
 function M.find(row,slot)
  for j=1,row.count do if row.neighbors[j].index==slot then return row.neighbors[j] end end
  return nil

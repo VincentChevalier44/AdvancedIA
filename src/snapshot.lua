@@ -132,7 +132,7 @@ function M.new()
   playerDamageSlot=0,playerDamageAt=-1,playerBody=0,playerSuspension=0,playerEngine=1000,playerGearbox=0,playerBlown=false,damageRate=1}
  for i=1,K.maxCars do s.cars[i]={slot=i,index=i-1,valid=false,control=false,player=false,pit=false,offtrack=false,
  x=0,y=0,z=0,lx=0,lz=1,speed=0,kmh=0,yaw=0,corner=1,cornerYaw=1,spline=0,splineValid=false,lap=0,lapValid=false,
- length=K.length,width=K.width,brake=0,gas=0,aiLevel=1,aiAggression=0.5,stopped=0,slip=0,leftWidth=0,rightWidth=0,leftAhead=0,rightAhead=0,leftAhead2=0,rightAhead2=0,trackLat=0,trackLatValid=false,trackLatAge=math.huge,
+ length=K.length,width=K.width,brake=0,gas=0,aiLevel=1,aiAggression=0.5,stopped=0,slip=0,leftWidth=0,rightWidth=0,leftScale=1,rightScale=1,leftAhead=0,rightAhead=0,leftAhead2=0,rightAhead2=0,trackLat=0,trackLatValid=false,trackLatAge=math.huge,
  highBeams=false,headlightsActive=false,lowBeams=false,flashingLightsActive=false,hornActive=false,
  id='',name='',skin='',skinKnown=false,skinSafety=false,position=0,teleport=false,previousX=0,previousZ=0,initialized=false} end
  return s
@@ -174,7 +174,7 @@ local trackLength=0
 -- table à pas d'un mètre (WIDTHS.maxBins points au plus : pas plus grand sur un très long circuit), remplie à la
 -- demande puis interpolée entre les deux points voisins ; écart avec une lecture directe négligeable. Point illisible :
 -- lecture directe, comme avant. Table oubliée quand la longueur du circuit change.
-local WIDTHS={length=0,fn=nil,bins=0,step=1,maxBins=30000,L={},R={},ok={},direct=0,reads=0}
+local WIDTHS={length=0,fn=nil,bins=0,step=1,maxBins=30000,L={},R={},ok={},direct=0,reads=0,EL=nil,ER=nil,eff=false,fill=0,bad=false}
 M.WIDTHS=WIDTHS
 local function widthPoint(b)
  local st=WIDTHS.ok[b]
@@ -191,23 +191,93 @@ local function sidesAt(spline)
  -- Fonction de CSP remplacée (bancs d'essai) : table refaite.
  if WIDTHS.length~=trackLength or WIDTHS.fn~=ac.getTrackAISplineSides then
   WIDTHS.length=trackLength; WIDTHS.fn=ac.getTrackAISplineSides; WIDTHS.bins=math.min(WIDTHS.maxBins,math.max(1,math.floor(trackLength+0.5))); WIDTHS.step=trackLength/WIDTHS.bins
-  WIDTHS.L={}; WIDTHS.R={}; WIDTHS.ok={}
+  WIDTHS.L={}; WIDTHS.R={}; WIDTHS.ok={}; WIDTHS.EL=nil; WIDTHS.ER=nil; WIDTHS.eff=false; WIDTHS.fill=0; WIDTHS.bad=false
  end
  local n=WIDTHS.bins
  local x=(spline%1)*n; local b0=math.floor(x); local f=x-b0
  local i0=b0%n+1; local i1=(b0+1)%n+1
  if not widthPoint(i0) or not widthPoint(i1) then return nil,nil end
  local L,R=WIDTHS.L,WIDTHS.R
- return L[i0]+(L[i1]-L[i0])*f,R[i0]+(R[i1]-R[i0])*f
+ local l,r=L[i0]+(L[i1]-L[i0])*f,R[i0]+(R[i1]-R[i0])*f
+ -- 2.0.7 (K.sideCap) : largeurs bornées aux marches (calculées une fois la table pleine), puis largeurs annoncées.
+ local EL,ER=WIDTHS.EL,WIDTHS.ER
+ if K.sideCap and WIDTHS.eff and EL then return EL[i0]+(EL[i1]-EL[i0])*f,ER[i0]+(ER[i1]-ER[i0])*f,l,r end
+ return l,r,l,r
 end
 M.sidesAtTest=function(spline,length) local keep=trackLength; trackLength=length; local l,r=sidesAt(spline); trackLength=keep; return l,r end
 local function readSides(spline)
- local l,r=sidesAt(spline)
- if l then return l,r end
+ local l,r,rl,rr=sidesAt(spline)
+ if l then return l,r,rl,rr end
  WIDTHS.direct=WIDTHS.direct+1
  local ok,sides=pcall(ac.getTrackAISplineSides,spline)
- if ok and sides then return U.number(sides.x,0,100,0),U.number(sides.y,0,100,0) end
- return 0,0
+ if ok and sides then local x,y=U.number(sides.x,0,100,0),U.number(sides.y,0,100,0); return x,y,x,y end
+ return 0,0,0,0
+end
+-- 2.0.7 (K.sideCap, décision du pilote du 3 décembre) : largeur annoncée qui fait une marche (entrée des stands comptée
+-- dans la largeur de certains circuits) : bornée à la largeur d'avant la marche, qui regagne K.sideGrow m par m jusqu'à
+-- rejoindre l'annoncée. Marche : plus de K.sideStep m gagnés sur K.sideStepRun m au plus, et tenue K.sideStepHold m
+-- (les points de sa rampe déjà passés sont bornés aussi).
+-- Deux tours de calcul : une borne ouverte en fin de tour se poursuit au début du suivant.
+local function capSide(W,n,step)
+ local E={}
+ local run=math.max(1,math.floor(K.sideStepRun/step+0.5)); local hold=math.max(1,math.floor(K.sideStepHold/step+0.5))
+ local cap
+ for pass=1,2 do
+  for b=1,n do
+   local w=W[b]; local low=w
+   for d=1,run do local v=W[(b-1-d)%n+1]; if v<low then low=v end end
+   if w-low>K.sideStep then
+    local held=true
+    for d=1,hold-1 do if W[(b-1+d)%n+1]-low<=K.sideStep then held=false; break end end
+    if held then
+     cap=cap and math.min(cap,low) or low
+     -- Marche étalée sur quelques points (rampe) : les points de la rampe déjà passés bornés aussi.
+     if pass==2 then for d=1,run-1 do local j=(b-1-d)%n+1; if E[j] and E[j]>cap then E[j]=cap end end end
+    end
+   end
+   if cap then cap=cap+K.sideGrow*step; if cap>=w then cap=nil end end
+   if pass==2 then E[b]=cap and math.min(cap,w) or w end
+  end
+ end
+ return E
+end
+-- Table remplie en fond (K.sideFillPerFrame points par image) ; bornes calculées une fois pleine. Point illisible :
+-- aucune borne (largeurs annoncées, comme avant).
+local function sideFill()
+ if not K.sideCap or trackLength<=0 or not ac.getTrackAISplineSides then return end
+ -- Circuit ou fonction de lecture changés : table refaite d'abord (bornes oubliées).
+ if WIDTHS.length~=trackLength or WIDTHS.fn~=ac.getTrackAISplineSides then sidesAt(0) end
+ if WIDTHS.eff or WIDTHS.bad then return end
+ local n=WIDTHS.bins; if n<=1 then return end
+ local b=WIDTHS.fill; local stop=math.min(n,b+K.sideFillPerFrame)
+ while b<stop do b=b+1; if not widthPoint(b) then WIDTHS.bad=true; return end end
+ WIDTHS.fill=b
+ if b>=n then WIDTHS.EL=capSide(WIDTHS.L,n,WIDTHS.step); WIDTHS.ER=capSide(WIDTHS.R,n,WIDTHS.step); WIDTHS.eff=true end
+end
+M.sideFill=sideFill
+-- Part du décalage écrit gardée d'un côté : largeur bornée sur largeur annoncée, ici et un peu devant (la plus petite).
+local function sideScale(e,raw,en,rawn)
+ local k=1
+ if raw>0 and e<raw then k=e/raw end
+ if en and rawn and rawn>0 and en<rawn and en/rawn<k then k=en/rawn end
+ return k
+end
+-- Parts gardées gauche et droite d'une voiture à la position spline roulant à speed m/s (largeurs bornées l, r et
+-- annoncées rl, rr à sa position) : 1, 1 sans bornes.
+local function sideScales(spline,speed,l,r,rl,rr)
+ if not (K.sideCap and WIDTHS.eff and trackLength>0) then return 1,1 end
+ local d=(speed or 0)*K.sideNearTime
+ local nl,nr,nrl,nrr
+ if d>=K.sideNearMin then nl,nr,nrl,nrr=sidesAt((spline+d/trackLength)%1) end
+ return sideScale(l,rl,nl,nrl),sideScale(r,rr,nr,nrr)
+end
+-- Bancs d'essai (tests/review207b.lua) : remplissage en fond et parts gardées sur un circuit de longueur length.
+M.sideFillTest=function(length,frames) local keep=trackLength; trackLength=length; for _=1,frames do sideFill() end; trackLength=keep end
+M.sideScalesTest=function(spline,speed,length)
+ local keep=trackLength; trackLength=length
+ local l,r,rl,rr=sidesAt(spline); local ls,rs=1,1
+ if l then ls,rs=sideScales(spline,speed,l,r,rl,rr) end
+ trackLength=keep; return ls,rs,l,r,rl,rr
 end
 -- Beta 1.60 : jugement des collisions en service pour la lecture en cours (écart latéral de toutes les voitures).
 local blameWanted=false
@@ -341,8 +411,15 @@ local function readCar(a,index,dt,lane)
   a.highBeams=raw.highBeams==true; a.headlightsActive=raw.headlightsActive==true; a.lowBeams=raw.lowBeams==true
   a.flashingLightsActive=raw.flashingLightsActive==true; a.hornActive=raw.hornActive==true
  else a.highBeams=false; a.headlightsActive=false; a.lowBeams=false; a.flashingLightsActive=false; a.hornActive=false end
- a.leftWidth=0; a.rightWidth=0
- if a.splineValid and ac.getTrackAISplineSides then a.leftWidth,a.rightWidth=readSides(a.spline) end
+ a.leftWidth=0; a.rightWidth=0; a.leftScale=1; a.rightScale=1
+ if a.splineValid and ac.getTrackAISplineSides then
+  local rl,rr
+  a.leftWidth,a.rightWidth,rl,rr=readSides(a.spline)
+  -- 2.0.7 (K.sideCap) : largeurs bornées aux marches pour tout le jugement ; part gardée du décalage écrit (src/applier.lua)
+  -- pour qu'il reste en mètres sur la largeur annoncée, ici et K.sideNearTime s devant à sa vitesse (au moins
+  -- K.sideNearMin m ; à l'arrêt ou au pas, ici seulement : grille, voie lente).
+  a.leftScale,a.rightScale=sideScales(a.spline,a.speed,a.leftWidth,a.rightWidth,rl,rr)
+ end
  -- Beta 1.60 : largeurs K.reachLook1 et K.reachLook2 s plus loin (K.reachLookMin m au moins par pas), pour les IA
  -- pilotées : la borne de décalage du grand côté (src/director.lua, M.reachable) se referme avant que la trajectoire
  -- ne traverse la piste. Lecture manquée : 0, la borne reste celle d'avant.
@@ -612,6 +689,7 @@ function M.read(s,dt,now,light)
  s.lightLast=light==true
  s.player=0
  trackLength=s.length; blameWanted=s.blameWanted==true; sideWanted=M.sideWanted~=false
+ if not light then sideFill() end
  if not light then for i=1,s.count do
   local a=s.cars[i]; local good,result=pcall(readCar,a,i-1,dt,s.laneWanted)
   -- Beta 1.57 : premier échec d'une voiture : champs des voitures essayés un par un, puis relecture par la vue.

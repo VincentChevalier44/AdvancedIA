@@ -144,6 +144,8 @@ function M.summary(e)
   ..(c160sy>0 and string.format(' | voitures lentes ecartees %d',c160sy) or '')
   ..(rAll>0 and string.format(' | departs de depassement refuses : pas de place %d, ligne droite trop courte %d, paire suspendue %d, premier tour attentif %d, zone interdite %d, sous drapeau %d, phase de depart %d, virage ou freinage %d, budget de direction %d, cote occupe %d, couloir occupe %d, rapprochement insuffisant %d, avance insuffisante %d, autre raison %d',rRoom,rShort,rSusp,rFirst,rZone,rFlag,rStart,rCorner,rBudget,rfSide,rCorr,rClose,rAdv,rOther) or '')
   ..(soonRoom>0 and string.format(' | departs du cote qui s ouvre %d',soonRoom) or '')
+  -- 2.0.7 (K.raceTimeStart) : attaques sur rapprochement non lancées parce que la cible freinait.
+  ..(c('refTargetBrake')>0 and string.format(' | departs refuses sur cible au freinage %d',c('refTargetBrake')) or '')
   ..(seekN>0 and string.format(' | aspirations recherchees %d',seekN) or '')
   ..(towLaunch>0 and string.format(' | aspiration relevee au lancement %.1f s (cumul des IA)',towLaunch) or '')
   ..(pushN>0 and string.format(' | attaques poussees %d',pushN) or '')

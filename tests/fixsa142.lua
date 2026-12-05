@@ -250,6 +250,10 @@ tests.FIXSA_TOW_SIDE_142=function()
   assert(minDx>=2.5,'never into the follower: lateral gap '..minDx..' m when level')
   local _,_,fast=towRun(28,-0.6,240); assert(not fast,'never against a follower arriving fast')
   local _,_,right=towRun(25,0.8,200); assert(not right,'follower already on the side to move to: no tow')
+  -- 2.0.7 (déclencheur des attaques sur l'écart en temps, décision du pilote du 3 décembre) : à 212 km/h le suiveur
+  -- n'attaque plus pendant la cassure ; à 210 km/h il déboîte pendant la cassure, qui finit à cette image (case ajoutée,
+  -- celles d'avant gardées).
+  local _,_,during=towRun(14,-0.8,210); assert(during,'tow broken, then ended as the follower pulls out')
  end)
 end
 -- A-M1 : un seul mouvement par ligne droite : pas de défense après la cassure contre le même attaquant.

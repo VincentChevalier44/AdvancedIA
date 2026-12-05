@@ -15,6 +15,9 @@ local function clear(c)
  -- 2.0.6 (passe 35) : retour en piste attendu après un dépannage de l'app ou un retour à l'emplacement sans sortie de la
  -- voie (src/engine.lua, M.towBack) : début, dernière retenue de l'app, diagnostic écrit, dépannage ou non.
  c.backAt=nil; c.backFree=nil; c.backNoted=false; c.backTow=false
+ c.wakeAt=nil; c.wakeKicks=0 -- 2.0.7 : prochain réveil à l'emplacement et réveils faits (src/engine.lua, M.towBack)
+ c.laneMoveAt=nil; c.laneFor=nil -- 2.0.7-test5 : dernier mouvement dans la voie, épisode suivi (src/engine.lua, M.towBack)
+ c.stillAt=nil; c.replacedAt=nil; c.replacedFor=nil -- 2.0.7-test6 : dernier mouvement (emplacement compris), replacement fait et son épisode (src/engine.lua, M.towBack)
  -- Beta 2.0.4 : tour de la demande d'arrêt en cours (nil : aucune) et demande ignorée par le jeu (abandonnée).
  c.askLap=nil; c.askLaps=0; c.requestIgnored=false
 end
@@ -45,7 +48,8 @@ end
 function M.rebase(t,amount)
  -- Relecture 1.52 : dépannage récent (towedAt) décalé aussi.
  for i=1,K.maxCars do local c=t.cars[i]; c.boxSince=c.boxSince-amount; c.lastStop=c.lastStop-amount; c.lapAt=c.lapAt-amount; if c.pendingUntil then c.pendingUntil=c.pendingUntil-amount end; if c.towedAt then c.towedAt=c.towedAt-amount end; if c.appTowAt then c.appTowAt=c.appTowAt-amount end end
- for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.backFree then c.backFree=c.backFree-amount end end -- 2.0.6 (passe 35)
+ for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
+ for i=1,K.maxCars do local c=t.cars[i]; if c.laneMoveAt then c.laneMoveAt=c.laneMoveAt-amount end; if c.laneFor then c.laneFor=c.laneFor-amount end; if c.stillAt then c.stillAt=c.stillAt-amount end; if c.replacedAt then c.replacedAt=c.replacedAt-amount end; if c.replacedFor then c.replacedFor=c.replacedFor-amount end end -- 2.0.7-test5, 2.0.7-test6 (replacement dans la voie)
  if t.playerNoticeUntil>-math.huge then t.playerNoticeUntil=t.playerNoticeUntil-amount end
  if t.openedAt>-math.huge then t.openedAt=t.openedAt-amount end
  if t.remindAt then t.remindAt=t.remindAt-amount end; if t.hintAt then t.hintAt=t.hintAt-amount end
@@ -353,7 +357,7 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    if rebox and not flicker and not c.reboxLogged and t.note and not a.player then c.reboxLogged=true; t.note('INFO',string.format('emplacement de nouveau sans sortie de la voie des stands: %s, aucun nouveau service',a.name),i) end
    -- 2.0.6 (passe 35) : arrivée après un dépannage de l'app, ou de nouveau à l'emplacement sans sortie de la voie : suivie
    -- jusqu'à sa sortie de la voie des stands (src/engine.lua, M.towBack) ; un suivi déjà en cours garde son début.
-   if (appTowed or rebox and not flicker) and not a.player and not a.safetyCar and c.backAt==nil then c.backAt=now; c.backFree=now; c.backNoted=false; c.backTow=appTowed end
+   if (appTowed or rebox and not flicker) and not a.player and not a.safetyCar and c.backAt==nil then c.backAt=now; c.backFree=now; c.backNoted=false; c.backTow=appTowed; c.wakeAt=nil; c.wakeKicks=0 end
    -- Voiture ramenée à son stand par l'app (dépannage, Beta 1.24) ou voiture de sécurité : aucun arrêt compté ; sous
    -- drapeau rouge, toutes les voitures rentrent aux stands : compté comme avant.
    -- Beta 1.58 (course du pilote, fn_imola) : une IA dont l'arrêt est demandé, ramenée à son emplacement (déplacée par
@@ -648,4 +652,7 @@ function M.releaseGuard(t,frame,cmds,now,log)
   end
  end
 end
+-- 2.0.7 (course du pilote du 3 décembre, décision du pilote du 3 décembre) : dépannage de l'app en cours pour la voiture i
+-- (K.towWindow s depuis la dernière demande, c.appTowAt) : src/engine.lua y garde l'abandon en attente.
+function M.towHeld(t,i,now) local c=t and t.cars[i]; return c~=nil and c.appTowAt~=nil and now>=c.appTowAt and now-c.appTowAt<=K.towWindow end
 return M

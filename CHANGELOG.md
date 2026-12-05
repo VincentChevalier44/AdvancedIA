@@ -2,6 +2,48 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.0.7 — December 2026
+
+Fixes from race logs and replays, and better-timed attacks in the race.
+
+### Fixes
+- **A broken AI towed by the app retires again, as intended.** When AC reported the car in the pits a few frames after
+  the tow (which can happen), the pending retirement was lost: the AI was repaired in its box and raced again after a
+  few seconds instead of staying parked. The retirement is now kept while the tow is under way. An intact AI that could
+  not restart is still towed, repaired, and races again, as before.
+- **A towed AI no longer stays in its pit box for the rest of the race.** After a tow, an intact AI could stay in its
+  box until the end even though nothing held it (no hold from the app, no pit request, no repair), or leave its box and
+  stop a few metres further in the pit lane. In a race, an AI still in its box 20 s after the app's last hold is now
+  woken up, like the released Safety Car: no start delay, no forced braking, every 2 s until it leaves. An AI stopped
+  for 40 s in the pit lane, outside its box, with nothing holding it, is put back in its box once; if it is still stopped
+  20 s later, it retires and stays parked in its box. One log line for each step.
+- **An AI no longer swings wide where the announced track width jumps.** At some pit entries, the width announced by the
+  AI line suddenly includes the pit lane: an AI holding a lateral offset (attacking or defending) was sent several metres
+  wider at once, into the wall. The app now keeps the offset in metres there: the wider side is held at the width before
+  the jump and widens gradually until it meets the announced one. Tracks without such a jump are not affected.
+- **An AI that suddenly slows down on a straight (engine failure) is handled at once.** It was only noticed after
+  several seconds, or at its spin, and the cars behind could run into it. An AI that drops under half its usual pace
+  while slowing down hard without braking is now an obstacle for the cars behind right away, and its damage is read.
+  Braking (in the last second, by the AI or by the app), the pit exit (10 s after the pit lane), pit calls and the app's
+  speed limits are not concerned.
+- **Race recap: no more "P23 of 22".** When the Safety Car was classified ahead of you, it counted in your finishing and
+  starting places. It no longer does.
+
+### Changes
+- **Fewer pointless attacks in the race.** Most attacks started when the car ahead was already braking: the gap in
+  metres shrinks there even when the car behind gains nothing, so the AI pulled out of line, lost time and gave up. In the
+  race, an attack started only because the AI is closing in now also needs a real gain in time on the car ahead (the
+  time since that car passed the AI's spot, about 0.1 s at 220 km/h). Held up, yielding, invitations, slow cars and blue
+  flags are unchanged.
+- **Attacks start at the right moment.** In the race (after the first lap), an AI that is really faster now starts its
+  attack on the straight as soon as it has gained that time, then waits in the slipstream before pulling out. An attack
+  started only because the AI is closing in also needs enough straight before the next braking point to come alongside;
+  otherwise the AI waits for a longer straight. It no longer starts an attack on a car that is already braking, nor just
+  before its own braking point. Attacks under braking are unchanged.
+
+### Verification
+1754 unit checks, 244 integration cases, 4016 of 4016 mutations detected, endurance run with 0 errors, and the in-game update replayed with the updater of 2.0.6, 2.0.5, 2.0.4, 2.0.3, 2.0.2, 2.0.1, 2.0.0, 1.62, 1.59.1 and 1.58 (package accepted, every file in place, fonts held open as in the game).
+
 ## Beta 2.0.6 — November 2026
 
 A big one: the AI race more like humans. They go flat out in the slipstream from the start to the first braking, attack

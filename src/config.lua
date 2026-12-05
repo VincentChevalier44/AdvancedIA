@@ -1,5 +1,5 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.0.6',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local M={version=3,release='Beta 2.0.7',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
 M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
@@ -2266,5 +2266,67 @@ for key,value in pairs({towBackLog=90,runsLiftLead=2}) do assert(M.K[key]==nil,k
 --  dépannage de l'app, protégée du renvoi d'AC jusqu'au dépannage, au plus K.rejoinNoRetireMax s d'immobilité
 --  (src/engine.lua, M.towBack) ; false : comme la passe 35.
 for key,value in pairs({towGapNoRetire=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.7 (course du pilote du 3 décembre, décision du pilote du 3 décembre) : retireTowHold : en course, abandon d'une IA
+-- cassée gardé en attente pendant son dépannage par l'app (K.towWindow s depuis la dernière demande, src/engine.lua) : AC
+-- peut signaler la voiture aux stands quelques images après le saut de position ; false : comme la 2.0.6.
+for key,value in pairs({retireTowHold=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.7 (course du pilote du 3 décembre : IA dépannée au premier tour, restée à son emplacement toute la course sans
+-- aucune retenue de l'app, d'AC ni de CSP ; décision du pilote du 3 décembre) : towWake : en course, IA dépannée par l'app
+-- (ou revenue à son emplacement) restée à son emplacement towWakeAfter s sans retenue de l'app ni demande d'arrêt ou
+-- réparation d'AC : réveillée comme la voiture de sécurité libérée (Beta 1.25 : réveil, départ immédiat, aucun freinage
+-- forcé), toutes les K.scKickPeriod s tant qu'elle y reste (src/engine.lua, M.towBack ; src/applier.lua). 20 s : au-delà
+-- des départs normaux vus après un dépannage (8 à 19 s, réparation comprise) ; false : comme la 2.0.6.
+for key,value in pairs({towWake=true,towWakeAfter=20}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.7 (deux courses du pilote du 3 décembre, journal et replay : 212 attaques « rapprochement », aucune réussie,
+-- lancées quand la cible freinait déjà : l'écart en mètres fond au freinage sans vrai gain ; décision du pilote du
+-- 3 décembre) : raceTimeClose : en course, une attaque lancée sur un simple rapprochement exige aussi un vrai gain en
+-- temps (temps écoulé depuis le passage de la cible à l'endroit où se trouve l'IA, src/perception.lua M.timeGap ; même
+-- mémoire K.closeMemory que le terrain gagné), converti en mètres à la vitesse de l'IA : au moins raceTimeCloseMin m
+-- (6 m : environ 0,1 s à 220 km/h ; avant les vrais dépassements de ces courses, 8 sur 9 au-dessus). Historique de
+-- l'avancement de chaque voiture : tgSlots échantillons, un toutes les tgSample s ; un saut de plus de tgJump m d'une
+-- image à l'autre (dépannage) le remet à zéro. Gain en temps par seconde : vitesse de l'IA sur celle de la voiture de
+-- devant à son passage au même endroit, moins 1 (borné à tgRateMax ; ignoré sous tgSpeedMin m/s). false : comme la 2.0.6.
+for key,value in pairs({raceTimeClose=true,raceTimeCloseMin=6,tgSample=0.05,tgSlots=100,tgJump=50,tgSpeedMin=2,tgRateMax=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.7 (trois courses du pilote du 3 décembre, journaux et replays ; décision du pilote du 3 décembre : « tout dans la
+-- 2.0.7 ») ; chaque changement derrière son drapeau (false : comme la 2.0.7-test3).
+-- sideCap : largeur annoncée qui fait une marche (entrée des stands comptée dans la largeur de certains circuits : une IA
+-- en attaque, décalée de 0,53 d'un côté de 6,9 m, envoyée à 9 m quand ce côté passe à 22,9 m, contre le muret, moteur
+-- cassé, trois IA hors course) : largeur bornée à celle d'avant la marche, qui ne regagne que sideGrow m par m, jusqu'à
+-- rejoindre l'annoncée. Marche : plus de sideStep m gagnés en sideStepRun m au plus, tenue sideStepHold m (une largeur
+-- qui retombe aussitôt n'en est pas une). Table des largeurs remplie en fond (sideFillPerFrame points par image), bornes
+-- calculées une fois pleine. Décalage écrit ramené à la largeur bornée, ici et sideNearTime s devant à sa vitesse (à
+-- partir de sideNearMin m ; ici seulement en dessous : grille, voie lente) : décalage tenu en mètres.
+for key,value in pairs({sideCap=true,sideStep=3,sideStepRun=3,sideStepHold=5,sideGrow=0.1,sideFillPerFrame=200,sideNearMin=2,sideNearTime=0.15}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- raceTimeStart : en course (hors premier tour), départ d'une attaque en ligne droite sur le seul gain en temps (au moins
+-- raceTimeCloseMin m à sa vitesse, sans recul en ce moment : raceStartSaMin km/h) ; une attaque sur rapprochement n'est
+-- plus lancée quand la cible freine, ni à moins de raceStartLead s du prochain point de freinage de l'IA. Attaques au
+-- freinage (décision du pilote, 1.63 w2) jamais concernées.
+for key,value in pairs({raceTimeStart=true,raceStartLead=2,raceStartSaMin=0}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- dropFast : IA qui ralentit d'un coup (moteur cassé en pleine ligne droite : roue libre 4 s avant d'être percutée) :
+-- sous dropRatio fois son allure ici, décélérant d'au moins dropDecel m/s², sans freiner : obstacle aussitôt (avant :
+-- K.slowObstacleTime s), dégâts relus.
+for key,value in pairs({dropFast=true,dropRatio=0.5,dropDecel=4}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- recapNoSafetyCar : place du joueur au récapitulatif de course sans la voiture de sécurité classée devant lui (« P23 sur
+-- 22 »).
+for key,value in pairs({recapNoSafetyCar=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.7-test5 (quatre courses du pilote du 4 décembre ; décision du pilote du 4 décembre), chaque point seulement ajouté :
+-- raceReach : en course, hors premier tour, une attaque sur rapprochement exige aussi que la ligne droite jusqu'au
+-- prochain point de freinage appris laisse le temps d'arriver à hauteur (même garde que le côté qui s'ouvre :
+-- passSoonShare) ; point inconnu : permise (à Spa, départs à 37 m avec 3 à 4 s de ligne droite, 35 tentatives sur 56
+-- tenues 30 s à travers les virages).
+-- dropPitGrace, dropBrakeFree : « IA qui ralentit d'un coup » jamais dans les dropPitGrace s après la voie des stands
+-- (route de sortie, comparée à l'allure de la trajectoire : 12 fausses alertes sur 12 à Spa), ni avant dropBrakeFree s
+-- sans pédale de frein ni frein de l'app (décélération lissée encore forte juste après un gros freinage : 49 IA saines à
+-- Singapour).
+for key,value in pairs({raceReach=true,dropPitGrace=10,dropBrakeFree=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.7-test6 (courses du pilote du 4 décembre après-midi : le réveil dans la voie de la test5 n'a pas libéré une IA
+-- dépannée arrêtée dans la voie rapide jusqu'à la fin, accélérateur tenu à 20 % par AC ; seul un nouveau placement à son
+-- emplacement l'a fait repartir ; décision du pilote du 4 décembre) : towReplace : en course, IA dépannée (ou revenue à son
+-- emplacement) arrêtée dans la voie des stands hors de son emplacement (sous towStillKmh km/h) towReplaceAfter s, sans
+-- retenue de l'app, d'AC ni drapeau rouge : replacée une seule fois à son emplacement (déplacement de CSP, comme le
+-- dépannage) ; encore arrêtée towReplaceRetire s après, sans retenue : abandon, garée à son stand jusqu'à la fin.
+for key,value in pairs({towReplace=true,towReplaceAfter=40,towReplaceRetire=20,towStillKmh=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- Instants de dropPitGrace et dropBrakeFree (src/engine.lua), recalés avec l'horloge comme les autres.
+for _,key in ipairs({'dropPitAt','dropBrakeAt'}) do table.insert(M.optionalTimerFields,key) end
 for key,value in pairs({ailsSupport=true,ailsFolder='AILineStudio',ailsReloadKey='AILineStudio.reload',ailsChannel='VC_SUITE_SYNC_V1',ailsTag='[AILS]',ailsPoll=1,ailsAckGap=1,ailsHelloQueue=4,ailsTextMax=256,ailsLinesKey='AILineStudio.lines',ailsLinesGap=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
 return M

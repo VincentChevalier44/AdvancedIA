@@ -574,7 +574,7 @@ end
 -- Départ de dépassement refusé : compté une fois par raison, par cible et par épisode (jusqu'à la prochaine tentative
 -- ou une autre cible) ; résumé de la minute (src/journal.lua). Aucune chaîne construite par image.
 local refuseStat={room='refRoom',short='refShort',suspended='refSusp',firstlap='refFirst',zone='refZone',flag='refFlag',start='refStart',corner='refCorner',
- budget='refBudget',side='refSide',corridor='refCorridor',closing='refClosing',advantage='refAdv',other='refOther'}
+ budget='refBudget',side='refSide',corridor='refCorridor',closing='refClosing',advantage='refAdv',other='refOther',targetBrake='refTargetBrake'}
 -- Beta 1.62 (relecture 162v, point 4) : retenue par la nuance des classes et changement de côté vers la place comptés
 -- une fois par voiture et par cible, comme les départs refusés (ils l'étaient à chaque image).
 refuseStat.nuanceHold='nuanceHold'; refuseStat.sideRoom='passSideRoom'
@@ -2801,6 +2801,19 @@ function M.step(e,i,dt,now)
      -- virages compris : une suite de virages ne le remet pas à zéro.
      if front and front.index==s.closeFront then s.closeMeters=s.closeMeters+(front.sa/3.6-s.closeMeters/K.closeMemory)*dt
      else s.closeFront=front and front.index or 0; s.closeMeters=0 end
+     -- 2.0.7 (courses du pilote du 3 décembre, décision du pilote du 3 décembre) : en course, temps gagné sur la voiture de
+     -- devant (même mémoire) : vitesse de l'IA contre celle de la voiture de devant quand elle est passée ici (src/perception.lua
+     -- M.timeGap), soit la baisse de l'écart en temps vrai, au plus K.tgRateMax par seconde ; inconnu depuis le début de la
+     -- paire : règle d'avant (terrain gagné seul) ; inconnu un instant : gain gardé.
+     if K.raceTimeClose and profile=='C' then
+      local b=front and frame.cars[front.index]
+      local tg,vb=nil,nil
+      if b and a.splineValid and b.splineValid and frame.length>0 then tg,vb=P.timeGap(e.perception,front.index,U.spline(b.spline-a.spline)*frame.length,now) end
+      if not (front and front.index==s.closeTgFor) then s.closeTime=tg and 0 or nil
+      elseif tg and vb>K.tgSpeedMin then s.closeTime=(s.closeTime or 0)+(U.clamp(a.speed/vb-1,-K.tgRateMax,K.tgRateMax)-(s.closeTime or 0)/K.closeMemory)*dt
+      elseif tg and s.closeTime==nil then s.closeTime=0 end
+      s.closeTgFor=front and front.index or 0
+     end
      -- Beta 1.41 : derrière une IA anormalement lente, dépassement permis dès K.slowPassRatio fois sa vitesse (à 30 km/h
      -- derrière elle, K.speedMinPass n'était jamais atteinte).
      -- Beta 1.44 (essais du 4 novembre, Nordschleife) : hors course, joueur nettement plus lent que l'IA ici (il ralentit
@@ -2902,6 +2915,12 @@ function M.step(e,i,dt,now)
       local fight=lapped and ahead and other.speed>0 and ahead.gap/other.speed<K.fightTime and abs(ahead.sa)<K.fightSpeed or false
       local advantage=profile=='C' and K.passAdvantageC or K.passAdvantageJ
       local closing=front.gap<=p.overtakeDetectAhead and front.sa>=margin and front.ttc<=p.overtakeHorizon
+      -- 2.0.7 (K.raceTimeStart, décision du pilote du 3 décembre : attaques lancées quand la cible freinait déjà, 30 m
+      -- derrière, l'attaquant freinant dans les 3 s) : en course, hors premier tour, départ en ligne droite sur le seul gain
+      -- en temps (K.raceTimeCloseMin m à sa vitesse), sans recul en ce moment, cible qui ne freine pas ; compté comme un
+      -- rapprochement (mêmes exigences ensuite : avance, place, couloir, terrain gagné, plus loin la ligne droite restante).
+      if not closing and K.raceTimeStart and profile=='C' and not firstLap and s.closeTime~=nil and front.gap<=p.overtakeDetectAhead
+       and s.closeTime*a.speed>=K.raceTimeCloseMin and front.sa>=K.raceStartSaMin and (other.brake or 0)<K.ruleBrake then closing=true end
       local trigger=closing
       local stuck=s.stuck>=p.stuckTime*s.persona.patience
       local otherState=e.states[front.index]
@@ -3057,6 +3076,24 @@ function M.step(e,i,dt,now)
        local eager=profile=='C' and front.index~=frame.player and front.gap<=max(a.speed,K.firstLapSpeedMin)*K.pushTime
        s.passGo=not flHeld and (frank or s.passConfirm>=(eager and min(p.confirmTime,K.raceConfirmTime) or p.confirmTime)) and roomOk
        if s.passGo and not (not closingOnly or s.closeMeters>=(ignored and K.passCloseMin*K.passIgnoreCloseMult or K.passCloseMin)*(eager and not ignored and K.raceCloseShare or 1)) then s.passGo=false; refused(e,s,front.index,'closing') end
+       -- 2.0.7 : en course, l'attaque sur simple rapprochement exige aussi un vrai gain en temps (K.raceTimeCloseMin m à sa
+       -- vitesse ; paire en attente : K.passIgnoreCloseMult fois plus) : l'écart en mètres qui fond au freinage ne suffit plus.
+       if s.passGo and closingOnly and K.raceTimeClose and profile=='C' and s.closeTime~=nil and s.closeTime*a.speed<K.raceTimeCloseMin*(ignored and K.passIgnoreCloseMult or 1) then s.passGo=false; refused(e,s,front.index,'closing') end
+       -- 2.0.7 (K.raceTimeStart) : en course, hors premier tour, une attaque sur rapprochement n'est plus lancée quand la cible
+       -- freine, ni à moins de K.raceStartLead s du prochain point de freinage appris de l'IA (inconnu : permise) ;
+       -- attaques au freinage jamais concernées.
+       if s.passGo and closingOnly and not diveGo and K.raceTimeStart and profile=='C' and not firstLap then
+        if (other.brake or 0)>=K.ruleBrake then s.passGo=false; refused(e,s,front.index,'targetBrake')
+        else local np=FirstLap.nextPoint(e.fl,a,frame.length); if np<math.huge and np<K.raceStartLead*max(a.speed,1) then s.passGo=false; refused(e,s,front.index,'short') end end
+       end
+       -- 2.0.7-test5 (K.raceReach, courses du 4 décembre : à Spa, départs à 37 m avec 3 à 4 s de ligne droite et 8 à
+       -- 10 km/h de plus, 35 tentatives sur 56 tenues 30 s à travers les virages ; décision du pilote du 4 décembre) : en
+       -- course, hors premier tour, une attaque sur rapprochement exige aussi que la ligne droite jusqu'au prochain point de
+       -- freinage appris laisse le temps d'arriver à hauteur (même garde que le côté qui s'ouvre) ; point inconnu : permise.
+       if s.passGo and closingOnly and not diveGo and K.raceReach and profile=='C' and not firstLap then
+        local np=FirstLap.nextPoint(e.fl,a,frame.length)
+        if np<math.huge and np/max(a.speed,1)<(front.gap+a.length)/closingSpeed*K.passSoonShare then s.passGo=false; refused(e,s,front.index,'short') end
+       end
        if s.passGo and not (sideFree(row,side) and not yieldingSame) then s.passGo=false; refused(e,s,front.index,'side') end
        if s.passGo and not P.corridor(frame.cars,frame.count,i,side,req,front.index,g.occLatMax,profile~='C' and (invited or slowTarget or playerAside) and a.speed-K.corridorLeadMargin or nil) then s.passGo=false; refused(e,s,front.index,'corridor') end
        if s.passGo then

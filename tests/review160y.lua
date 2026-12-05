@@ -309,6 +309,16 @@ tests.PASS_SIDE_THAT_OPENS_160Y=function()
  F.place(g,1,-5000,100); local t=0
  while t<4 do F.front(n,g,15,35); F.tick(n,g,1/60); t=t+1/60; if F.passing(n.states[2].state) then break end end
  assert(F.passing(n.states[2].state) and (n.stats.passSoonRoom or 0)==0,'line in the middle of the track: as before')
+ -- 2.0.7 (K.raceTimeStart refuse déjà à moins de 2 s du point de freinage) : point à 106 m (3,3 s à 115 km/h, au-delà
+ -- des 2 s) alors qu'arriver à hauteur de la cible demande 4,7 s : la garde de ligne droite du côté qui s'ouvre refuse seule.
+ local m,h=scene('C',3,function(p) p.startDelay=0; p.startRelax=0; p.laneBiasEnabled=false end)
+ F.place(h,1,-5000,100)
+ local b=h.cars[2]; b.leftWidth=1.5; b.rightWidth=8.5; b.aheadFixed=true; b.leftAhead=5; b.rightAhead=5; b.leftAhead2=8.5; b.rightAhead2=1.5
+ m.fl.count=1; m.fl.points[1]=106/h.length
+ t=0
+ while t<4 do F.front(m,h,15,15); F.tick(m,h,1/60); t=t+1/60; if F.passing(m.states[2].state) then break end end
+ assert(106>K.raceStartLead*(115/3.6),'precondition: braking point beyond the 2 s rule')
+ assert(not F.passing(m.states[2].state) and m.stats.refShort==1 and (m.stats.passSoonRoom or 0)==0,'braking point 3.3 s ahead, 4.7 s needed to get alongside: straight too short, no attempt on the side that opens')
 end
 -- Départs refusés : une fois par raison et par cible ; remis à zéro quand une tentative part.
 tests.PASS_REFUSALS_COUNTED_160Y=function()

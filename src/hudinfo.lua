@@ -90,6 +90,15 @@ local function passes(h,frame)
 end
 -- Récapitulatif (lignes prêtes à afficher et à noter au journal) : félicitations selon la place, places gagnées ou
 -- perdues depuis le départ, meilleur tour, dépassements et tours.
+-- 2.0.7 (K.recapNoSafetyCar, course du pilote du 3 décembre : « Arrivée P23 sur 22 ») : place du joueur sans la voiture
+-- de sécurité classée devant lui (le total des voitures ne la compte pas).
+local function placeOf(frame,a)
+ local p=a.position or 0
+ if K.recapNoSafetyCar and p>0 then
+  for i=1,frame.count do local b=frame.cars[i]; if b.valid and b.safetyCar and (b.position or 0)>0 and b.position<a.position then p=p-1 end end
+ end
+ return p
+end
 local function recap(h,a)
  local lines=h.recap; for k=#lines,1,-1 do lines[k]=nil end
  local place=h.final
@@ -182,11 +191,11 @@ function M.update(h,frame,e,now)
  -- Récapitulatif de course : place au premier feu vert de la session (une relance après drapeau rouge ne la change pas).
  if race then
   -- Beta 1.59 : jamais sur une image encore marquée finie (course précédente lue au moment de la relance).
-  if not h.started and not settling and frame.started and not frame.finished and not a.finished and a.position>0 then h.started=true; h.grid=a.position end
+  if not h.started and not settling and frame.started and not frame.finished and not a.finished and a.position>0 then h.started=true; h.grid=placeOf(frame,a) end
   if h.started and not h.finished and not settling then
    if now>=h.at then h.at=now+K.recapPeriod; if frame.length>0 then passes(h,frame) end end
    if a.finished or frame.finished then
-    h.finished=true; h.dnf=not a.finished; h.dq=e.penalties.disqualified==true; h.final=a.position
+    h.finished=true; h.dnf=not a.finished; h.dq=e.penalties.disqualified==true; h.final=placeOf(frame,a)
     h.fieldBest=0; h.fieldBestName=''
     for i=1,frame.count do
      local b=frame.cars[i]

@@ -9,6 +9,14 @@ local Presets=require('src/presets')
 local K=C.K
 local M={}
 M.Signals=require('src/signals')
+-- 2.0.7 (K.sideCap, décision du pilote du 3 décembre) : décalage écrit ramené à la largeur bornée aux marches de la
+-- largeur annoncée (src/snapshot.lua, a.leftScale / a.rightScale ; 1 ailleurs) : il reste en mètres quand la largeur
+-- annoncée d'un côté saute (entrée des stands). Écrit positif : côté droit (même repère que src/director.lua, M.reachable).
+local function sideScaled(car,offset)
+ if not K.sideCap then return offset end
+ if offset>0 then return offset*(car.rightScale or 1) elseif offset<0 then return offset*(car.leftScale or 1) end
+ return offset
+end
 local setters={level='setAILevel',aggression='setAIAggression',caution='setAICaution',offset='setAISplineOffset',grip='setExtraAIGrip',speed='setAITopSpeed',rain='setAIRainTyres',tyres='setAITyres',pit='setAIPitStopRequest',
  stop='setAIStopCounter',flag='overrideRacingFlag',park='setAINoInput',teleport='teleportCarTo',penalty='setCarPenalty',drs='allowCarDRS',drsActive='setCarDRS',brakeMistake='setAIBrakeMistake',tractionMistake='setAITractionMistake',fuel='overrideAIRequestedFuel',startDelay='setAITimeToStart',awake='awakeCar',noRetire='preventAIFromRetiring',position='setCarPosition',velocity='setCarVelocity',repairBody='setCarBodyDamage',repairSuspension='setSuspensionDamage',repairEngine='setCarEngineLife',fuelSet='setCarFuel',throttle='setAIThrottleLimit',tyreKm='setTyresVirtualKM'}
 local windowIDs={'main'}
@@ -1035,13 +1043,16 @@ function M.cooldown(a,frame,t,g,now)
    -- avant : de 0, soit un aller vers la ligne puis un retour vers l'extérieur devant une voiture encore en course.
    -- Jamais pour la voiture de la mesure du sens latéral ni sans sens latéral, ni pour un décalage écrit sous un autre sens
    -- que le sens courant (la valeur écrite changerait de signe : saut à travers la ligne ; la retenue ci-dessous s'applique).
-   if first and s.offset~=0 and g.offsetSign~=0 and (s.offsetSign==nil or s.offsetSign==g.offsetSign) and i~=a.calibrationIndex then c.offset=U.clamp(s.offset*(s.offsetSign or g.offsetSign),-1,1) end
+   if first and s.offset~=0 and g.offsetSign~=0 and (s.offsetSign==nil or s.offsetSign==g.offsetSign) and i~=a.calibrationIndex then
+    local k=K.sideCap and (s.offset>0 and car.rightScale or s.offset<0 and car.leftScale) or 1
+    c.offset=U.clamp(s.offset/(k and k>0 and k or 1)*(s.offsetSign or g.offsetSign),-1,1)
+   end
    if a.caps.speed.available then send(a,s,'speed',car.index,c.cap,K.levelEpsilon) end
    -- 2.0.6 o (relecture, tour 9, V) : voiture de la mesure du sens latéral en cours (attente de la remise à zéro, côté du
    -- retour pris) : son décalage reste à la mesure, le plafond d'allure est servi ; avant : 0 écrit à chaque image, vers
    -- la voiture à côté.
    if g.offsetSign~=0 and a.caps.offset.available and i~=a.calibrationIndex then
-    local offset=U.clamp(c.offset,-1,1)*g.offsetSign
+    local offset=sideScaled(car,U.clamp(c.offset,-1,1)*g.offsetSign)
     -- 2.0.6 m (relecture, tour 7, T) : sens latéral de l'écriture gardé (s.offsetSign, voir M.restore).
     local move=math.abs(offset-s.offset)>=K.offsetEpsilon
     -- 2.0.6 o (relecture, tour 9, V) : décalage de l'app encore tenu au passage de la ligne (le tour de décélération part de
@@ -1547,6 +1558,13 @@ function M.apply(a,frame,commands,g,now)
   -- 2.0.6 g (décision du pilote du 23 novembre) : protection jugée sans effet dans la session (src/grid.lua) : plus reposée.
   GridMod.retireGuard=a.caps.noRetire~=nil and a.caps.noRetire.available==true and not GridMod.guardVoid
   if cmd.noRetire and car.valid and car.control and not car.player then Caps.call(a.caps,'noRetire',car.index) end
+  -- 2.0.7 (course du pilote du 3 décembre, décision du pilote du 3 décembre) : IA dépannée restée à son emplacement sans
+  -- retenue (src/engine.lua, M.towBack) : réveillée, départ immédiat, aucun freinage forcé (comme la voiture de sécurité
+  -- libérée, Beta 1.25) ; une fois par commande (le moteur la repose toutes les K.scKickPeriod s, à son emplacement seulement).
+  if cmd.towWake and car.valid and car.control and not car.player then Caps.call(a.caps,'awake',car.index); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'stop',car.index,0) end
+  -- 2.0.7-test6 (décision du pilote du 4 décembre) : IA dépannée arrêtée dans la voie des stands hors de son emplacement
+  -- (src/engine.lua, M.towBack) : replacée une seule fois à son emplacement, même déplacement que le dépannage.
+  if cmd.towReplace and car.valid and car.control and not car.player and car.pit and a.caps.teleport.available then Caps.call(a.caps,'teleport',car.index,'PIT') end
   flash(a,s,car,cmd,now)
   local limit=math.min(cmd.speedLimit or K.unlimitedSpeed,cmd.yellowLimit or K.unlimitedSpeed)
   local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
@@ -1555,7 +1573,7 @@ function M.apply(a,frame,commands,g,now)
   if driven then
    claim(a,s,car,now)
    if U.finite(cmd.offset) and g.offsetSign~=0 then
-    local offset=U.clamp(cmd.offset,-1,1)*g.offsetSign
+    local offset=sideScaled(car,U.clamp(cmd.offset,-1,1)*g.offsetSign)
     -- 2.0.4 : chemin de la grille (src/grid.lua, cmd.gridStrict) : consigne suivie strictement (évitement natif ignoré),
     -- même à zéro ; réécrite quand ce mode change (rendu à l'extinction).
     local strict=offset~=0 and g.overrideAwareness or cmd.gridStrict==true

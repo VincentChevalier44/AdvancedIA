@@ -196,7 +196,9 @@ local moments={
  pit={cond='pitlane',wait=200,arm=function(api) api.event('pit',120) end},
  overtake={cond='overtake',wait=200,arm=function(api) api.event('slow',200) end},
  offsets={cond='offsets',wait=200,arm=function(api) api.event('slow',200) end},
- calib={cond='calib',wait=120},
+ -- 2.0.7 (décision du pilote du 3 décembre) : 400 s (avant 120) : avec le déclencheur des attaques sur l'écart en temps, les
+ -- IA restent un peu plus longtemps en file et la mesure du sens latéral démarre à 154 s au lieu de 130 s.
+ calib={cond='calib',wait=400},
  finished={cond='finished',wait=600},
 }
 S.moments=moments
