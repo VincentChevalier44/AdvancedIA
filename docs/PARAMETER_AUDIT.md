@@ -106,7 +106,7 @@ Defaults per profile: J / P / Q / C / H (Track day, Practice, Qualifying, Race, 
 | human | `laneBiasMax` — Maximum line bias | 0 to 0.4 | 0.25 / 0.25 / 0.25 / 0.25 / 0.25 | src/persona.lua |
 | human | `mistakesEnabled` — AI driving mistakes (lock-ups, wheelspin) | boolean | true / true / true / true / true | src/mistakes.lua |
 | human | `mistakeRate` — Mistakes: rate (per hour per AI) | 0 to 6 | 1 / 0.5 / 0.5 / 0.5 / 1 | src/mistakes.lua |
-| start | `startDelay` — Start delay (s) | 0 to 30 | 0 / 0 / 0 / 2 / 0 | src/applier.lua, src/caps.lua, src/director.lua, src/engine.lua, src/mistakes.lua, src/mood.lua, src/rear.lua, src/traffic.lua |
+| start | `startDelay` — Start delay (s) | 0 to 30 | 0 / 0 / 0 / 2 / 0 | src/applier.lua, src/caps.lua, src/director.lua, src/engine.lua, src/incidents.lua, src/mistakes.lua, src/mood.lua, src/rear.lua, src/traffic.lua |
 | start | `startCautionMult` — Caution at the start | 1 to 3 | 1 / 1 / 1 / 1.3 / 1 | src/director.lua, src/engine.lua |
 | start | `startAggrMult` — Aggression at the start | 0.2 to 1 | 1 / 1 / 1 / 0.8 / 1 | src/director.lua, src/engine.lua |
 | start | `startRelax` — Settling time after the start (s) | 2 to 30 | 12 / 12 / 12 / 25 / 12 | src/director.lua, src/engine.lua, src/mistakes.lua, src/mood.lua, src/rear.lua |
