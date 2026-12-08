@@ -26,6 +26,10 @@ class Checker:
         # Mise à jour depuis GitHub (Beta 1.33) : réseau, empreinte, zips et redémarrage, seulement dans le port.
         if path.name=='remote.lua': self.allowed|={'_G','ac','io','os'}
         if path.name=='AdvancedIA.lua': self.allowed|={'_G','HUMANAI','script'}
+        # 2.0.8 : aspiration faite par l'app (structure partagée, lancement de la tâche physique, masse des voitures).
+        if path.name=='towpush.lua': self.allowed|={'ac','physics'}
+        # 2.0.8 : tâche physique (fil de la physique de CSP).
+        if path.name=='AdvancedIA_tow.lua': self.allowed|={'ac','physics','worker','script','vec3','__input'}
     def report(self,node,message):
         token=getattr(node,'_first_token',None)
         self.errors.append(f'{self.path.name}:{getattr(token,"line",0)}: {message}')
@@ -131,9 +135,24 @@ def duplicates(path):
             if name in seen: errors.append(f'{path.name}:{line}: duplicate definition: {name} (first at line {seen[name]})')
             else: seen[name]=line
     return errors
+def compiled(files):
+    """2.0.8 (relecture) : chaque fichier compilé par LuaJIT, comme dans le jeu. luaparser ne voit pas les limites de
+    LuaJIT (plus de 60 valeurs capturées par une fonction, plus de 200 variables locales) : la boucle de AdvancedIA.lua
+    est à la limite des 60 valeurs capturées, et l'installation se fait après le lint seul."""
+    try:
+        from lupa.luajit21 import LuaRuntime
+    except ImportError:
+        return ['LuaJIT (lupa) introuvable : compilation non vérifiée']
+    lua=LuaRuntime(unpack_returned_tuples=True)
+    check=lua.eval('function(src,name) local f,err=loadstring(src,name); return f~=nil,tostring(err) end')
+    errors=[]
+    for path in files:
+        ok,err=check(path.read_text(encoding='utf-8'),'@'+path.name)
+        if not ok: errors.append(f'{path.name}: LuaJIT: {err}')
+    return errors
 def main():
-    files=[APP/'AdvancedIA.lua',*sorted((APP/'src').glob('*.lua'))]
-    errors=[error for file in files for error in Checker(file).run()]+[error for file in files for error in duplicates(file)]+sdk_fields()
+    files=[APP/'AdvancedIA.lua',APP/'AdvancedIA_tow.lua',*sorted((APP/'src').glob('*.lua'))]
+    errors=[error for file in files for error in Checker(file).run()]+[error for file in files for error in duplicates(file)]+sdk_fields()+compiled(files)
     for error in errors: print(error)
     print(f'{len(files)} Lua files, {len(errors)} lint errors')
     # Résultat structuré, lu par report.py.

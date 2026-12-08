@@ -44,6 +44,17 @@ end
 -- décision du pilote du 27 novembre, diagnostic d'abord) : retraite de l'IA par CSP (isRetired), lue sous protection une
 -- seule fois par lancement, comme isRequestingPitStop, et seulement pour une IA surveillée par le moteur (lente) ; champ
 -- illisible ou absent : nil (le journal dit « indisponible »).
+-- 2.0.8-test2h12 (diagnostic des moteurs d'IA) : vie du moteur, régime et limiteur lus avec les lectures lentes (toutes
+-- les SLOW.period s par IA), chacun sous protection : champ absent ou illisible (CSP ancien), vie -1 (diagnostic muet),
+-- régime et limiteur 0 ; la lecture de la voiture reste intacte.
+local function readLife(a,raw) a.engineLeft=U.number(raw.engineLifeLeft,0,1e6,-1) end
+local function readRpm(a,raw) a.rpm=U.number(raw.rpm,0,100000,0) end
+local function readLimiter(a,raw) a.rpmLimiter=U.number(raw.rpmLimiter,0,100000,0) end
+local function engineDiagRead(a,raw)
+ if not pcall(readLife,a,raw) then a.engineLeft=-1 end
+ if not pcall(readRpm,a,raw) then a.rpm=0 end
+ if not pcall(readLimiter,a,raw) then a.rpmLimiter=0 end
+end
 local retiredKnown=nil
 local function readRetired(raw) return raw.isRetired end
 local function cspRetired(raw)
@@ -132,7 +143,7 @@ function M.new()
   playerDamageSlot=0,playerDamageAt=-1,playerBody=0,playerSuspension=0,playerEngine=1000,playerGearbox=0,playerBlown=false,damageRate=1}
  for i=1,K.maxCars do s.cars[i]={slot=i,index=i-1,valid=false,control=false,player=false,pit=false,offtrack=false,
  x=0,y=0,z=0,lx=0,lz=1,speed=0,kmh=0,yaw=0,corner=1,cornerYaw=1,spline=0,splineValid=false,lap=0,lapValid=false,
- length=K.length,width=K.width,brake=0,gas=0,aiLevel=1,aiAggression=0.5,stopped=0,slip=0,leftWidth=0,rightWidth=0,leftScale=1,rightScale=1,leftAhead=0,rightAhead=0,leftAhead2=0,rightAhead2=0,trackLat=0,trackLatValid=false,trackLatAge=math.huge,
+ length=K.length,width=K.width,brake=0,gas=0,gear=0,rpm=0,rpmLimiter=0,engineLeft=-1,aiLevel=1,aiAggression=0.5,stopped=0,slip=0,leftWidth=0,rightWidth=0,leftScale=1,rightScale=1,leftAhead=0,rightAhead=0,leftAhead2=0,rightAhead2=0,trackLat=0,trackLatValid=false,trackLatAge=math.huge,
  highBeams=false,headlightsActive=false,lowBeams=false,flashingLightsActive=false,hornActive=false,
  id='',name='',skin='',skinKnown=false,skinSafety=false,position=0,teleport=false,previousX=0,previousZ=0,initialized=false} end
  return s
@@ -313,7 +324,8 @@ local function readCar(a,index,dt,lane)
  -- Relecture du lot 3 (S10) : une image très longue n'est pas une téléportation : saut d'au moins 1,5 fois le chemin
  -- parcouru à la vitesse lue pendant dt (une voiture lancée à 300 km/h fait 8 m en 0,1 s).
  local jump=math.max(K.teleport,K.teleportPath*kmh/3.6*(dt or 0))
- a.teleport=a.initialized and (x-a.previousX)^2+(z-a.previousZ)^2>jump*jump
+ local moved=(x-a.previousX)^2+(z-a.previousZ)^2
+ a.teleport=a.initialized and moved>jump*jump; a.moved2=a.initialized and moved or 0 -- 2.0.8 (relecture t3) : saut relu par Engine.skipPasses
  a.previousX=x; a.previousZ=z; a.x=x; a.z=z; a.y=U.number(position.y,-10000,10000,0)
  local lx,lz=look.x/norm,look.z/norm; local yaw=math.atan2(lx,lz)
  local angular=a.initialized and U.wrap(yaw-a.yaw)/math.max(0.001,dt) or 0
@@ -391,6 +403,11 @@ local function readCar(a,index,dt,lane)
  -- Beta 1.52 : longueur et largeur (raw.aabbSize) lues avec les métadonnées (sizeRead, toutes les K.metaPeriod s),
  -- plus à chaque image.
  a.brake=U.number(raw.brake,0,1,0); a.gas=U.number(raw.gas,0,1,0)
+ -- 2.0.8-test2g : rapport engagé (diagnostic des IA restées aux stands, src/engine.lua, M.towBack).
+ a.gear=U.number(raw.gear,-1,20,0)
+ -- 2.0.8-test2h12 (moteurs d'IA cassés sans choc sur les circuits urbains ; décision du pilote du 7 décembre : diagnostic
+ -- d'abord) : vie du moteur, régime et limiteur des IA (src/damagepit.lua, M.engineDiag) ; -1 : vie inconnue.
+ if not control then a.rpm=0; a.engineLeft=-1 elseif slow then engineDiagRead(a,raw) end
  a.aiLevel=U.number(raw.aiLevel,0,2,K.defaultLevel); a.aiAggression=U.number(raw.aiAggression,0,1,K.defaultAggression)
  a.stopped=0
  a.slip=0

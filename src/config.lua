@@ -1,5 +1,5 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.0.7.1',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local M={version=3,release='Beta 2.0.8',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
 M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
@@ -1527,7 +1527,7 @@ for key,value in pairs(k160x) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- bornée en course, journal des drapeaux bleus entre IA, voiture de sécurité (allure libre bornée et hystérésis, attente
 -- du regroupement, enveloppe de freinage du rattrapage, place non rendue), voiture en difficulté en tête de file
 -- seulement, arrêt obligatoire étalé pour un plan limité par les pneus.
-local k160y={passSoonShare=1,passIgnoreMaxRace=180,scFreeGap=80,scBunchMax=420,scGiveNear=15,scGiveStuck=8,scGiveFloor=60,troubleAheadGap=30,planSpreadLaps=2}
+local k160y={passSoonShare=1,passIgnoreMaxRace=45,scFreeGap=80,scBunchMax=420,scGiveNear=15,scGiveStuck=8,scGiveFloor=60,troubleAheadGap=30,planSpreadLaps=2}
 for key,value in pairs(k160y) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.61 (étape de base). Réglage global « Mémoire des circuits » (coupé ; options globales). Départs réalistes :
 -- course seulement. Réglages en attente de leur tranche, comme en 1.60 : jamais montrés, tenus à leur défaut ; chaque
@@ -1982,7 +1982,11 @@ for key,value in pairs({startFiles=true,startFilesMax=25,startFilesMerge=5,start
 -- 2.0.2 f (courses du 15 novembre) : défense anticipée jamais vue en jeu (suiveur dans l'aspiration à 20-30 m, peu
 -- aligné à 1,2 m près) : fenêtre élargie (25 m, 1,6 m de côté, dès 80 m avant le freinage), tirage plus probable, et bilan au
 -- journal toutes les coverDiagPeriod s. Coup de pouce de l'aspiration fini towBoostEndAhead m avant le freinage.
-for key,value in pairs({coverDiagPeriod=120,towBoostEndAhead=150}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h16 (course du pilote du 7 décembre à Monza, test2h15 : 9 contacts au freinage après le premier tour, un
+-- abandon à l'arrivée sur un freinage en attaque poussée ; décision du pilote du 7 décembre, questionnaire « Couper plus
+-- tôt avant le freinage ») : towBoostEndAhead 150 -> 250 m (coup de pouce, poussée de l'app, et niveau de l'attaque
+-- poussée : K.pushLevelGate) ; poussée coupée à moins de towPushMin m derrière une voiture dans l'axe.
+for key,value in pairs({coverDiagPeriod=120,towBoostEndAhead=250,pushLevelGate=true,towPushMin=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
 M.K.coverGap=25; M.K.coverLatMax=1.6; M.K.coverAheadMin=80; M.K.coverChance=0.5
 -- 2.0.2 g : reprise d'une IA accidentée : une voiture en course toute proche (rejoinNearBehind m derrière, ou à hauteur)
 -- compte comme trafic quelle que soit sa vitesse (file arrêtée sous double jaune), sauf une autre voiture accidentée.
@@ -2329,4 +2333,153 @@ for key,value in pairs({towReplace=true,towReplaceAfter=40,towReplaceRetire=20,t
 -- Instants de dropPitGrace et dropBrakeFree (src/engine.lua), recalés avec l'horloge comme les autres.
 for _,key in ipairs({'dropPitAt','dropBrakeAt'}) do table.insert(M.optionalTimerFields,key) end
 for key,value in pairs({ailsSupport=true,ailsFolder='AILineStudio',ailsReloadKey='AILineStudio.reload',ailsChannel='VC_SUITE_SYNC_V1',ailsTag='[AILS]',ailsPoll=1,ailsAckGap=1,ailsHelloQueue=4,ailsTextMax=256,ailsLinesKey='AILineStudio.lines',ailsLinesGap=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8 (chantier des attaques, décision du pilote du 5 décembre : aspiration faite par l'app, entre IA, modérée ;
+-- étude scratchpad ana1205b/etude_aspiration_app.md) : towPushAccel m/s² vers l'avant (≈ +5 km/h de pointe dans le
+-- sillage), pleine jusqu'à towPushFull m, nulle à K.towBoostRange m ; gardée towPushHold s au déboîtement ;
+-- towPushMassDefault kg si CSP ne donne pas la masse. Sécurités dans la tâche physique (AdvancedIA_tow.lua).
+-- 2.0.8-test2h14 (course du pilote du 7 décembre à Monza, test2h13 : +10 km/h dans le sillage, écart jamais refermé,
+-- 59 tentatives pour 7 dépassements ; décision du pilote du 7 décembre, questionnaire « Doublée et gardée au
+-- déboîtement ») : towPushAccel 0,35 -> 0,7 m/s², towPushHold 1 -> 3 s.
+-- 2.0.8-test2h15 (course du pilote du 7 décembre à Monza, test2h14, replay : les IA sortent des virages 25 m derrière, où la
+-- poussée était presque nulle ; 10 m au mieux au freinage, jamais le contact ; décision du pilote du 7 décembre,
+-- questionnaire « Pleine à 25 m, nulle à 45 m ») : towPushFull 15 -> 25 m, portée propre towPushRange 45 m (avant : celle
+-- du coup de pouce, K.towBoostRange, 30 m).
+-- 2.0.8-test2h18 (cinq courses du pilote du 7 décembre à Monza : portée 15-30 m, 3 contacts et 5 dépassements ; 25-45 m,
+-- 9 à 17 contacts et 34 à 42 dépassements ; décision du pilote du 7 décembre, questionnaire « Intermédiaire ») :
+-- towPushFull 25 -> 20 m, towPushRange 45 -> 35 m.
+for key,value in pairs({towPushAccel=0.7,towPushFull=20,towPushRange=35,towPushHold=3,towPushMassDefault=1000}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8 (Spa, 5 décembre au soir ; décision du pilote du même soir) : prudence du défenseur au freinage. Une IA qui aborde
+-- un freinage (point connu à moins de duelDefLead s, ou freinage d'elle-même au-delà de K.duelHeavyBrake), au-dessus de
+-- duelDefSpeed km/h, avec une voiture à côté à son niveau ou derrière (jusqu'à duelDefBehind m, centre à centre),
+-- décalée d'au moins duelDefLat m : prudence ×duelDefCaution, gardée duelDefHold s après la dernière image vue.
+-- 2.0.8 (décision du pilote du 6 décembre, B1) : points de freinage appris pendant toute la course (src/firstlap.lua,
+-- M.sessionLearn), au plus sessionBrakePoints (longs circuits : bien plus que les K.firstLapPoints du premier tour) ;
+-- prêts quand une IA a fait un tour complet pendant l'apprentissage, sans saut de plus de sessionJump tour d'une image.
+for key,value in pairs({sessionBrakePoints=128,sessionJump=0.05}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h14 (course du pilote du 7 décembre à Monza, test2h13 : les 5 accrochages sérieux suivent une « defense au
+-- freinage », 17 épisodes sur 28 avec l'adversaire 4 à 8 m derrière : le défenseur ralentit devant un attaquant lancé ;
+-- décision du pilote du 7 décembre, questionnaire « Vraiment côte à côte seulement ») : duelDefBehind 8 -> 3 m (centre à
+-- centre : l'adversaire chevauche le défenseur).
+for key,value in pairs({duelDefend=true,duelDefCaution=1.25,duelDefLead=1,duelDefBehind=3,duelDefLat=2,duelDefHold=0.3,duelDefSpeed=120,duelDefLogGap=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (course du pilote du 6 décembre à Spa ; décision du pilote du 6 décembre, questionnaire 5) : remise des
+-- gaz progressive (src/mood.lua) seulement après un vrai lever de pied dans le virage (accélérateur le plus bas sous
+-- 1 - exitStep, ou frein), jamais sous l'accélérateur le plus bas tenu dans ce virage ; false : comme avant.
+for key,value in pairs({exitNeedsLift=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (course du pilote du 6 décembre à Spa, replay AC_061226-145043 : 58 levers de pied par paliers de 0,05
+-- après 0,5 s et plus à fond, 51 à la sortie de Pouhon ; décision du pilote du 6 décembre) : pas de remise des gaz
+-- progressive quand l'IA tient déjà l'accélérateur à fond (au moins 1 - exitStep) depuis exitLateFull s à la fin du
+-- virage (src/mood.lua) ; 0 : comme avant.
+for key,value in pairs({exitLateFull=0.2}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (course de test2f du 6 décembre à Spa) : tour complet des points de freinage appris en course compté en
+-- distance parcourue sur la boucle (src/firstlap.lua) ; un recul de plus de sessionBack tour en une image le remet à zéro.
+for key,value in pairs({sessionBack=0.001}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (course du pilote du 6 décembre à Spa ; décision du pilote du 6 décembre, questionnaire 5) : IA endommagée
+-- au pas (sous slowCrawlRatio fois l'allure de sa classe ici, en tête de file) : en course, jugée lente même rythme
+-- habituel inconnu, puis dépannée à son stand après slowTowTime s au pas, sauf si l'entrée des stands est à moins de
+-- slowTowEntryTime s à son allure (src/engine.lua) ; false : comme avant.
+for key,value in pairs({slowCrawlTow=true,slowCrawlRatio=0.35,slowTowTime=10,slowTowEntryTime=30}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (même course) : part de l'évitement d'un obstacle lue dans le repère de la piste (écarts à la trajectoire)
+-- quand ceux des deux voitures sont mesurés, le plus grand des deux écarts retenu (src/director.lua) ; false : repère du
+-- cap comme avant.
+for key,value in pairs({avoidTrackLat=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (course du pilote du 6 décembre à Spa, test2e ; décision du pilote du 6 décembre, questionnaire 4) :
+-- towReplaceBox : IA dépannée arrêtée à son emplacement, réveils sans effet : replacée une fois puis abandon, comme dans
+-- la voie (towReplaceAfter, towReplaceRetire) ; towDiag : ligne de diagnostic d'une IA entrée d'elle-même dans la voie des
+-- stands et restée aux stands towBackLog s (src/engine.lua, M.towBack) ; false : comme avant.
+for key,value in pairs({towReplaceBox=true,towDiag=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2g (oliver65 sur Overtake, 6 décembre : fenêtre ni dans la barre des apps ni avec Échap, seulement à l'écran
+-- de setup ; décision du pilote du 6 décembre) : dans le menu, la fenêtre de la barre des apps en jeu montre la vue
+-- complète quand la fenêtre principale n'y a pas été dessinée depuis gameMenuFrames images (AdvancedIA.lua).
+for key,value in pairs({gameMenuFrames=10}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h4 (course du pilote du 6 décembre, journal et replay AC_061226-171138 : IA accidentée après l'arrivée du
+-- leader, ramenée deux fois à son stand par CSP, « ai_race.retirement: retired car 1 will rejoin », puis 4 min à 30 km/h
+-- en piste) : après la fin de la session, une IA posée à son stand par le jeu (déplacement d'un coup, puis à son
+-- emplacement dans les finishParkWindow s), arrivée ou non, y reste garée jusqu'à la fin de la session (src/cooldown.lua).
+for key,value in pairs({finishParkWindow=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h5 (course du pilote du 6 décembre, premier tour, journal AdvancedIA.log : « voiture lente devant: … va doubler
+-- … (7 m, +51 km/h, ecart lateral 0.2 m) » puis contact 0,7 s plus tard, sept fois dans les journaux du jour ; décision du
+-- pilote) : la règle « voiture lente devant » ne décide plus rien contre une IA qu'elle rejoindrait en moins de
+-- raceSlowMinTtc s (le choc se joue au freinage, pas en dépassement ; src/director.lua).
+for key,value in pairs({raceSlowMinTtc=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h5 (journal d'un joueur du 6 décembre, course multi-classe ; décision du pilote) : contre une voiture d'une
+-- classe plus lente, déboîtement sans attente dans le sillage ni fronde (src/director.lua).
+for key,value in pairs({classPullOut=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h7 (course du pilote du 6 décembre au soir, replay : défenses anticipées lancées au point d'inflexion d'un
+-- enchaînement, voiture droite une seule image, puis tenues dans le virage rapide suivant : 4 à 6 m d'écart à 180-215 km/h
+-- vers le mur) : défense lancée seulement après defenseStraightMin s de ligne droite (rectitude d'au moins passCornerC
+-- sans interruption) ; défense rendue dès que la rectitude passe sous defenseEndCorner (vrai virage ; un changement de
+-- file en ligne droite reste au-dessus de 0,45 dans le replay).
+for key,value in pairs({defenseStraightMin=0.3,defenseEndCorner=0.3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8 (relecture de la test2h8) : crédit de ligne droite d'un pas du directeur borné à defenseStraightStep s (le pas
+-- reçu cumule le retard des voitures isolées et une image longue jusqu'à K.dtMax) : jamais 0,3 s d'un ou deux
+-- échantillons droits au point d'inflexion.
+for key,value in pairs({defenseStraightStep=0.1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h11 (course de Monaco du 7 décembre, premier tour : attaquant dans l'axe de sa cible, prudence abaissée par
+-- l'attaque poussée au freinage, choc par l'arrière) : en zone de freinage, l'attaque poussée n'abaisse la prudence que
+-- hors de la file de la cible (src/director.lua).
+for key,value in pairs({pushBrakeFile=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h12 (moteurs d'IA cassés sans choc ; décision du pilote du 7 décembre : diagnostic d'abord) : une ligne
+-- « moteur IA » par baisse d'au moins engineDiagStep de la vie du moteur (1000 : neuf), au plus une toutes les
+-- engineDiagGap s par voiture (la casse toujours), plus haut régime des engineDiagWindow dernières secondes
+-- (src/damagepit.lua).
+for key,value in pairs({engineDiagStep=50,engineDiagGap=2,engineDiagWindow=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8 (course du pilote du 7 décembre, test2h12 : IA intactes restées à leur emplacement après la reprise du drapeau
+-- rouge ; décision du pilote du 7 décembre, « Réveil puis pose en piste ») : secours de la sortie des stands en course
+-- (src/incidents.lua, M.rescue) : réveil après redRescueWake s immobile, pose en piste redRescuePlace s plus tard,
+-- redRescueAhead m après la sortie des stands, écart de redRescueGap s avec les voitures qui arrivent, élan de
+-- redRescueKmh km/h ; abandon si aucune pose en redRescueMax s ; redRescue=false : comme avant (aucun secours).
+-- 2.0.8-test2h15 (décision du pilote du 7 décembre, questionnaire « 2 s, premier tour compris » : « elle doit revenir en
+-- piste dès qu'elle voit un trou, sans attendre que toutes les voitures soient passées ») : rejoinRaceTime 4 -> 2 s (plus
+-- bas) ; rejoinLap1Timed : départ, premier tour et relance jugés comme le reste de la course (créneau en temps) au
+-- lieu de K.rejoinLap1Gap m ; voiture à sa hauteur et voiture toute proche : inchangé.
+M.K.rejoinRaceTime=2
+-- 2.0.8-test2h17 : diagnostic des demandes de redémarrage (journal seulement), seconde ligne rejoinDiagAfter s après.
+M.K.rejoinDiag=true; M.K.rejoinDiagAfter=4
+-- 2.0.8-test2h23 (demande du pilote du 7 décembre : journal enrichi pour affiner sur tous les circuits) : bilan chiffré de
+-- chaque course (src/racestats.lua), journal et fichier logs/statsFile.csv seulement, aucun comportement modifié.
+-- statZones parts égales du tour ; passage sur les voitures toutes les statPeriod s ; dépassements ignorés statSettle s
+-- après une entrée en piste ou un saut de plus de statJump tour ; contacts du départ et du premier tour : statLap1 s ;
+-- bouchon : une des deux voitures sous statJamKmh km/h ; contact fort : plus de statHardKmh km/h d'écart ; voiture lente :
+-- sous statSlowKmh km/h et statSlowShare de la vitesse de celle qui passe ; écart à l'arrivée au freinage : pédale au-delà
+-- de statBrakePedal à plus de statBrakeKmh km/h, voiture de devant à statGapMax m au plus ; bilan statFinishWait s après
+-- la première IA arrivée ; statsMaxBytes : taille au-delà de laquelle le fichier de bilan est recommencé.
+for key,value in pairs({raceStats=true,statZones=12,statPeriod=0.2,statSettle=5,statJump=0.05,statLap1=90,statJamKmh=40,statHardKmh=30,statSlowKmh=150,statSlowShare=0.5,
+ statBrakePedal=0.5,statBrakeKmh=150,statGapMax=80,statFinishWait=45,statsFile='AdvancedIA-courses',statsMaxBytes=2000000}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8-test2h18 (course du pilote du 7 décembre, test2h17, diagnostic : les IA intactes arrêtées hors piste sont tenues
+-- frein serré par l'IA d'AC elle-même, rien de l'app ne les retient, le réveil n'y change rien ; décision du pilote du
+-- 7 décembre, questionnaire « La reposer au bord de la piste ») : rejoinPlace : après rejoinPlaceTries essai(s) raté(s)
+-- et rejoinPlaceWait s, reposée en piste rejoinPlaceAhead m plus loin, élan de rejoinPlaceKmh km/h, hors de la vue du
+-- joueur, à un point libre ; au plus rejoinPlaceMax s de recherche (sinon : essais et dépannage comme avant).
+-- 2.0.8-test2h19 (relecture adversariale du 7 décembre, constats 1 à 3) : pose à 60 m (avant : 30 m, sous le seuil de saut
+-- K.teleport de l'instantané : aucun élan donné, voiture arrêtée sur la trajectoire) ; élan 80 km/h (avant : 120) ;
+-- placeMoved : déplacement (m) au-delà duquel une pose est tenue pour faite, même sans saut vu.
+for key,value in pairs({rejoinPlace=true,rejoinPlaceTries=1,rejoinPlaceWait=4,rejoinPlaceAhead=60,rejoinPlaceKmh=80,rejoinPlaceMax=20,placeMoved=5,rejoinPlaceLat=5,
+ -- 2.0.8-test2h22 (audit des 17 courses du 7 décembre ; décisions du pilote du même jour, questionnaire) :
+ -- trackClear : IA intacte arrêtée SUR la trajectoire (moins de rejoinPlaceLat m), hors départ et premier tour : un seul
+ -- essai ; trafic continu : verdict trackClearWait s après le délai d'arrêt (avant : rejoinRaceWait, 15 s) ; essai sans
+ -- effet : repose possible trackClearPlace s après l'essai, verdict trackClearVerdict s après (puis dépannage) ;
+ -- placeNoDamage : jamais de repose d'une IA assez abîmée pour être rappelée aux stands (slowPitSuspension/Body) ;
+ -- diveInFile : attaque au freinage moins prudente seulement une fois sortie de la file de sa cible.
+ -- 2.0.8-test2h25 (bilan de course du 7 décembre : 17 contacts sur 23 au départ et au premier tour, à la première chicane ;
+ -- décision du pilote, « Oui, au départ arrêté aussi ») : startT1Care : premier virage attentif imposé (comme au départ
+ -- lancé depuis la 2.0.6) aussi après un départ arrêté, réglage « premier tour attentif » décoché.
+ startT1Care=true,
+ -- 2.0.8-test2h26 (bilans de course du 7 décembre : 12 tentatives sur 62 finies « priorite au virage (nez derriere) », la
+ -- moitié avec l'attaquant déjà à hauteur ; relecture adversariale, constats B4 et A2 ; décisions du pilote du même jour) :
+ -- cornerAtTurnIn : pour une IA engagée dans un dépassement (OVT_IN, OVT_HOLD), la priorité au virage est jugée au
+ -- braquage, plus au début du freinage ; alongsideLateral : dans le dépassement, « côte à côte » seulement si l'attaquant
+ -- chevauche sa cible en longueur ou en est décalé d'au moins la demi-somme des largeurs.
+ cornerAtTurnIn=true,alongsideLateral=true,
+ -- passIgnoreRace : attente après une tentative ratée, en course (décision du pilote du 7 décembre : 20 s, 45 s au plus ;
+ -- hors course : K.passIgnore, 45 s, comme avant).
+ passIgnoreRace=20,
+ -- 2.0.8-test2h27 (course du pilote du 7 décembre, 19:16, bilan : 7 tentatives finies « contact, reprise au calme » sans
+ -- aucun contact, attaquant à hauteur au gros freinage (perte de 25 km/h en 0,3 s = freinage normal d'une monoplace) ; 4
+ -- de ces IA, ralenties 4 s par la reprise au calme, percutées par l'arrière 2 à 3 s plus tard ; relecture, constat B5) :
+ -- calmNotBraking : la chute de vitesse ne vaut contact que sans freinage du pilote, ou si AC signale la collision.
+ -- placeDamageShare : part des seuils de rappel aux stands au-delà de laquelle une IA n'est pas reposée en piste (deux
+ -- IA à 0,19 de suspension, sous le seuil de 0,2, reposées puis au pas).
+ calmNotBraking=true,placeDamageShare=0.5,
+ trackClear=true,trackClearWait=3,trackClearPlace=3,trackClearVerdict=4,placeNoDamage=true,diveInFile=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({rejoinLap1Timed=true,rejoinNearOffStill=true,rejoinDismissed=true,redRescue=true,redRescueWake=10,redRescuePlace=20,redRescueAhead=100,redRescueGap=6,redRescueKmh=80,redRescueMax=120}) do assert(M.K[key]==nil,key); M.K[key]=value end
 return M

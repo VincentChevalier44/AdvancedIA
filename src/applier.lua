@@ -6,6 +6,7 @@ local GridMod=require('src/grid')
 local Lights=require('src/lights')
 local Perception=require('src/perception')
 local Presets=require('src/presets')
+local TowPush=require('src/towpush') -- 2.0.8 : aspiration faite par l'app
 local K=C.K
 local M={}
 M.Signals=require('src/signals')
@@ -117,6 +118,8 @@ function M.new()
   originalLevel=1,originalAggression=0.5,lastWrite=-math.huge,id='',readAt=0,speed=nil,offsetReset=true,rainHint=nil,originalRain=false,pitRequest=false,weatherAt=-math.huge,tyreAt=-math.huge,rainAt=-math.huge,rainLogged=false,
   levelAt=-math.huge,recovered=false,drsBlocked=false,drsAt=-math.huge,stop=false,stopAt=-math.huge,flashEvent=0,flashPulses=0,flashAt=-math.huge,pitAt=-math.huge,tyreVisit=-1,repairVisit=-1,teleportAt=-math.huge,startDelayFor='',placeFor='',placeAt=-math.huge,launchPending=false,launchAt=-math.huge,fuelRequested=-1,fuelSetFor='',fuelBoxed=false,fuelBefore=-1,parked=false,parkAt=-math.huge,teleported=false,redTeleported=false} end
  a.caps=Caps.new(a.port); a.clipboard=M.clipboard
+ -- 2.0.8 : aspiration faite par l'app ; structure partagée reprise dès le chargement (tâche orpheline arrêtée).
+ a.tow=TowPush.new(); pcall(TowPush.claim,a.tow)
  local ok,timer=pcall(initClock); if ok then a.timer=timer end
  pcall(function()
   if type(physics)=='table' then
@@ -248,9 +251,10 @@ function M.compactWindow(a,target)
 end
 -- 2.0.2 j : taille du texte de la fenêtre changée par le joueur : fenêtre agrandie (jamais réduite) à la taille compacte
 -- multipliée par l'échelle, pour que le texte grossisse sans rien couper. Renvoie true si fait ou impossible.
-function M.scaleWindow(a,target,scale)
+-- 2.0.8-test2g : id : fenêtre visée ('main' par défaut, 'game' : fenêtre de la barre des apps en jeu).
+function M.scaleWindow(a,target,scale,id)
  if not callable(ac.accessAppWindow) or type(scale)~='number' or type(target)~='table' and type(target)~='cdata' then return true end
- local ok,w=pcall(ac.accessAppWindow,'IMGUI_LUA_AdvancedIA_main')
+ local ok,w=pcall(ac.accessAppWindow,'IMGUI_LUA_AdvancedIA_'..(id=='game' and 'game' or 'main'))
  if not ok or not w then return true end
  local good,size=pcall(function() return w:size() end)
  if not good or not size then return true end
@@ -596,7 +600,11 @@ local function place(a,s,car,cmd,now)
   s.launchPending=false
   -- Beta 1.48 : voiture de sécurité posée en piste : son élan propre (cmd.placeKmh).
   local kmh=s.launchKmh or K.spreadSpeed
-  if car.teleport and car.kmh<kmh then Caps.call(a.caps,'velocity',car.index,vec3(car.lx,0,car.lz)*(kmh/3.6)) end
+  -- 2.0.8-test2h19 (relecture, constat 1) : pose de moins de K.teleport m (jamais vue comme un saut par l'instantané) :
+  -- élan donné aussi quand la voiture est lue à plus de K.placeMoved m de l'endroit d'où elle a été posée.
+  local moved=s.placeX~=nil and (car.x-s.placeX)^2+(car.z-s.placeZ)^2>K.placeMoved*K.placeMoved
+  s.placeX=nil; s.placeZ=nil
+  if (car.teleport or moved) and car.kmh<kmh then Caps.call(a.caps,'velocity',car.index,vec3(car.lx,0,car.lz)*(kmh/3.6)) end
  end
  if (cmd.place or -1)<0 or not car.valid or not car.control or car.player then return end
  if s.placeFor==cmd.placeFor and now<s.placeAt then return end
@@ -604,7 +612,8 @@ local function place(a,s,car,cmd,now)
  local ok,pos=pcall(ac.trackProgressToWorldCoordinate,cmd.place)
  if not ok or not pos then if not a.placeWarned then a.placeWarned=true; note(a,'WARN','repartition: position sur le circuit indisponible',car.index+1) end return end
  Caps.call(a.caps,'startDelay',car.index,0)
- if Caps.call(a.caps,'position',car.index,pos,nil) then s.launchPending=true; s.launchAt=now+K.spreadLaunchWait; s.launchKmh=cmd.placeKmh
+ local fromX,fromZ=car.x,car.z
+ if Caps.call(a.caps,'position',car.index,pos,nil) then s.launchPending=true; s.launchAt=now+K.spreadLaunchWait; s.launchKmh=cmd.placeKmh; s.placeX=fromX; s.placeZ=fromZ
  elseif not a.placeWarned then a.placeWarned=true; note(a,'WARN','repartition: placement des IA indisponible (CSP)',car.index+1) end
 end
 -- IA accidentée retenue par impulsions courtes du compteur d'arrêt natif : un rechargement ou une coupure
@@ -1035,6 +1044,25 @@ function M.cooldown(a,frame,t,g,now)
  if not a.allowed or frame.online or frame.replay or frame.paused then return end
  for i=1,frame.count do
   local c=t.cars[i]; local s=a.cars[i]; local car=frame.cars[i]
+  -- 2.0.8-test2h4 : session finie, IA posée à son stand par le jeu (src/cooldown.lua, c.park) : garée
+  -- sans pilote ; gardée par la restitution de fin de session (keepParked), rendue à la session suivante ou au déchargement.
+  -- 2.0.8 (relecture de la test2h7, point 3) : comme une IA abandonnée (Beta 1.22 : garée sans pilote, une IA peut
+  -- quitter son emplacement) : garage renouvelé toutes les K.parkPeriod s à son emplacement ; sortie de son
+  -- emplacement (relâchée par le jeu) : ramenée à son stand, au plus toutes les K.parkReturnPeriod s (avant : garée une
+  -- seule fois, relâchée elle repartait se traîner en piste).
+  if c.park and car.valid and car.control and not car.player then
+   if car.inPitBox then
+    if a.caps.park.available and (not s.parked or now>=(s.finishParkAt or -math.huge) or s.finishParkAt-now>K.parkPeriod) then
+     claim(a,s,car,now); s.finishParkAt=now+K.parkPeriod
+     if Caps.call(a.caps,'park',car.index,true) and not s.parked then s.parked=true; a.recoveryDirty=true end
+    end
+   elseif s.parked and a.caps.teleport.available and (now>=(s.finishReturnAt or -math.huge) or s.finishReturnAt-now>K.parkReturnPeriod) then
+    claim(a,s,car,now); s.finishReturnAt=now+K.parkReturnPeriod
+    if Caps.call(a.caps,'teleport',car.index,'PIT') then
+     note(a,'INFO',string.format('apres l arrivee: %s sortie de son stand, ramenee et garee',car.name~='' and car.name or tostring(car.index)),car.index+1)
+    end
+   end
+  end
   if c.on and car.valid and car.control and not car.player and not car.pit then
    local first=not s.cooling
    claim(a,s,car,now); s.cooling=true
@@ -1175,6 +1203,15 @@ local function releaseDrs(a,frame)
  a.drsAny=false
 end
 M.releaseDrs=releaseDrs
+-- 2.0.8 : aspiration faite par l'app (src/towpush.lua) : forces écrites à chaque image, tâche physique arrêtée à la
+-- fermeture de l'app.
+-- 2.0.8 (relecture) : écriture protégée : une erreur coupe l'aspiration seule (une ligne au journal), jamais le moteur.
+function M.towPush(a,frame,commands,stats,dt,want,log)
+ local t=a.tow; if not t then return end
+ local ok,err=pcall(TowPush.write,t,frame,commands,stats,dt,want,log)
+ if not ok then a.tow=nil; pcall(TowPush.stop,t); if log then pcall(log,'WARN','aspiration de l app: tache physique arretee: '..tostring(err):sub(1,160)) end end
+end
+function M.towStop(a) if a.tow then TowPush.stop(a.tow) end end
 -- Overlay en jeu (Beta 1.25) : case de session d'AC (tour, temps restant, RACE OVER) masquée ou rendue ; taille de
 -- l'écran ; messages d'AC écoutés et, sur demande, masqués. Un Disposable de CSP s'appelle pour être annulé.
 function M.sessionBox(hide) return callable(ac.disableExtraHUDElements) and pcall(ac.disableExtraHUDElements,'sessionTime',hide)==true end
@@ -1228,6 +1265,11 @@ function M.fontDir(a)
  if ok and present==true then return M.fontFolder end
  if a then note(a,'WARN','polices de l interface absentes (fonts2/) : Segoe UI',-1) end
  return nil
+end
+-- 2.0.8 (section WHK Racing) : page web ouverte dans le navigateur (adresses https seulement).
+function M.openURL(url)
+ if os and callable(os.openURL) and type(url)=='string' and url:sub(1,8)=='https://' then pcall(os.openURL,url); return true end
+ return false
 end
 function M.appFile(name)
  local dir=scriptFolder()
@@ -1313,6 +1355,29 @@ end
 -- (logs/AdvancedIA-race.csv), K.sanReportKeep fichiers gardés (.csv puis .1.csv à .4.csv, rotation comme le journal),
 -- au plus K.sanReportMaxBytes octets (lignes en trop laissées de côté). Renvoie vrai et le nom du fichier, ou faux et
 -- la raison (jamais un chemin complet).
+-- 2.0.8-test2h23 : fichier de bilan des courses (logs/K.statsFile.csv) : une ligne ajoutée par course, en-tête à la
+-- création ; recommencé au-delà de K.statsMaxBytes octets. Renvoie vrai et le nom du fichier, ou faux et la raison.
+function M.statsAppend(_,header,row)
+ if type(header)~='string' or type(row)~='string' or row=='' then return false,'bilan vide' end
+ local date=M.clockText()
+ local line=row:gsub('{date}',function() return date end)
+ local name,f=nil,nil
+ local ok,err=pcall(function()
+  if not io or type(io.open)~='function' or not ac.getFolder or not ac.FolderID or not ac.FolderID.Logs then error('fichiers indisponibles',0) end
+  local root=ac.getFolder(ac.FolderID.Logs)
+  if type(root)~='string' or root=='' then error('dossier des journaux inconnu',0) end
+  local path=root..'/'..K.statsFile..'.csv'
+  local size=-1
+  local r=io.open(path,'r'); if r then size=r:seek('end') or 0; r:close() end
+  local fresh=size<=0 or size>K.statsMaxBytes
+  f=io.open(path,fresh and 'w' or 'a'); if not f then error('ouverture impossible',0) end
+  if fresh then f:write(header,'\n') end
+  f:write(line,'\n'); f:close(); f=nil; name=K.statsFile..'.csv'
+ end)
+ if f then pcall(f.close,f) end
+ if ok and name then return true,name end
+ return false,tostring(err or 'ouverture impossible'):sub(1,80)
+end
 function M.reportWrite(a,lines)
  if type(lines)~='table' or #lines==0 then return false,'rapport vide' end
  local parts,size={},0
@@ -1562,6 +1627,9 @@ function M.apply(a,frame,commands,g,now)
   -- retenue (src/engine.lua, M.towBack) : réveillée, départ immédiat, aucun freinage forcé (comme la voiture de sécurité
   -- libérée, Beta 1.25) ; une fois par commande (le moteur la repose toutes les K.scKickPeriod s, à son emplacement seulement).
   if cmd.towWake and car.valid and car.control and not car.player then Caps.call(a.caps,'awake',car.index); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'stop',car.index,0) end
+  -- 2.0.8 (décision du pilote du 7 décembre, « Réveil puis pose en piste ») : IA libérée après un drapeau rouge restée
+  -- immobile aux stands (src/incidents.lua, M.rescue) : même réveil (le moteur le repose toutes les K.scKickPeriod s).
+  if cmd.redWake and car.valid and car.control and not car.player and car.pit then Caps.call(a.caps,'awake',car.index); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'stop',car.index,0) end
   -- 2.0.7-test6 (décision du pilote du 4 décembre) : IA dépannée arrêtée dans la voie des stands hors de son emplacement
   -- (src/engine.lua, M.towBack) : replacée une seule fois à son emplacement, même déplacement que le dépannage.
   if cmd.towReplace and car.valid and car.control and not car.player and car.pit and a.caps.teleport.available then Caps.call(a.caps,'teleport',car.index,'PIT') end

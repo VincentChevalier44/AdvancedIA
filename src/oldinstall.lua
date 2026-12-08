@@ -48,6 +48,7 @@ function M.run(script,Applier,release)
  local function none() end
  script.update=none; script.HUMANAI__UPDATE=none; script.HUMANAI__MENU=none
  script.HUMANAI__MAIN=function() pcall(M.window,release) end
+ script.HUMANAI__GAME=function() pcall(M.window,release) end -- 2.0.8-test2g : fenêtre de la barre des apps en jeu
  script.HUMANAI__HUD=function() pcall(M.overlay) end
  M.active=true
 end

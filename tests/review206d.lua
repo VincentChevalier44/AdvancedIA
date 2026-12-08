@@ -163,7 +163,11 @@ tests.LOCK_START_TOW_FRESH_206=function()
  assert(en and en:find('slipstream boost at the launch',1,true) and en:find('(all AI summed)',1,true) and not en:find('aspiration',1,true),'minute summary in English: '..tostring(en and en:sub(-300)))
  boost=standing(nil); assert(boost==0,'no braking point known: no boost ('..boost..')')
  boost=standing(40); assert(boost==0,'braking point under 150 m ahead of every car: no boost ('..boost..')')
- boost=standing(900,100); assert(boost==0,'map learnt before the green (100 m of straight): the map decides, no boost ('..boost..')')
+ -- 2.0.8 (essai du 5 décembre au soir, décision du pilote) : la carte des lignes droites ne décide plus ; le point de
+ -- freinage connu, toujours (la carte se morcelait sur les longues lignes droites, src/director.lua).
+ boost=standing(900,100); assert(boost>3,'map learnt before the green (100 m of straight), braking point 900 m ahead: the braking point decides, boost ('..boost..')')
+ boost=standing(40,600); assert(boost==0,'map learnt before the green (600 m of straight), braking point 40 m ahead: no boost ('..boost..')')
+ boost=standing(nil,600); assert(boost==0,'map learnt before the green (600 m of straight), no braking point known: no boost ('..boost..')')
  boost=standing(900,600); assert(boost>3,'map learnt before the green (600 m of straight): boost as before ('..boost..')')
  local b1,l1=rolling(900); assert(b1>1 and math.abs(l1-b1)<1e-6,'rolling start, map learnt on the formation lap: boost ('..string.format('%.2f / %.2f',b1,l1)..')')
  local b2,l2=rolling(900,true); assert(b2>1 and math.abs(l2-b2)<1e-6,'rolling start, empty map at the green, point far: boost ('..string.format('%.2f / %.2f',b2,l2)..')')

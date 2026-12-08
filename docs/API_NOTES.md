@@ -52,7 +52,7 @@ This page lists the Custom Shaders Patch Lua API that AdvancedIA uses today, and
 
 - `manifest.ini` declares:
   - `[CORE] LAZY=NONE`;
-  - one window, `[WINDOW_0] ID=main` with `FUNCTION_MAIN=HUMANAI__MAIN`, `FLAGS=MAIN,SETUP,NO_TITLE_BAR,NO_BACKGROUND,NO_SCROLLBAR,NO_SCROLL_WITH_MOUSE` and `GROUP=SETTINGS`;
+  - two windows with the same content: `[WINDOW_0] ID=main` with `FUNCTION_MAIN=HUMANAI__MAIN`, `FLAGS=MAIN,SETUP,NO_TITLE_BAR,NO_BACKGROUND,NO_SCROLLBAR,NO_SCROLL_WITH_MOUSE` (pause and setup menus), and `[WINDOW_1] ID=game` with `FUNCTION_MAIN=HUMANAI__GAME` and the same flags without `SETUP` (2.0.8: a `SETUP` window is not offered in the in-game apps bar; this one is; in a menu it draws nothing while the main window is drawn there, and the full view otherwise, for CSP builds that only show the main window on the setup screen);
   - `[UI_CALLBACKS] IN_GAME=HUMANAI__HUD`.
 
   There is no `[SIM_CALLBACKS]` section and no minimum CSP version.

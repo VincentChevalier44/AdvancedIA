@@ -345,4 +345,13 @@ acPenaltiesOn='Vos limites de piste sont gérées par l’app, mais les pénalit
  ingameFullTip='Ouvre tous les onglets (accueil, réglages, règles, diagnostics). La vue compacte revient à la prochaine ouverture en jeu.',
  ingameNote='Fenêtre ouverte depuis la barre des apps d’AC. Fermée, elle ne coûte rien. Dans la vue complète, les réglages grisés s’appliquent à la prochaine séance.',
  ingameNextSession='Réglages grisés : appliqués à la prochaine séance.',
+ -- 2.0.8 (demande du pilote du 6 décembre) : section WHK Racing, commune aux apps de WHK Racing.
+ whkTagline='Conçu par un pilote virtuel, pour les pilotes virtuels.',
+ whkQuestion='Nos applications gratuites vous plaisent ?',
+ whkPitch='Toutes les applications WHK Racing sont gratuites et le resteront. Aidez-nous à continuer de les développer, de les améliorer et d’accompagner vos courses.',
+ whkSupport='Soutenir WHK Racing sur Patreon',
+ whkFollow='Rejoindre gratuitement · Suivre le développement',
+ whkDiscover='Découvrez nos autres applications',
+ whkThisApp='Cette app',
+ whkStop='Arrêtez la voiture pour ouvrir les liens.',
 }

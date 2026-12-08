@@ -201,6 +201,10 @@ local function start(care,gap,sa,point,vmax,lat)
 end
 local function same(a,b) return a[1].cau==b[1].cau and a[2].cau==b[2].cau and a[1].thr==b[1].thr and a[2].thr==b[2].thr and a[1].brk==b[1].brk and a[2].brk==b[2].brk end
 tests.LOCK_FOLLOW_STRAIGHT_FREE_206=function()
+ -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
+ -- ce verrou juge le suivi en ligne droite après le départ : scènes sans le premier virage attentif imposé ; contrôles inchangés.
+ local t1=K.startT1Care; K.startT1Care=false
+ local okAll,errAll=pcall(function()
  local was=K.followStraightFree
  local function with(on,...) K.followStraightFree=on; local ok,r=pcall(start,...); K.followStraightFree=was; assert(ok,r); return r end
  -- Premier tour attentif coupé, 12 m, pas de rapprochement, freinage connu à 600 m, après le départ (12 s) : prudence au
@@ -231,5 +235,7 @@ tests.LOCK_FOLLOW_STRAIGHT_FREE_206=function()
  for _,c in ipairs({{12,0,0},{12,0,2},{12,15,2},{6,10,0}}) do
   assert(same(with(true,true,c[1],c[2],600,250,c[3]),with(false,true,c[1],c[2],600,250,c[3])),'careful first lap: unchanged ('..c[1]..' m, '..c[2]..' km/h, '..c[3]..' m aside)')
  end
+ end)
+ K.startT1Care=t1; assert(okAll,errAll)
 end
 return tests

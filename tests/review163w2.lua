@@ -88,7 +88,7 @@ end
 -- derrière sa cible, même allure, les deux au freinage avant le braquage, côté libre : l'attaque s'engage (avant :
 -- refus « virage ou freinage », rapprochement exigé de 5 km/h) et l'attaquant freine plus tard (prudence au plus
 -- K.diveCautionRace). Premier tour : comme avant.
-local function brakingScene(sign,flW)
+local function brakingScene(sign,flW,lat)
  local e,f=F.scene('C',3); e.g.offsetSign=sign; e.g.sideSign=sign
  local p=e.profiles.C; p.personalLineJitter=0; p.startDelay=0; p.startRelax=0; E.changed(e)
  for i=1,f.count do f.cars[i].sideDot=sign end
@@ -97,7 +97,7 @@ local function brakingScene(sign,flW)
  for k=1,60*4 do
   local v=220-k*0.5
   z=z+v/3.6/60
-  F.place(f,2,z,v,0); F.place(f,3,z+8+4.4,v,0)
+  F.place(f,2,z,v,lat or 0); F.place(f,3,z+8+4.4,v,0)
   f.cars[2].brake=0.8; f.cars[3].brake=0.8
   if k==1 then e.fl.points={(e.frame.cars[2].spline+150/e.frame.length)%1}; e.fl.count=1 end
   if flW then s.flW=flW end
@@ -109,9 +109,15 @@ local function brakingScene(sign,flW)
 end
 tests.LOCK_BRAKING_DIVE_163=function()
  for _,sign in ipairs({1,-1}) do
+  -- 2.0.8-test2h22 (relecture du 7 décembre, constat A1 ; décision du pilote du même jour, « Seulement une fois décalée » ;
+  -- verrou adapté avec son accord) : attaquant resté dans l'axe de sa cible : l'attaque s'engage, mais il freine comme un
+  -- suiveur (prudence pas abaissée) ; sorti de la file (3 m de côté) : il freine plus tard, comme avant.
   local engaged,caution,base=brakingScene(sign)
   assert(engaged,sign..': attack under braking engaged')
-  assert(caution<base-1e-6 and caution>=base*K.diveCautionShare-1e-6,sign..': brakes a little later ('..caution..' / base '..base..')')
+  assert(caution>=base-1e-6,sign..': still in line behind its target: caution not lowered ('..caution..' / base '..base..')')
+  local engagedOut,cautionOut,baseOut=brakingScene(sign,nil,3*sign)
+  assert(engagedOut,sign..': pulled out: attack under braking engaged')
+  assert(cautionOut<baseOut-1e-6 and cautionOut>=baseOut*K.diveCautionShare-1e-6,sign..': pulled out: brakes a little later ('..cautionOut..' / base '..baseOut..')')
   assert(not brakingScene(sign,1),sign..': first lap: as before (no dive at equal speed)')
  end
 end

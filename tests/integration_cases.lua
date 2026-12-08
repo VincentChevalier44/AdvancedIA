@@ -16,7 +16,14 @@ return function(source)
  local signConfirm=C.K.signConfirm; C.K.signConfirm=1
  -- Filtre facultatif (mutations ciblées) : seuls les cas dont le nom contient INT_FILTER sont joués.
  local filter=rawget(_G,'INT_FILTER')
- local results={}; local function check(name,fn) if filter and not name:find(filter,1,true) then return end; fn()
+ -- 2.0.8 (décisions du pilote des 7 et 8 décembre) : en course, après le premier tour, une IA intacte arrêtée sur la trajectoire
+ -- est dégagée en 6 à 7 s, avant les K.redIncidentStill s du drapeau rouge : il ne tombe plus que dans la fenêtre du départ
+ -- et du premier tour, ou quand rien ne peut être dégagé. Les cas qui jouent la procédure du drapeau rouge (panneaux,
+ -- stands, reprise) la déclenchent comme au premier tour : dégagement rapide coupé le temps du cas (K.trackClear).
+ local redScenes={'1.5.0 : drapeau rouge','Beta 1.47 : rouge de l app','Beta 1.64 : drapeau rouge','Beta 1.48 : drapeau rouge','LOCK_SECOND_RACE_SAME_SESSION_CLEARS_FINISH_206'}
+ local results={}; local function check(name,fn) if filter and not name:find(filter,1,true) then return end
+  local clear=C.K.trackClear; for _,part in ipairs(redScenes) do if name:find(part,1,true) then C.K.trackClear=false end end
+  fn(); C.K.trackClear=clear
  assert(not HUMANAI or HUMANAI.host.errors==0,name..' : erreur attrapée (arrêt, restitution, session, interface)'); results[#results+1]=name end
  local function main() script.HUMANAI__MAIN(); assert(not HUMANAI.engine.panic,'UI error') end
  local function click(label) HOST.clicked=label; main() end
@@ -83,6 +90,42 @@ return function(source)
   pause(true); redraw(); pause(false); assert(HOST.windowOpen.main,'opened by the player: kept open after the menu')
   redraw(); assert(drawnText(L.ingameTitle),'compact view again after the menu')
   HOST.windowOpen.main=false; redraw(); assert(#HOST.drawnTexts==0)
+  pause(true)
+ end)
+ -- 2.0.8-test2g (gorrygorry2007 sur Overtake, captures du 6 décembre ; décision du pilote du 6 décembre) : fenêtre de la
+ -- barre des apps en jeu (WINDOW_1 « game », sans SETUP) : vue compacte, puis complète ; rien dans les menus tant que la
+ -- fenêtre principale y est dessinée ; la fenêtre principale fermée n'est jamais dessinée en jeu. Fenêtre principale
+ -- jamais dessinée dans le menu (oliver65 : pas avec Échap) : vue complète après C.K.gameMenuFrames images, à chaque menu.
+ check('2.0.8 fenêtre de la barre des apps en jeu',function()
+  local function game() HOST.hits={}; HOST.hitOrder={}; HOST.drawnTexts={}; script.HUMANAI__GAME(); assert(not HUMANAI.engine.panic,'UI') end
+  pause(false); HOST.windowOpen.main=false
+  redraw(); assert(#HOST.drawnTexts==0,'main window closed in game: nothing drawn')
+  game(); assert(drawnText(L.ingameTitle) and drawn('ingame_full') and drawn('ingame_overlay'),'compact view in the game window')
+  HOST.clicked='##aai_ingame_full'; game(); assert(HOST.clicked=='','full view button')
+  game(); assert(not drawnText(L.ingameTitle) and #HOST.drawnTexts>0,'full view in the game window')
+  pause(true)
+  for k=1,3*C.K.gameMenuFrames do
+   redraw(); assert(#HOST.drawnTexts>0,'menus: the main window is drawn')
+   game(); assert(#HOST.drawnTexts==0,'menus: nothing drawn in the game window while the main window is drawn ('..k..')')
+  end
+  pause(false); game(); assert(drawnText(L.ingameTitle),'compact view again after the menu')
+  -- Fenêtre principale jamais dessinée dans le menu (CSP qui ne la montre qu'à l'écran de setup) : vue complète, après
+  -- l'attente, à chaque menu.
+  for round=1,2 do
+   pause(true)
+   for k=1,C.K.gameMenuFrames do game(); assert(#HOST.drawnTexts==0,'menu '..round..': waits for the main window ('..k..')') end
+   game(); assert(#HOST.drawnTexts>0 and not drawnText(L.ingameTitle),'menu '..round..': full view in the game window')
+   pause(false); game(); assert(drawnText(L.ingameTitle),'menu '..round..': compact view again after the menu')
+  end
+  -- Taille du texte : la fenêtre en jeu grandit d'elle-même, une fois ; la fenêtre principale n'est pas touchée.
+  local g=HUMANAI.engine.g; local r0,m0=HOST.gameResizes,HOST.resizes
+  g.windowScale=1.3; game()
+  assert(HOST.gameResizes==r0+1 and HOST.resizes==m0 and math.abs(HOST.gameWindow.x-1170)<0.5 and math.abs(HOST.gameWindow.y-910)<0.5,'game window grown to 1170 x 910 ('..HOST.gameResizes-r0..', '..HOST.resizes-m0..')')
+  game(); assert(HOST.gameResizes==r0+1,'no second resize')
+  -- Fenêtre principale ouverte ensuite : elle suit aussi la taille, de son côté.
+  HOST.windowOpen.main=true; redraw(); assert(HOST.resizes==m0+1,'main window grown on its own ('..HOST.resizes-m0..')')
+  g.windowScale=1; game(); redraw(); HOST.windowOpen.main=false
+  HOST.gameWindow={x=1000,y=780}; HOST.mainWindow={x=1000,y=780}
   pause(true)
  end)
  -- Affinage 1.64 t1 : vue compacte en jeu : overlay sur ce bureau d'AC, déplacer/verrouiller, replacer sur ce bureau ;
@@ -1028,11 +1071,16 @@ return function(source)
   assert(loadstring(source))()
   local e=HUMANAI.engine; course161(e.profiles.C); e.profiles.C.penaltyDisqualify=1; E.changed(e)
   -- IA au pas (6 km/h) : incident en piste qui dure (double jaune), jamais dépannée comme une voiture immobile.
+  -- 2.0.8 (premier tour jugé en temps, décision du pilote du 7 décembre : l'IA au pas n'attend plus tout le peloton, elle
+  -- est jugée puis dépannée en 30 s) : pour que le double jaune dure, comme ce cas l'exige, le créneau de reprise est
+  -- tenu fermé (attente du premier tour d'avant, K.rejoinLap1Timed coupé le temps du cas).
+  local timed=C.K.rejoinLap1Timed; C.K.rejoinLap1Timed=false
   HOST.cars[0].splinePosition=0.99; HOST.cars[3].speedKmh=6; HOST.cars[3].velocity={x=0,z=0}
   H.tick(HOST,3)
   -- Traversées répétées du double jaune à 108 km/h : deux infractions de temps delta (délai entre pénalités compris).
   local s=0.99
   for _=1,60*80 do s=s+30/10000/60; if s>1.045 then s=0.99 end; HOST.cars[0].splinePosition=s%1; H.tick(HOST,1/60); if #HOST.penaltyKinds>=2 then break end end
+  C.K.rejoinLap1Timed=timed
   assert(#HOST.penalties==1 and HOST.penaltyKinds[#HOST.penaltyKinds]==ac.PenaltyType.BlackFlag and #HOST.penaltyKinds==2,'gas cut, then black flag')
   local found=false; for _,m in ipairs(HOST.messages) do if m:find(L.messages.penaltyDq[1],1,true) then found=true end end
   assert(found,'black flag announced on screen')
@@ -3766,6 +3814,131 @@ return function(source)
   car.isInPitlane=true; car.speedKmh=60; H.tick(HOST,1)
   assert(HOST.speedLimits[1]>=C.K.unlimitedSpeed,'given back in the pit lane')
  end)
+ -- 2.0.8-test2h4 (course du pilote du 6 décembre, journal et replay AC_061226-171138 : Kim Burmeister accidentée après
+ -- l'arrivée du leader, l'app ne pilotant plus rien, ramenée deux fois à son stand par CSP (« ai_race.retirement: retired
+ -- car 1 will rejoin »), puis 4 min à 30 km/h en piste jusqu'à la fin du replay ; décision du pilote : garée au stand) :
+ -- session finie, IA pas encore arrivée posée d'un coup à son stand par le jeu : garée jusqu'à la fin de la session.
+ check('LOCK_FINISH_PARK_208 : apres l arrivee, IA posee a son stand par le jeu : garee jusqu a la fin de la session',function()
+  local e=race156(); H.tick(HOST,3)
+  HOST.cars[1].isRaceFinished=true; HOST.sim.isSessionFinished=true; H.tick(HOST,1)
+  assert(e.guard=='finished','session over')
+  -- Témoin : IA pas arrivée entrée d'elle-même dans la voie puis à son emplacement (aucun déplacement d'un coup).
+  local w=HOST.cars[3]; w.isInPitlane=true; w.speedKmh=40; H.tick(HOST,1); w.isInPit=true; w.speedKmh=0; w.velocity={x=0,z=0}; H.tick(HOST,6)
+  assert(not HOST.parked[3],'witness: drove into its box by itself, not parked')
+  -- Retrait de CSP : posée d'un coup à son stand.
+  local car=HOST.cars[2]; car.position={x=0,y=0,z=car.position.z+900}; car.isInPit=true; car.isInPitlane=true; car.speedKmh=0; car.velocity={x=0,z=0}
+  H.tick(HOST,0.5)
+  print(string.format('2.0.8 finish park: parked %s, witness %s, lines %d',tostring(HOST.parked[2]),tostring(HOST.parked[3]),lines156(e,'ramenee a son stand par le jeu')))
+  assert(HOST.parked[2]==true and lines156(e,'ramenee a son stand par le jeu')==1,'parked in its box, one line')
+  -- CSP la relâche (« will rejoin ») : elle reste garée ; la voiture arrivée ne l'est jamais.
+  H.tick(HOST,10)
+  assert(HOST.parked[2]==true and lines156(e,'ramenee a son stand par le jeu')==1 and not HOST.parked[1] and not HOST.parked[3],'kept parked until the end of the session, one line')
+  -- IA déjà arrivée, accidentée pendant son tour de décélération et posée à son stand : garée aussi.
+  local done=HOST.cars[1]; done.position={x=0,y=0,z=done.position.z+900}; done.isInPit=true; done.isInPitlane=true; done.speedKmh=0; done.velocity={x=0,z=0}
+  H.tick(HOST,0.5)
+  assert(HOST.parked[1]==true and lines156(e,'ramenee a son stand par le jeu')==2,'finished AI put back in its box: parked too')
+  -- Pause puis reprise : rien de relâché, aucune ligne de plus.
+  HOST.sim.isPaused=true; H.tick(HOST,1); HOST.sim.isPaused=false; H.tick(HOST,2)
+  assert(HOST.parked[1]==true and HOST.parked[2]==true and lines156(e,'ramenee a son stand par le jeu')==2,'pause: still parked, no new line')
+  -- Séance suivante : rendues au jeu.
+  HOST.sim.isSessionFinished=false; HOST.cars[1].isRaceFinished=false
+  for fn in pairs(HOST.sessions) do fn() end
+  HOST.sim.currentSessionIndex=HOST.sim.currentSessionIndex+1; HOST.sim.currentSessionTime=0; H.tick(HOST,2)
+  assert(not HOST.parked[1] and not HOST.parked[2],'next session: handed back to the game')
+ end)
+ check('LOCK_FINISH_PARK_208 témoin : course en cours, IA posée à son stand : jamais garée par cette règle',function()
+  local e=race156(); H.tick(HOST,3)
+  local car=HOST.cars[2]; car.position={x=0,y=0,z=car.position.z+900}; car.isInPit=true; car.isInPitlane=true; car.speedKmh=0; car.velocity={x=0,z=0}
+  H.tick(HOST,3)
+  assert(e.guard=='ready' and not HOST.parked[2] and lines156(e,'ramenee a son stand par le jeu')==0,'race still running: not parked')
+ end)
+ -- 2.0.8 (relecture de la test2h7, point 3) : garée après l'arrivée puis relâchée par le jeu (sortie de son emplacement,
+ -- plus garée) : ramenée à son stand et garée de nouveau, comme une IA abandonnée (avant : garée une seule fois, relâchée
+ -- elle repartait se traîner en piste).
+ check('LOCK_FINISH_PARK_RETURN_208 : apres l arrivee, IA garee puis relachee par le jeu : ramenee a son stand et garee de nouveau',function()
+  local e=race156(); H.tick(HOST,3)
+  HOST.cars[1].isRaceFinished=true; HOST.sim.isSessionFinished=true; H.tick(HOST,1)
+  local car=HOST.cars[2]; car.position={x=0,y=0,z=car.position.z+900}; car.isInPit=true; car.isInPitlane=true; car.speedKmh=0; car.velocity={x=0,z=0}
+  H.tick(HOST,0.5)
+  assert(HOST.parked[2]==true,'scene: parked in its box')
+  local tele=HOST.teleports
+  -- Relâchée : posée en piste, plus garée.
+  HOST.parked[2]=false; car.isInPit=false; car.isInPitlane=false; car.position={x=0,y=0,z=car.position.z-900}; car.speedKmh=30
+  H.tick(HOST,1)
+  print(string.format('2.0.8 finish park return: teleports %d, parked %s, lines %d',HOST.teleports-tele,tostring(HOST.parked[2]),lines156(e,'sortie de son stand, ramenee et garee')))
+  assert(HOST.teleports==tele+1 and lines156(e,'sortie de son stand, ramenee et garee')==1,'brought back to its box once, one line')
+  H.tick(HOST,4)
+  assert(HOST.parked[2]==true and HOST.teleports==tele+1,'parked again, no teleport loop')
+ end)
+ -- Relecture de la test2h8 (scénario du relecteur) : course finie derrière la voiture de sécurité (garde « ready », le
+ -- moteur conduit encore) : aucun garage après l'arrivée (la test2h8 garait, l'applicateur levait le garage à chaque image :
+ -- 60 poses et levées par seconde, IA relâchée jamais ramenée).
+ check('LOCK_FINISH_PARK_SC_FINAL_208 : arrivee derriere la voiture de securite, moteur encore actif : aucun garage apres l arrivee',function()
+  local e=race156(); H.tick(HOST,3)
+  local inc=e.incidents; inc.scFinal=nil
+  setmetatable(inc,{__index=function(_,k) if k=='scFinal' then return true end end,__newindex=function(t,k,v) if k~='scFinal' then rawset(t,k,v) end end})
+  local orig=physics.setAINoInput; local writes=0
+  local ok,err=pcall(function()
+   HOST.cars[1].isRaceFinished=true; HOST.sim.isSessionFinished=true; H.tick(HOST,1)
+   assert(e.guard=='ready','scene: neutralised finish, engine still driving ('..tostring(e.guard)..')')
+   physics.setAINoInput=function(i,v) writes=writes+1; return orig(i,v) end
+   local car=HOST.cars[2]; car.isRaceFinished=true; car.position={x=0,y=0,z=car.position.z+900}; car.isInPit=true; car.isInPitlane=true; car.speedKmh=0; car.velocity={x=0,z=0}
+   H.tick(HOST,1.5)
+   -- Fenêtre plus longue que K.finishParkWindow : l'IA notée reste à garer.
+   H.tick(HOST,C.K.finishParkWindow+1)
+  end)
+  physics.setAINoInput=orig; setmetatable(inc,nil); inc.scFinal=false
+  assert(ok,err)
+  print(string.format('2.0.8 neutralised finish: park writes %d, parked %s, lines %d',writes,tostring(HOST.parked[2]),lines156(e,'ramenee a son stand par le jeu')))
+  assert(writes==0 and not HOST.parked[2] and lines156(e,'ramenee a son stand par le jeu')==0,'no after-finish parking while the engine still drives')
+  -- Fin de la fenêtre (garde « finished ») : l'IA arrivée posée à son stand pendant la fenêtre est garée, une ligne.
+  H.tick(HOST,1)
+  assert(e.guard=='finished','scene: window over ('..tostring(e.guard)..')')
+  print(string.format('2.0.8 neutralised finish, window over: parked %s, lines %d',tostring(HOST.parked[2]),lines156(e,'ramenee a son stand par le jeu')))
+  assert(HOST.parked[2]==true and lines156(e,'ramenee a son stand par le jeu')==1,'parked once the window is over')
+ end)
+ -- Relecture de la test2h8 (point 2 du relecteur) : pendant cette fenêtre, une IA pas encore arrivée posée à son stand
+ -- (dépannage du moteur, retrait du jeu) n'est jamais notée ni gardée à son stand à la fin de la fenêtre.
+ check('LOCK_FINISH_PARK_NOT_FINISHED_208 : arrivee neutralisee, IA pas encore arrivee posee a son stand : jamais gardee',function()
+  local e=race156(); H.tick(HOST,3)
+  local inc=e.incidents; inc.scFinal=nil
+  setmetatable(inc,{__index=function(_,k) if k=='scFinal' then return true end end,__newindex=function(t,k,v) if k~='scFinal' then rawset(t,k,v) end end})
+  local ok,err=pcall(function()
+   HOST.cars[1].isRaceFinished=true; HOST.sim.isSessionFinished=true; H.tick(HOST,1)
+   assert(e.guard=='ready','scene: neutralised finish, engine still driving ('..tostring(e.guard)..')')
+   local car=HOST.cars[2]; car.isRaceFinished=false; car.position={x=0,y=0,z=car.position.z+900}; car.isInPit=true; car.isInPitlane=true; car.speedKmh=0; car.velocity={x=0,z=0}
+   H.tick(HOST,1.5)
+  end)
+  setmetatable(inc,nil); inc.scFinal=false
+  assert(ok,err)
+  H.tick(HOST,1)
+  assert(e.guard=='finished','scene: window over ('..tostring(e.guard)..')')
+  print(string.format('2.0.8 neutralised finish, car not finished: parked %s, lines %d',tostring(HOST.parked[2]),lines156(e,'ramenee a son stand par le jeu')))
+  assert(not HOST.parked[2] and lines156(e,'ramenee a son stand par le jeu')==0,'never held')
+ end)
+ -- Dernière relecture de la test2h8 : témoins de la fenêtre d'arrivée neutralisée : une IA arrivée qui entre seule à son
+ -- stand (sans saut, cas ordinaire de toute arrivée) n'est jamais garée ; une IA posée par le jeu qui en ressort pendant la
+ -- fenêtre est oubliée (jamais garée en y revenant plus tard par la voie des stands).
+ check('LOCK_FINISH_PARK_SC_FINAL_208 temoins : arrivee neutralisee, IA entree seule ou ressortie de son stand : jamais garee',function()
+  local e=race156(); H.tick(HOST,3)
+  local inc=e.incidents; inc.scFinal=nil
+  setmetatable(inc,{__index=function(_,k) if k=='scFinal' then return true end end,__newindex=function(t,k,v) if k~='scFinal' then rawset(t,k,v) end end})
+  local ok,err=pcall(function()
+   HOST.cars[1].isRaceFinished=true; HOST.sim.isSessionFinished=true; H.tick(HOST,1)
+   assert(e.guard=='ready','scene: neutralised finish, engine still driving ('..tostring(e.guard)..')')
+   local own=HOST.cars[3]; own.isRaceFinished=true; own.isInPit=true; own.isInPitlane=true; own.speedKmh=0; own.velocity={x=0,z=0}
+   local car=HOST.cars[2]; car.isRaceFinished=true; car.position={x=0,y=0,z=car.position.z+900}; car.isInPit=true; car.isInPitlane=true; car.speedKmh=0; car.velocity={x=0,z=0}
+   H.tick(HOST,1)
+   car.isInPit=false; H.tick(HOST,C.K.finishParkWindow+1)
+  end)
+  setmetatable(inc,nil); inc.scFinal=false
+  assert(ok,err)
+  H.tick(HOST,1)
+  assert(e.guard=='finished','scene: window over ('..tostring(e.guard)..')')
+  HOST.cars[2].isInPit=true; H.tick(HOST,1.5)
+  print(string.format('2.0.8 neutralised finish witnesses: own entry parked %s, left and back parked %s, lines %d',tostring(HOST.parked[3]),tostring(HOST.parked[2]),lines156(e,'ramenee a son stand par le jeu')))
+  assert(not HOST.parked[3] and not HOST.parked[2] and lines156(e,'ramenee a son stand par le jeu')==0,'never parked')
+ end)
  -- Beta 1.63 (demande du pilote) : IA accidentée qui peut rouler : redémarrage demandé, pas de dépannage pendant ses
  -- essais ; moteur cassé : « ne peut plus rouler », dépannée comme avant.
  check('1.63 : IA accidentée qui peut rouler : redémarrage, pas de dépannage ; moteur cassé : dépannée',function()
@@ -3782,6 +3955,42 @@ return function(source)
   car.engineLifeLeft=0; H.tick(HOST,40)
   assert(lines156(e,'IA accidentee ne peut plus rouler: moteur casse')==1,'reason logged once')
   assert(HOST.teleports>tele,'towed once it cannot go on')
+ end)
+ -- 2.0.8-test2h12 (courses du pilote des 6 et 7 décembre : moteurs d'IA cassés sans choc à Madrid et Monaco ; décision
+ -- du pilote du 7 décembre : diagnostic d'abord) : chaque baisse d'au moins K.engineDiagStep de la vie du moteur d'une IA
+ -- est écrite au journal avec le régime, le plus haut régime récent et le limiteur ; petites baisses et baisses
+ -- rapprochées regroupées, la casse toujours écrite ; ni le joueur ni une voiture dont CSP ne donne pas ces champs ;
+ -- rien d'autre n'est commandé.
+ check('2.0.8 diagnostic des moteurs d IA : baisses de la vie du moteur au journal, rien d autre',function()
+  local e=race156(); H.tick(HOST,3)
+  local function last() local m; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find('moteur IA:',1,true) then m=r.message end end return m end
+  local car=HOST.cars[2]; car.engineLifeLeft=1000; car.rpm=11500; car.rpmLimiter=12000
+  local player=HOST.cars[0]; player.engineLifeLeft=1000
+  H.tick(HOST,1)
+  assert(lines156(e,'moteur IA:')==0,'new engine: no line')
+  local stops,limits,teleports=HOST.stops[2],HOST.speedLimits[2],HOST.teleports
+  car.rpm=12400; H.tick(HOST,0.5); car.rpm=9000; car.engineLifeLeft=900; player.engineLifeLeft=400; H.tick(HOST,0.5)
+  print('2.0.8 engine diagnostic: '..tostring(last()))
+  assert(lines156(e,'moteur IA:')==1 and last():find('vie 1000 -> 900',1,true) and last():find('max 12400',1,true) and last():find('limiteur 12000',1,true),'one line with the peak rpm and the limiter')
+  car.engineLifeLeft=880; H.tick(HOST,3)
+  assert(lines156(e,'moteur IA:')==1,'small drop: no line')
+  car.engineLifeLeft=840; H.tick(HOST,0.5)
+  assert(lines156(e,'moteur IA:')==2 and last():find('vie 900 -> 840',1,true),'drop since the last line')
+  car.engineLifeLeft=780; H.tick(HOST,0.3)
+  assert(lines156(e,'moteur IA:')==2,'close drops grouped')
+  car.engineLifeLeft=30; H.tick(HOST,0.3)
+  assert(lines156(e,'moteur IA:')==3 and last():find('vie 840 -> 30',1,true),'the failure always written')
+  assert(HOST.stops[2]==stops and HOST.speedLimits[2]==limits and HOST.teleports==teleports,'nothing commanded by the diagnostic')
+  -- Réparée (vie qui remonte) : nouvelle référence, pas de ligne.
+  car.engineLifeLeft=1000; H.tick(HOST,3)
+  assert(lines156(e,'moteur IA:')==3,'repair: new reference, no line')
+  -- CSP sans ces champs : voiture toujours lue, aucune ligne.
+  local other=HOST.cars[3]; other.engineLifeLeft=1000; H.tick(HOST,1)
+  setmetatable(other,{__index=function(_,k) if k=='engineLifeLeft' or k=='rpm' or k=='rpmLimiter' then error('no member named '..k) end end})
+  other.engineLifeLeft=nil; local errors=e.frame.errors; H.tick(HOST,3)
+  assert(e.frame.cars[4].valid and e.frame.errors==errors and e.frame.cars[4].engineLeft==-1,'missing fields: car still read, diagnostic silent')
+  assert(lines156(e,'moteur IA:')==3,'never the player, never a car without the fields')
+  setmetatable(other,nil)
  end)
  check('1.58 : en course, dans la voie des stands, la demande d arrêt de l app est gardée',function()
   local e=race156(); H.tick(HOST,3)
@@ -6193,6 +6402,155 @@ return function(source)
   for k,v in pairs(saved) do p[k]=v end; E.changed(e); H.tick(HOST,1)
   assert(e.guard=='ready' and lines(mode)==1,'no mode line for sections ticked again ('..lines(mode)..')')
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.0.8 : aspiration faite par l'app branchée dans la boucle (src/applier.lua M.towPush, AdvancedIA.lua) : structure
+ -- partagée reprise au chargement (clé d'instance 0), écrite à chaque image d'une course gérée, tâche arrêtée au
+ -- déchargement ; sans tâche physique dans CSP, aucune structure ouverte.
+ check('2.0.8 : aspiration faite par l app reprise au chargement, ecrite en course, arretee au dechargement',function()
+  local T=require('src/towpush'); local w0,s0=T.write,T.stop
+  local connected,writes,wants,stops={},0,0,0
+  local SI={key=function(v) return {kind='key',value=v} end,int32=function() return {kind='int32'} end,float=function() return {kind='float'} end,array=function(e,n) return {kind='array',size=n} end}
+  local function make(layout) local o={}; for name,f in pairs(layout) do if f.kind=='array' then local a={}; for i=0,f.size-1 do a[i]=0 end; o[name]=a elseif f.kind~='key' then o[name]=0 end end; o._key=layout.key.value; return o end
+  local saved={ac.connect,ac.StructItem,physics.startPhysicsWorker}
+  local ok,err=pcall(function()
+   T.write=function(...) writes=writes+1; if select(6,...) then wants=wants+1 end; return w0(...) end
+   T.stop=function(...) stops=stops+1; return s0(...) end
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3
+   ac.StructItem=SI; ac.connect=function(layout) local o=make(layout); o.instance=99; connected[#connected+1]=o; return o end
+   physics.startPhysicsWorker=function() end
+   assert(loadstring(source))()
+   assert(#connected==1 and connected[1]._key=='AdvancedIA.TowPush.v1' and connected[1].instance==0,'claimed at load: instance 0')
+   writes,wants,stops=0,0,0 -- l'instance précédente (cas d'avant) a pu être déchargée après la pose des compteurs
+   H.tick(HOST,3)
+   assert(writes>0 and wants>0,'written every frame of a managed race ('..writes..', '..wants..')')
+   HUMANAI.release()
+   assert(stops==1 and connected[1].instance==0,'stopped at unload')
+   -- Sans tâche physique : aucune structure.
+   physics.startPhysicsWorker=nil; connected={}
+   HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,1)
+   assert(#connected==0,'no physics worker in CSP: nothing opened')
+   HUMANAI.release()
+  end)
+  T.write,T.stop=w0,s0; ac.connect,ac.StructItem,physics.startPhysicsWorker=saved[1],saved[2],saved[3]
+  assert(ok,err)
+ end)
+ -- 2.0.8 (relecture du 5 décembre au soir, tour 1, relecteur A) : aspiration écrite après update() et protégée. Pause,
+ -- app coupée : forces remises à 0, sans battement ; erreur dans l'écriture : aspiration coupée seule (une ligne WARN),
+ -- jamais le moteur (avant : forces laissées dans la structure jusqu'à l'arrêt de la tâche, erreur = panique de l'app).
+ check('LOCK_TOW_WRITE_ISOLATED_208 aspiration remise a 0 hors course geree, erreur sans panique',function()
+  local T=require('src/towpush'); local w0=T.write
+  local connected={}
+  local SI={key=function(v) return {kind='key',value=v} end,int32=function() return {kind='int32'} end,float=function() return {kind='float'} end,array=function(e,n) return {kind='array',size=n} end}
+  local function make(layout) local o={}; for name,f in pairs(layout) do if f.kind=='array' then local a={}; for i=0,f.size-1 do a[i]=0 end; o[name]=a elseif f.kind~='key' then o[name]=0 end end; return o end
+  local saved={ac.connect,ac.StructItem,physics.startPhysicsWorker}
+  local ok,err=pcall(function()
+   if HUMANAI then HUMANAI.release() end
+   HOST=H.create(true); HOST.sim.raceSessionType=3
+   ac.StructItem=SI; ac.connect=function(layout) local o=make(layout); connected[#connected+1]=o; return o end
+   physics.startPhysicsWorker=function() end
+   assert(loadstring(source))()
+   H.tick(HOST,2)
+   local d=connected[1]; local tow=HUMANAI.host.tow
+   assert(d and tow and not HUMANAI.engine.panic,'scene: structure claimed, race running')
+   -- Dernière image : poussée écrite sur la voiture d'indice 2, tâche lancée.
+   d.fx[2]=0; d.fz[2]=455; tow.any=true; tow.state='running'
+   local beat=d.beat
+   HOST.sim.isPaused=true; H.tick(HOST,1); HOST.sim.isPaused=false
+   assert(d.fz[2]==0 and d.beat==beat,'pause: forces cleared, no heartbeat (fz '..d.fz[2]..', beat '..(d.beat-beat)..')')
+   d.fz[2]=455; tow.any=true; beat=d.beat
+   HUMANAI.engine.g.enabled=false; H.tick(HOST,1)
+   assert(d.fz[2]==0 and d.beat==beat,'app off: forces cleared, no heartbeat')
+   HUMANAI.engine.g.enabled=true; H.tick(HOST,1)
+   -- Erreur dans update() après la décision de l'image (host.towWant déjà posé, ran faux) : forces remises à 0, sans battement.
+   local A=require('src/applier'); local save0=A.save
+   d.fz[2]=455; tow.any=true; beat=d.beat
+   A.save=function() error('test: update failure') end
+   local okU=pcall(script.update,1/60); A.save=save0
+   assert(okU and HUMANAI.engine.panic and HUMANAI.host.towWant==true,'scene: error inside update() after the tow decision')
+   assert(d.fz[2]==0 and d.beat==beat,'error in update(): forces cleared, no heartbeat')
+   HUMANAI.engine.errors=0; HUMANAI.engine.panic=false; E.reset(HUMANAI.engine,HUMANAI.engine.time,true); H.tick(HOST,1)
+   -- Erreur dans l'écriture : forces remises à 0 et clé d'instance changée (tâche arrêtée).
+   d.fz[2]=455; tow.any=true; d.instance=77; tow.instance=77
+   T.write=function() error('tow write failure') end
+   H.tick(HOST,0.2)
+   T.write=w0
+   assert(not HUMANAI.engine.panic,'error in the tow write: no panic')
+   assert(HUMANAI.host.tow==nil,'error in the tow write: tow cut')
+   assert(d.fz[2]==0 and d.instance==0,'error in the tow write: forces cleared, worker stopped (fz '..d.fz[2]..', instance '..d.instance..')')
+   local found=0; local q=HUMANAI.engine.log
+   for k=1,q.limit do local r=q[k]; if r and type(r.message)=='string' and r.message:find('aspiration de l app: tache physique arretee: ',1,true) and r.message:find('tow write failure',1,true) then found=found+1 end end
+   assert(found==1,'one WARN line ('..found..')')
+   HUMANAI.release()
+  end)
+  T.write=w0; ac.connect,ac.StructItem,physics.startPhysicsWorker=saved[1],saved[2],saved[3]
+  assert(ok,err)
+ end)
+ -- 2.0.8 (demandes du pilote du 6 décembre) : section WHK Racing, bloc compact de l'Accueil sous les préréglages
+ -- personnels, plus dans les Réglages ; logo, textes des deux langues, deux boutons vers Patreon, tuiles des deux autres apps publiées vers leur
+ -- page Overtake, celle de l'app sans lien, aucune app non publiée ; rien ne s'ouvre sans clic ; réglages inchangés.
+ check('2.0.8 section WHK Racing',function()
+  local U=require('src/ui')
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=900,y=3000}
+  HOST.files['local/whk.png']='png'
+  local opened={}; local saved=os.openURL; os.openURL=function(url) opened[#opened+1]=url end
+  local ok,err=pcall(function()
+   assert(loadstring(source))(); H.tick(HOST,0.5); pause(true); H.tick(HOST,0.1)
+   redraw(); if require('src/locale').current~='fr' then press('lang_fr') end
+   local v=HUMANAI.panel; local e=HUMANAI.engine
+   assert(e.frame and e.frame.paused==true and e.frame.cars[e.frame.player].kmh>50,'paused with the car at speed: links allowed')
+   -- Plus dans la barre des Réglages (décision du pilote du 6 décembre) : bloc de l'Accueil seulement.
+   go('settings'); redraw()
+   assert(drawn('cat_overlay') and not drawn('cat_whk') and not drawn('whk_patreon') and #opened==0,'not in the settings')
+   -- Réglages (cinq profils et options globales) aplatis en texte, clés triées.
+   local function flat(src)
+    local out={}
+    local function walk(x,path,depth)
+     if type(x)~='table' then out[#out+1]=path..'='..tostring(x); return end
+     if depth>4 then return end
+     local keys={}; for k in pairs(x) do keys[#keys+1]=tostring(k) end; table.sort(keys)
+     for _,k in ipairs(keys) do local val=x[k]; if val==nil then val=x[tonumber(k)] end; walk(val,path..'.'..k,depth+1) end
+    end
+    walk(src,'',0); return table.concat(out,'\n')
+   end
+   local before=flat({profiles=e.profiles,g=e.g})
+   HOST.images=0; go('home'); redraw()
+   assert(U.where(v)=='home' and drawn('save_preset'),'home tab')
+   assert((HOST.images or 0)>0,'logo drawn')
+   assert(drawnText('WHK') and drawnText('RACING') and drawnText(L.whkTagline) and drawnText(L.whkQuestion) and drawnText(L.whkDiscover),'texts')
+   assert(drawnText('AdvancedIA') and drawnText('SetupLab') and drawnText('SpotterEngineer') and drawnText(W.upper(L.whkThisApp)),'three app tiles, this one marked')
+   for _,t in ipairs(HOST.drawnTexts) do assert(not t:find('SuperHUD',1,true),'unpublished app never named') end
+   assert(drawn('whk_patreon') and drawn('whk_follow') and drawn('whk_app_SetupLab') and drawn('whk_app_SpotterEngineer'),'links')
+   assert(not drawn('whk_app_AdvancedIA'),'this app: no link')
+   assert(#opened==0,'nothing opened by drawing')
+   press('whk_patreon'); assert(opened[1]=='https://www.patreon.com/cw/WHKRacing','support button: Patreon')
+   press('whk_follow'); assert(opened[2]=='https://www.patreon.com/cw/WHKRacing','follow button: Patreon')
+   press('whk_app_SetupLab'); assert(opened[3]=='https://www.overtake.gg/downloads/87820/','tile: SetupLab Overtake page')
+   press('whk_app_SpotterEngineer'); assert(opened[4]=='https://www.overtake.gg/downloads/88783/','tile: SpotterEngineer Overtake page')
+   assert(#opened==4,'one page per click')
+   assert(require('src/applier').openURL('http://example.com')==false and require('src/applier').openURL(nil)==false and #opened==4,'https pages only')
+   assert(flat({profiles=e.profiles,g=e.g})==before,'settings unchanged')
+   -- En roulant (ni pause ni menu, joueur à 120 km/h) : boutons grisés, tuiles sans lien, raison affichée ; arrêté : liens
+   -- de nouveau ouverts (décision du pilote du 6 décembre, comme SetupLab).
+   local fr=e.frame; assert(fr and fr.cars and (fr.player or 0)>0,'player read')
+   local pl=fr.cars[fr.player]; local paused,menu,kmh=fr.paused,fr.menu,pl.kmh
+   fr.paused=false; fr.menu=false; pl.kmh=120; redraw()
+   assert(drawnText(L.whkStop) and drawn('whk_patreon') and not drawn('whk_app_SetupLab') and not drawn('whk_app_SpotterEngineer'),'moving: reason shown, tiles without link')
+   press('whk_patreon'); press('whk_follow'); assert(#opened==4,'moving: nothing opened')
+   pl.kmh=0.5; redraw(); assert(not drawnText(L.whkStop) and drawn('whk_app_SetupLab'),'stopped on track: links back')
+   press('whk_patreon'); assert(#opened==5,'stopped: opened')
+   fr.paused,fr.menu,pl.kmh=paused,menu,kmh; redraw()
+   -- Anglais : mêmes éléments, textes traduits.
+   press('lang_en'); redraw()
+   local EN=require('src/lang_en')
+   assert(EN.whkStop and drawnText(EN.whkQuestion) and drawnText(EN.whkTagline) and drawn('whk_patreon'),'English')
+   press('lang_fr'); redraw()
+   -- Fenêtre par défaut : le bloc est sous les préréglages personnels, atteint en faisant défiler la colonne de droite.
+   HOST.space={x=900,y=700}; redraw(); v.scrolls.home=1e6; redraw()
+   assert(drawn('whk_patreon') and drawnText('AdvancedIA') and drawnText('SpotterEngineer'),'default window: block reached by scrolling')
+  end)
+  os.openURL=saved; HUMANAI.release()
+  assert(ok,err)
  end)
  C.globalDefaults.presetBySession=presetDefault; C.K.signConfirm=signConfirm
  return results

@@ -14,8 +14,14 @@ assert 'SETUP' in manifest['WINDOW_0']['FLAGS'].split(',') and manifest['WINDOW_
 # Beta 1.45 : ni fond ni marge de CSP autour de la fenêtre (plus de cadre gris), comme SetupLab ; l'app peint tout.
 assert 'NO_BACKGROUND' in manifest['WINDOW_0']['FLAGS'].split(',') and manifest['WINDOW_0'].get('PADDING')=='0,0'
 assert 'background_color' not in manifest['WINDOW_0']
-# Overlay en jeu : plus une fenêtre d'app (Beta 1.25), la fenêtre de réglages reste la seule.
-assert not manifest.has_section('WINDOW_1')
+# Overlay en jeu : plus une fenêtre d'app (Beta 1.25). 2.0.8-test2g (gorrygorry2007 sur Overtake, décision du pilote du
+# 6 décembre) : seconde fenêtre de réglages, sans SETUP, pour la barre des apps en jeu (une fenêtre SETUP n'y est pas
+# proposée), même apparence que la fenêtre principale ; aucune autre fenêtre.
+game=manifest['WINDOW_1']
+assert game['ID']=='game' and game['FUNCTION_MAIN']=='HUMANAI__GAME' and game.get('PADDING')=='0,0' and 'background_color' not in game
+flags=game['FLAGS'].split(',')
+assert 'MAIN' in flags and 'SETUP' not in flags and 'NO_TITLE_BAR' in flags and 'NO_BACKGROUND' in flags and game.get('GROUP') is None
+assert not manifest.has_section('WINDOW_2')
 lua.execute("rawset(_G,'HOST',false)")
 import os
 if os.environ.get('INT_FILTER'): lua.execute("rawset(_G,'INT_FILTER',...)", os.environ['INT_FILTER'])

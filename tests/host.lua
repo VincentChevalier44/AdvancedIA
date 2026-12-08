@@ -41,7 +41,13 @@ function M.create(native110,options)
  ac.CSPModuleID={GUI='gui'}
  -- Fenêtres d'apps : taille de la fenêtre de réglages, redimensionnements comptés.
  h.mainWindow={x=1000,y=780}; h.resizes=0
- ac.accessAppWindow=function(name) if name~='IMGUI_LUA_AdvancedIA_main' then return nil end
+ -- 2.0.8-test2g : fenêtre de la barre des apps en jeu (WINDOW_1 « game »), comptée à part.
+ h.gameWindow={x=1000,y=780}; h.gameResizes=0
+ ac.accessAppWindow=function(name)
+  if name=='IMGUI_LUA_AdvancedIA_game' then
+   return {size=function() return {x=h.gameWindow.x,y=h.gameWindow.y} end,resize=function(_,v) h.gameResizes=h.gameResizes+1; h.gameWindow={x=v.x,y=v.y} end}
+  end
+  if name~='IMGUI_LUA_AdvancedIA_main' then return nil end
   return {size=function() return {x=h.mainWindow.x,y=h.mainWindow.y} end,resize=function(_,v) h.resizes=h.resizes+1; h.mainWindow={x=v.x,y=v.y} end} end
  -- Options de gui.ini telles que CSP les applique (Beta 1.40 : aussi HIDE_SYSTEM_MESSAGES) ; h.guiWatchers : relecture.
  ac.INIConfig={cspModule=function(id) assert(id=='gui'); return {get=function(_,section,key,fallback)

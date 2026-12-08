@@ -532,7 +532,7 @@ local function throttle(t,e,frame,i,a,c,cmd,now,dt)
   end
  end
  if c.cutLimit>target then c.cutLimit=max(target,c.cutLimit-K.sanCutRampDown*dt) else c.cutLimit=min(target,c.cutLimit+K.sanCutRampUp*dt) end
- if c.cutLimit<1 then cmd.throttleLimit=min(cmd.throttleLimit,c.cutLimit) end
+ if c.cutLimit<1 then cmd.throttleLimit=min(cmd.throttleLimit,c.cutLimit); cmd.towPush=0 end -- 2.0.8 (relecture G) : pas d'aspiration de l'app pendant la coupure
 end
 local function wrongWay(t,e,frame,i,a,c,now,dt)
  local p=e.run

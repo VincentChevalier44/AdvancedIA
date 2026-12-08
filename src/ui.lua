@@ -162,7 +162,7 @@ end
 -- Polices de l'app et icône de l'en-tête : cherchées une seule fois, par la fenêtre ou par l'overlay.
 local function fontsOnce(v)
  if v.fontsChecked then return end
- v.fontsChecked=true; W.setFonts(Adapter.fontDir(v.host)); v.logo=Adapter.appFile('icon.png')
+ v.fontsChecked=true; W.setFonts(Adapter.fontDir(v.host)); v.logo=Adapter.appFile('icon.png'); v.whkLogo=Adapter.appFile('whk.png')
 end
 local function mark(v) Engine.changed(v.e); v.dirty() end
 -- Entier groupé par milliers (séparateur de la langue), pour la taille du journal.
@@ -262,6 +262,13 @@ end
 local tabs={'home','settings','rules','diagnostic'}
 local sidebar={{'drive','general','human','lateral','start'},{'traffic','yield','blue','flash','overtake','traffic'},
  {'race','accidents','sanctions','strategy','lights','endurance','weather'},{'advanced','globals','overlay'}}
+-- 2.0.8 (demandes du pilote du 6 décembre) : section WHK Racing, la même dans chaque app de WHK Racing, au thème de
+-- l'app ; bloc compact de l'Accueil, colonne de droite, sous les préréglages personnels ; jamais ouverte seule. Tuiles
+-- des apps publiées (trois : décision du pilote rapportée par SetupLab le 6 décembre), page Overtake confirmée par leur
+-- session ; celle-ci marquée « Cette app », sans lien.
+D.whkPatreon='https://www.patreon.com/cw/WHKRacing'
+D.whkApps={{name='AdvancedIA',self=true},{name='SetupLab',url='https://www.overtake.gg/downloads/87820/'},{name='SpotterEngineer',url='https://www.overtake.gg/downloads/88783/'}}
+local function openUrl(url) Adapter.openURL(url) end
 D.languageOrder={'fr','en'}
 D.languageLabels={fr='FR',en='EN'}
 local HEADER=84
@@ -1523,6 +1530,68 @@ local function kpi(x,y,w,label,value,warn,dot,mono,live)
 end
 -- Accueil (refonte Racing 26) : à gauche la session et les préréglages intégrés ; à droite l'état en direct, les points
 -- à vérifier et les préréglages personnels. Deux colonnes qui défilent chacune à la molette.
+-- Liens ouverts voiture arrêtée seulement (règle commune avec SetupLab, décision du pilote du 6 décembre) : pause, menu,
+-- aucune séance lue, ou voiture du joueur à moins de 1 km/h ; sinon boutons grisés et tuiles sans lien, avec la raison.
+D.whkStopped=function(e)
+ local frame=e and e.frame
+ if frame==nil or frame.paused==true or frame.menu==true then return true end
+ local slot=(frame.player or 0)>0 and frame.player or frame.lightPlayer or 0
+ local player=slot>0 and frame.cars and frame.cars[slot] or nil
+ return player==nil or (tonumber(player.kmh) or 99)<1
+end
+local function whkFlag(x,y,col) W.rect(x,y,1.6,12,col); W.quad(x+1.6,y,x+9,y+1.5,x+9,y+6,x+1.6,y+5,col) end
+-- Bloc WHK Racing de l'Accueil (compact) : logo, WHK (blanc) RACING (cyan) comme la marque de l'en-tête, devise, trait,
+-- question, appel au soutien, deux boutons vers Patreon, trois tuiles d'apps sur une ligne. Hauteur calculée d'avance ;
+-- renvoie le bas du bloc.
+local function whkBlock(v,x,y,w)
+ local c=W.colors(); local tips=v.tips.ui
+ local ix=x+12; local iw=w-24
+ local stopped=D.whkStopped(v.e)
+ local ph=#W.lines(L.whkPitch,iw,12)*W.lineHeight(12)
+ local th=32
+ local h=65+18+ph+8+(stopped and 0 or 20)+34+30+16+th+12
+ W.panel(x,y,w,h)
+ local ty=y+10; local lx=ix
+ if v.whkLogo and callable(ui.drawImage) then
+  if W.visible(ty,40) then pcall(ui.drawImage,v.whkLogo,W.point(ix,ty),W.point(ix+40,ty+40)) end
+  lx=ix+50
+ end
+ if W.visible(ty+2,24) then W.text('WHK',lx,ty+2,20,c.text,'display'); W.text('RACING',lx+W.width('WHK ',20,'display'),ty+2,20,c.cyan,'display') end
+ if W.visible(ty+26,14) then W.text(L.whkTagline,lx,ty+26,12,c.soft) end
+ if W.visible(ty+46,1) then W.rect(ix,ty+46,iw,1,c.rule) end
+ ty=ty+55
+ if W.visible(ty,16) then W.text(L.whkQuestion,ix,ty,13,c.text,'sb') end
+ ty=ty+18
+ W.paragraph(L.whkPitch,ix,ty,iw,12,c.label)
+ ty=ty+ph+8
+ if not stopped then
+  if W.visible(ty,14) then W.text(L.whkStop,ix,ty,12,c.warn,'sb') end
+  ty=ty+20
+ end
+ if W.visible(ty,28) and W.button('whk_patreon',L.whkSupport,ix,ty,iw,28,false,tips.whkSupport,stopped and 'primary' or 'disabled','heart') then openUrl(D.whkPatreon) end
+ ty=ty+34
+ if W.visible(ty,24) and W.button('whk_follow',L.whkFollow,ix,ty,iw,24,false,tips.whkFollow,stopped and 'outline' or 'disabled') then openUrl(D.whkPatreon) end
+ ty=ty+30
+ if W.visible(ty,14) then W.text(L.whkDiscover,ix+(iw-W.width(L.whkDiscover,11))/2,ty,11,c.label) end
+ ty=ty+16
+ local n=#D.whkApps; local tw=(iw-6*(n-1))/n
+ for i,app in ipairs(D.whkApps) do
+  local tx=ix+(i-1)*(tw+6)
+  if W.visible(ty,th) then
+   if app.url and stopped then
+    if W.row(idOf('whk_app_',app.name),tx,ty,tw,th,false,tips.whkApp) then openUrl(app.url) end
+   else W.rect(tx,ty,tw,th,c.block) end
+   whkFlag(tx+9,ty+(app.self and 5 or (th-12)/2),c.cyan)
+   -- Nom réduit (12 à 10) plutôt que coupé dans les tuiles étroites.
+   local ns=W.shrink(app.name,tw-30,12,10,'sb')
+   if app.self then
+    W.cell(app.name,tx+24,ty+3+(12-ns)*0.5,tw-30,ns,c.text,'sb')
+    W.cell(W.upper(L.whkThisApp),tx+24,ty+18,tw-30,10,c.cyanText,'cond')
+   else W.cell(app.name,tx+24,ty+(th-15)/2+(12-ns)*0.5,tw-30,ns,c.text,'sb') end
+  end
+ end
+ return y+h
+end
 local function homeTab(v,e,host)
  local c=W.colors(); local view=v.view; local p=e.profiles[view]
  local fw,fh=W.frame().w,W.frame().h
@@ -1867,6 +1936,8 @@ local function homeTab(v,e,host)
  y=y+8
  -- Hauteur du panneau gardée pour son fond à l'image suivante (il dépend de la liste et des messages).
  v.customPanelH=y-py
+ -- 2.0.8 (décision du pilote du 6 décembre) : section WHK Racing, compacte, sous les préréglages personnels.
+ y=whkBlock(v,x,y+GAP,w)
  W.clip(); v.contentHeights.home=y+offset-top+GAP
 end
 -- Partie droite des onglets Réglages et Règles de course : titre, puces, réinitialisation, description, état, puis les

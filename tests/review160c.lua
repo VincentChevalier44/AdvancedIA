@@ -19,9 +19,11 @@ local function scene(profile,key,on,cars)
 end
 -- Virage tenu (rotation forte) puis sortie pied au plancher ; renvoie le plafond à la première image de la sortie et
 -- le nombre d'images avant le retour à 1.
+-- 2.0.8-test2g (décision du pilote du 6 décembre, questionnaire 5) : virage pris pied levé (0,3), à fond à la sortie
+-- (avant : à fond dans le virage ; une courbe prise à fond n'a plus de rampe, verrou LOCK_EXIT_RAMP_FLAT_CURVE_208).
 local function exit(e,f,i)
- local a=f.cars[i]; a.gas=1; a.brake=0
- a.yawRate=1; F.tick(e,f,1); a.yawRate=0
+ local a=f.cars[i]; a.gas=0.3; a.brake=0
+ a.yawRate=1; F.tick(e,f,1); a.yawRate=0; a.gas=1
  F.tick(e,f,1/60)
  local first=e.commands[i].throttleLimit; local frames=0; local last=first
  while e.commands[i].throttleLimit<1 and frames<600 do
@@ -110,7 +112,8 @@ tests.EXIT_RAMP_SKIPPED_160C=function()
  assert(e.commands[2].throttleLimit==1 and e.stats.exitRamp==nil,'only a car on the throttle is ramped')
  -- Virage trop court : pas de rampe.
  e,f=scene('C','fineInputs',true)
- a=f.cars[2]; a.yawRate=1; F.tick(e,f,K.exitMinCorner-0.2); a.yawRate=0; F.tick(e,f,1/60)
+ -- 2.0.8-test2g : virage pied levé (0,3) : seul le virage trop court empêche la rampe.
+ a=f.cars[2]; a.gas=0.3; a.yawRate=1; F.tick(e,f,K.exitMinCorner-0.2); a.yawRate=0; a.gas=1; F.tick(e,f,1/60)
  assert(e.commands[2].throttleLimit==1 and e.stats.exitRamp==nil,'corner too short')
 end
 tests.EXIT_RAMP_REAR_160C=function()
@@ -119,7 +122,8 @@ tests.EXIT_RAMP_REAR_160C=function()
  e.states[2].persona.style=1; F.place(f,3,f.cars[2].z-4.4-4,f.cars[2].kmh); e.states[2].nextPerception=0
  -- Le régulateur sans coup de frein (src/rear.lua, pour tous) étale en plus la baisse du plafond : il descend en
  -- douceur, jamais sous K.exitFromRear, puis revient à 1.
- local a=f.cars[2]; a.gas=1; a.brake=0; a.yawRate=1; F.tick(e,f,1); a.yawRate=0
+ -- 2.0.8-test2g : virage pris pied levé (0,3), à fond à la sortie (voir exit plus haut).
+ local a=f.cars[2]; a.gas=0.3; a.brake=0; a.yawRate=1; F.tick(e,f,1); a.yawRate=0; a.gas=1
  assert(e.states[2].rearClose==true,'car close behind seen by the perception')
  local low,frames=1,0
  repeat F.tick(e,f,1/60); frames=frames+1; low=math.min(low,e.commands[2].throttleLimit) until frames>=60 and e.commands[2].throttleLimit>=1 or frames>900

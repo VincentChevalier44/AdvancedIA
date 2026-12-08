@@ -21,11 +21,15 @@ local function scene(profile,mode,count)
  F.tick(e,f,1)
  return e,f,e.incidents
 end
--- Voiture 3 à z m, kmh km/h, 3,7 m de la trajectoire, suspension (0,56 : cassée), voiture 4 behind m derrière elle à
--- 80 km/h (nil : loin derrière, à -2000 m) ; une image.
+-- Voiture 3 à z m, kmh km/h, LAT m de la trajectoire (3,7 m, la course du 30 novembre), suspension (0,56 : cassée),
+-- voiture 4 behind m derrière elle à 80 km/h (nil : loin derrière, à -2000 m) ; une image.
+-- 2.0.8-test2h5 (décision du pilote du 6 décembre, accord pour adapter ce verrou) : IA cassée hors de la trajectoire : jaune
+-- local seulement (LOCK_BROKEN_OFF_LINE_LOCAL_208) ; la VSC de LOCK_BROKEN_CAR_REMOVED_206 se joue sur la trajectoire.
+local LAT=3.7
+local BEHIND=80 -- vitesse de la voiture 4 quand elle suit (km/h)
 local function frame(e,f,z,kmh,susp,behind)
- local a=F.place(f,3,z,kmh,3.7); a.damageSuspension=susp
- if f.count>=4 then if behind then F.place(f,4,z-behind,80) else F.place(f,4,-2000,150) end end
+ local a=F.place(f,3,z,kmh,LAT); a.damageSuspension=susp
+ if f.count>=4 then if behind then F.place(f,4,z-behind,BEHIND) else F.place(f,4,-2000,150) end end
  F.tick(e,f,1/60)
  return a
 end
@@ -41,16 +45,19 @@ local function towed(e,f)
  F.tick(e,f,1/60); a.teleport=false
 end
 
--- Scène de la course : verdict, VSC aussitôt (à 3,7 m de la trajectoire) ; immobile puis au pas avec des voitures
+-- Scène de la course : verdict, VSC aussitôt (sur la trajectoire, 0,5 m ; 2.0.8-test2h5 : à 3,7 m, jaune local seulement,
+-- LOCK_BROKEN_OFF_LINE_LOCAL_208) ; immobile puis au pas avec des voitures
 -- derrière : dépannée au plus K.unfitTowMax s après le verdict ; abandon, garée ; une ligne ; fin de VSC par la règle
 -- d'avant. Verdict gardé quand elle repart, se traîne et que l'incident finit (dépannage différé). Témoin : endommagée
 -- mais capable de rouler : ni VSC, ni dépannage, même arrêt aux stands qu'avant. Jamais le joueur.
 tests.LOCK_BROKEN_CAR_REMOVED_206=function()
  local bound=K.unfitTowMax or 3
+ LAT=0.5
+ local okLine,errLine=pcall(function()
  local e,f,t=scene(); local c=crash(e,f,0.56,25)
  assert(c.cannot=='suspension cassee' and count(e,'IA accidentee ne peut plus rouler: suspension cassee, Driver_3')==1,'scene: verdict')
  local at=t.now
- assert(t.neutral and t.neutralMode=='vsc','VSC declared at the verdict, 3.7 m off the line')
+ assert(t.neutral and t.neutralMode=='vsc','VSC declared at the verdict, on the line (0.5 m)')
  local line='neutralisation: vsc (IA hors d etat de rouler : Driver_3)'
  assert(count(e,line)==1,'own reason in the journal')
  assert(J.english(line)=='neutralisation: vsc (AI unable to drive: Driver_3)',tostring(J.english(line)))
@@ -85,9 +92,11 @@ tests.LOCK_BROKEN_CAR_REMOVED_206=function()
  assert(not c.unfit,'verdict gone with the car')
  -- Fin de VSC par la règle d'avant : au plus tôt la durée minimale réglée depuis son début, K.neutralClearHold s après
  -- la piste dégagée.
+ -- 2.0.8 (décision du pilote du 7 décembre, accord pour adapter cette seule assertion) : VSC sans durée minimale : fin
+ -- K.neutralClearHold s après la piste dégagée (dépannée au verdict : ~13 s au lieu de 30).
  local since=t.neutralSince; local ending=nil
  for _=1,60*120 do F.tick(e,f,1/60); if t.ending then ending=t.endingUntil-(K.vscEnding or 0); break end end
- local want=math.max(since+e.run.neutralizationHold,towAt+(K.neutralClearHold or 10))
+ local want=towAt+(K.neutralClearHold or 10)
  assert(ending and math.abs(ending-want)<0.1,'VSC ends by the existing rule ('..tostring(ending and ending-since)..')')
  for _=1,math.floor(((K.vscEnding or 12)+1)*60) do F.tick(e,f,1/60) end
  assert(not t.neutral and count(e,'drapeau vert: fin de neutralisation')==1,'green flag ('..tostring(t.neutral)..' '..count(e,'drapeau vert')..' '..count(e,'neutralisation')..')')
@@ -105,18 +114,26 @@ tests.LOCK_BROKEN_CAR_REMOVED_206=function()
   assert(g.commands[3].recover and g.commands[3].recoverUnfit,'towed as soon as the car behind is gone')
  end)
  K.unfitTowMax=old; assert(ok,err)
+ end)
+ LAT=3.7; assert(okLine,errLine)
  -- Décision du pilote du 30 novembre (Q2) : IA intacte jugée incapable de repartir (essais sans effet) : dépannée au
  -- plus K.unfitTowMax s après le verdict, sans neutralisation, raison d'avant (en piste), jamais abandonnée.
+ -- 2.0.8-test2h5 : sur la trajectoire (0,5 m ; hors d'elle, la règle du 6 décembre coupe déjà toute neutralisation), délai
+ -- d'incident majeur au maximum du réglage (60 s) pour que le verdict tombe avant la règle d'immobilisation ordinaire.
  do
+  LAT=0.5
   local g,h,u=scene(); local d=u.cars[3]
+  g.profiles.C.majorIncidentTime=60; E.changed(g); g.teleportCap=true
   local seen=false
   for _=1,90*60 do frame(g,h,1000,0,0,nil); seen=seen or u.neutral; if d.cannot then break end end
-  assert(d.cannot=='ne repart pas apres 3 essai(s)','scene: intact car, no restart after its attempts ('..tostring(d.cannot)..')')
+  assert(tostring(d.cannot):find('^ne repart pas apres %d essai'),'scene: intact car, no restart after its attempts ('..tostring(d.cannot)..')') -- 2.0.8-test2h22 : un seul essai sur la trajectoire (décision du pilote du 7 décembre)
   local v=u.now; local tow=nil
   for _=1,math.floor((bound+1)*60) do if g.commands[3].recover then tow=u.now; break end; frame(g,h,1000,0,0,nil); seen=seen or u.neutral end
   assert(tow and tow-v<=bound+0.05 and g.commands[3].recoverUnfit and g.commands[3].recoverReason=='en piste','intact: towed within K.unfitTowMax s')
   assert(not seen and not u.neutral and count(g,'neutralisation: vsc')==0 and g.commands[3].recoverNeutral==nil,'intact: no neutralisation')
   assert(g.states[3].retirePending==nil,'intact: never retired (repaired, races again)')
+  assert(v<60,'scene: verdict before the ordinary major-incident delay ('..tostring(v)..')')
+  LAT=3.7
  end
  -- Joueur cassé, arrêté en piste : jamais (aucun verdict, aucun dépannage, aucune VSC).
  do
@@ -147,6 +164,29 @@ tests.LOCK_BROKEN_CAR_REMOVED_206=function()
  assert(w.journal==ref.journal and w.pit==ref.pit,'same journal and pit call as with the rule off')
 end
 
+-- 2.0.8-test2h5 (courses du pilote du 6 décembre : VSC de 42 s pour une IA cassée à 3,4 m de la trajectoire, dépannée 3 s
+-- plus tard ; décision du pilote du 6 décembre) : IA cassée hors de la trajectoire (3,7 m, et 3,4 m de la course) : jaune
+-- local, aucune neutralisation, dépannée au plus K.unfitTowMax s après le verdict, abandon comme une IA cassée ; témoin
+-- sur la trajectoire (1,5 m) : VSC comme avant.
+tests.LOCK_BROKEN_OFF_LINE_LOCAL_208=function()
+ local bound=K.unfitTowMax or 3
+ for _,lat in ipairs({3.7,3.4}) do
+  LAT=lat
+  local e,f,t=scene(); local c=crash(e,f,0.56,25)
+  local at=t.now
+  assert(c.cannot=='suspension cassee','scene: verdict ('..lat..' m)')
+  assert(not t.neutral and count(e,'neutralisation:')==0,lat..' m off the line: no neutralisation')
+  local towAt=nil
+  for _=1,math.floor((bound+1)*60) do frame(e,f,1000,0,0.56,25); assert(not t.neutral,'still no neutralisation'); if e.commands[3].recover then towAt=t.now; break end end
+  assert(towAt and towAt-at<=bound+0.05 and e.commands[3].recoverUnfit and e.commands[3].recoverNeutral==nil,'towed within K.unfitTowMax s, no neutralisation said')
+  assert(e.states[3].retirePending=='cassee','retired as a broken car')
+ end
+ LAT=1.5
+ local e,f,t=scene(); local c=crash(e,f,0.56,25)
+ LAT=3.7
+ assert(c.cannot and t.neutral and t.neutralMode=='vsc','witness: on the line (1.5 m): VSC as before')
+end
+
 -- Voiture juste derrière l'endroit : dépannage attendu (règle de reprise), puis fait dès qu'elle est partie, ou à la
 -- borne K.unfitTowMax s ; piste libre : à l'image du verdict.
 tests.LOCK_BROKEN_CAR_NOT_TOWED_UNSAFE_206=function()
@@ -169,13 +209,19 @@ tests.LOCK_BROKEN_CAR_NOT_TOWED_UNSAFE_206=function()
  assert(towAt and towAt-at>=bound-0.05 and towAt-at<=bound+0.05,'towed at the bound ('..tostring(towAt and towAt-at)..')')
  -- Fenêtre protégée du départ (premier tour, règle large de la reprise) : voiture lancée à 300 m derrière : attend la
  -- borne ; hors de la fenêtre, la même voiture : dépannée au verdict.
- e,f,t=scene(); e.startedAt=t.now; c=crash(e,f,0.56,300); at=t.now
- assert(c.cannot and t.hotspotPause and not e.commands[3].recover,'start window: a car 300 m behind, the tow waits')
+ -- 2.0.8-test2h15 (premier tour jugé comme la course, décision du pilote du 7 décembre ; adapté avec son accord) : voiture
+ -- lancée à 100 m derrière (dans p.rejoinGap ; avant : 300 m, règle large du départ).
+ -- 2.0.8 (série du 8 décembre) : de la règle large il ne reste que le seuil de vitesse (K.rejoinLap1Speed km/h au lieu de
+ -- K.rejoinSpeed) : voiture à 20 km/h, comptée seulement dans la fenêtre du départ (avant : 80 km/h, comptée partout).
+ assert(K.rejoinLap1Speed<20 and 20<K.rejoinSpeed,'scene: 20 km/h counts only in the start window')
+ BEHIND=20
+ e,f,t=scene(); e.startedAt=t.now; c=crash(e,f,0.56,100); at=t.now
+ assert(c.cannot and t.hotspotPause and not e.commands[3].recover,'start window: a car 100 m behind, the tow waits')
  towAt=nil
- for _=1,math.floor((bound+1)*60) do frame(e,f,1000,0,0.56,300); if e.commands[3].recover then towAt=t.now; break end end
+ for _=1,math.floor((bound+1)*60) do frame(e,f,1000,0,0.56,100); if e.commands[3].recover then towAt=t.now; break end end
  assert(towAt and towAt-at>=bound-0.05 and towAt-at<=bound+0.05,'start window: towed at the bound ('..tostring(towAt and towAt-at)..')')
- e,f,t=scene(); c=crash(e,f,0.56,300)
- assert(c.cannot and not t.hotspotPause and e.commands[3].recover,'outside the start window: the same car 300 m behind, towed at the verdict')
+ e,f,t=scene(); c=crash(e,f,0.56,100); BEHIND=80
+ assert(c.cannot and not t.hotspotPause and e.commands[3].recover,'outside the start window: the same car 100 m behind at 20 km/h, towed at the verdict')
 end
 
 -- Essais (et course en règles de base) : dépannée dès que la piste le permet, sans neutralisation ; essais : réparée à

@@ -6,14 +6,22 @@
 -- Le moteur ne pilote plus une voiture arrivée (ni toute la grille une fois la session finie) : ce module ne donne que
 -- ces deux consignes (src/applier.lua, M.cooldown) ; voie des stands et fin de session : tout est rendu à AC.
 -- Le joueur n'est jamais touché.
+-- 2.0.8-test2h4 (course du pilote du 6 décembre, voir K.finishParkWindow) : session finie, une IA (arrivée ou non) que le
+-- jeu pose d'un coup à son stand (retrait de CSP, « will rejoin ») y reste garée sans pilote jusqu'à la fin de la session
+-- (c.park, servi par src/applier.lua, M.cooldown) : elle ne repart plus se traîner en piste, la course est finie.
 local K=require('src/config').K
 local U=require('src/util')
 local Delta=require('src/delta')
 local Perception=require('src/perception')
 local M={}
+-- 2.0.8 (relecture de la test2h7, point 7, retiré à la relecture de la test2h8) : course finie pour le garage après
+-- l'arrivée : garde « finished » seulement. Arrivée derrière la voiture de sécurité (garde « ready ») : le moteur conduit
+-- encore et l'applicateur lève à chaque image tout garage qu'il n'a pas demandé (src/applier.lua, safety) ; y garer
+-- faisait 60 poses et levées par seconde, et une IA relâchée n'était jamais ramenée.
+function M.ended(guard) return guard=='finished' end
 function M.new()
- local t={cars={},count=0}
- for i=1,K.maxCars do t.cars[i]={on=false,cap=0,ref=0,offset=0,noted=false,identity=''} end
+ local t={cars={},count=0,time=0}
+ for i=1,K.maxCars do t.cars[i]={on=false,cap=0,ref=0,offset=0,noted=false,identity='',park=false,teleAt=-math.huge} end
  return t
 end
 local function clear(c) c.on=false; c.cap=0; c.ref=0; c.offset=0 end
@@ -43,14 +51,31 @@ local function room(frame,i,g)
  return side
 end
 -- states : états du moteur (allure apprise, m/s par case) ; bins : cases d'allure du circuit ; race : course en cours ou
--- finie ; dt : pas de l'image ; g : réglages globaux (sens latéral). Rend t (t.cars[i].on, .cap en km/h, .offset de
--- -1 à 1, repère interne).
-function M.step(t,frame,states,bins,race,dt,note,g)
- t.count=0
+-- finie ; dt : pas de l'image ; g : réglages globaux (sens latéral) ; ended : course et session finies (garde
+-- « finished »). Rend t (t.cars[i].on, .cap en km/h, .offset de -1 à 1, repère interne ; .park : garée à son stand).
+function M.step(t,frame,states,bins,race,dt,note,g,ended)
+ t.count=0; t.time=(t.time or 0)+(dt or 0)
  for i=1,frame.count do
   local a=frame.cars[i]; local c=t.cars[i]
   local identity=a.identity or a.id or ''
-  if c.identity~=identity then clear(c); c.noted=false; c.identity=identity end
+  if c.identity~=identity then clear(c); c.noted=false; c.identity=identity; c.park=false; c.teleAt=-math.huge; c.parkLater=false end
+  if not (race and ended) then
+   c.park=false
+   -- Relecture de la test2h8 : arrivée neutralisée (course finie pour le meneur, garde encore « ready », le moteur conduit
+   -- encore) : jamais garée pendant cette fenêtre ; une IA déjà arrivée posée à son stand par le jeu y est notée, et garée
+   -- dès la fin de la fenêtre si elle y est encore.
+   if race and frame.finished==true and a.finished and a.valid and a.control and not a.player and not a.safetyCar then
+    if a.teleport then c.teleAt=t.time end
+    c.parkLater=a.inPitBox and (c.parkLater or t.time-c.teleAt<=K.finishParkWindow)
+   else c.teleAt=-math.huge; c.parkLater=false end
+  elseif not c.park and a.valid and a.control and not a.player and not a.safetyCar then
+   if a.teleport then c.teleAt=t.time end
+   if a.inPitBox and (t.time-c.teleAt<=K.finishParkWindow or c.parkLater) then
+    c.parkLater=false
+    c.park=true
+    if note then note('INFO',string.format('apres l arrivee: %s ramenee a son stand par le jeu, garee jusqu a la fin de la session',a.name~='' and a.name or a.id),i) end
+   end
+  end
   local eligible=race and a.valid and a.control and not a.player and not a.safetyCar and a.finished and not a.pit and not a.offtrack and a.splineValid
   if not eligible then
    if not a.finished then c.noted=false end

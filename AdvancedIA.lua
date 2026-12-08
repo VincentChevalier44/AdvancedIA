@@ -47,6 +47,7 @@ if recovered and recovered.restart then
  function script.update() restartOnly() end
  function script.HUMANAI__UPDATE() restartOnly() end
  function script.HUMANAI__MAIN() end
+ function script.HUMANAI__GAME() end
  function script.HUMANAI__MENU() end
  function script.HUMANAI__HUD() end
  return
@@ -105,6 +106,14 @@ local jitTuned=type(jitlib)=='table' and type(jitlib.opt)=='table' and type(jitl
 -- 2 500 images au banc), le code restant interprété. Limites relevées, dans un appel à part : s'il échoue, le cache
 -- agrandi ci-dessus reste acquis. Sans effet sur les décisions (journaux de référence identiques).
 local jitWide=jitTuned and pcall(jitlib.opt.start,'maxside=400','loopunroll=30','maxrecord=20000','maxirconst=2000','maxsnap=2000')==true
+-- 2.0.8-test2h20 (relecture adversariale du 7 décembre, coût par image : le coût du moteur en jeu ressemble à celui du
+-- banc compilateur coupé ; rien ne disait si le jeu compile) : diagnostic seulement : état du compilateur une fois, puis
+-- traces compilées, abandons et vidages du cache comptés par minute (rappel du compilateur, aucun coût hors événement).
+local jitStat={stop=0,abort=0,flush=0}
+local function jitEvent(what) local n=jitStat[what]; if n then jitStat[what]=n+1 end end
+local jitWatched=type(jitlib)=='table' and type(jitlib.attach)=='function' and pcall(jitlib.attach,jitEvent,'trace')==true
+local jitOn=nil
+if type(jitlib)=='table' and type(jitlib.status)=='function' then local ok,on=pcall(jitlib.status); if ok then jitOn=on==true end end
 local previous=rawget(_G,'HUMANAI')
 if previous and type(previous.release)=='function' then pcall(previous.release) end
 local host=Applier.new()
@@ -112,6 +121,8 @@ local globals,profiles=Applier.openStore(host)
 -- Langue de l'interface choisie avant de préparer les textes de la fenêtre de réglages.
 Locale.set(globals.language)
 local engine=Engine.new(globals,profiles)
+-- 2.0.8 (relecture) : journal de l'aspiration faite par l'app, fonction créée une fois (avant : une neuve à chaque image).
+host.towLog=function(level,text) U.log(engine.log,engine.time,level,text,-1) end
 -- Voitures pilotées en un seul appel protégé seulement avec le cache agrandi (avec le cache par défaut, le code compilé
 -- plus volumineux le saturerait plus vite).
 engine.batchCars=jitTuned
@@ -220,6 +231,7 @@ if host.oldSettings then U.log(engine.log,0,'WARN','reglages d ACAdvancedIA non 
 if host.storageErrors>0 then U.log(engine.log,0,'WARN','invalid_storage:'..host.storageErrors,-1) end
 U.log(engine.log,0,'INFO',jitTuned and 'compilateur JIT: cache agrandi (8000 traces, 16 Mo), voitures pilotees en un seul appel protege' or 'compilateur JIT: options indisponibles, voitures pilotees une par une',-1)
 if jitTuned then U.log(engine.log,0,'INFO',jitWide and 'compilateur JIT: limites de trace relevees' or 'compilateur JIT: limites de trace par defaut (options refusees)',-1) end
+U.log(engine.log,0,'INFO',string.format('compilateur JIT: etat %s, suivi des traces %s',jitOn==nil and 'inconnu' or jitOn and 'actif' or 'coupe',jitWatched and 'oui' or 'non'),-1)
 if host.upgraded and #host.upgraded>0 then U.log(engine.log,0,'INFO','profils mis a jour vers les prereglages '..Config.release..': '..table.concat(host.upgraded,', '),-1) end
 if host.signsRestored then U.log(engine.log,0,'INFO','sens lateral retabli: -1 / -1 (convention AC, mesure sur cette installation jusqu a la Beta 1.8 ; la mesure le confirmera)',-1) end
 -- 2.0.5 b : sens enregistré contraire à la convention d'AC, réparé à la mise à jour (src/config.lua, révision 24).
@@ -248,6 +260,10 @@ local function profLine()
  local r=Snapshot.cost
  local detail=string.format('cout detaille (moyenne ms par image): lecture session %.3f, voitures %.3f, metadonnees %.3f, gommes %.3f, interface fenetre %.3f, overlay %.3f',
   r[1]*1000/n,r[2]*1000/n,r[3]*1000/n,r[4]*1000/n,s[8]*1000/n,s[9]*1000/n)
+ if jitWatched then
+  detail=detail..string.format(' | compilateur: %d traces, %d abandons, %d vidages',jitStat.stop,jitStat.abort,jitStat.flush)
+  jitStat.stop=0; jitStat.abort=0; jitStat.flush=0
+ end
  for i=1,9 do s[i]=0 end; for i=1,4 do r[i]=0 end; prof.frames=0
  return line,detail
 end
@@ -271,6 +287,17 @@ local function writeReport(lines)
  if ok then U.log(engine.log,engine.time,'INFO',string.format('rapport de course ecrit: %s (%d voitures)',info,math.max(0,#lines-2)),-1)
  else U.log(engine.log,engine.time,'WARN',string.format('rapport de course: ecriture impossible (%s)',info),-1) end
 end
+-- 2.0.8-test2h23 : bilan chiffré de la course (src/racestats.lua) : sa ligne ajoutée au fichier de bilan.
+local RaceStats=require('src/racestats')
+local function writeStats()
+ local row=engine.raceStats and engine.raceStats.row
+ if not row then return end
+ engine.raceStats.row=nil
+ local ok,info=Applier.statsAppend(host,RaceStats.header,row)
+ if ok then U.log(engine.log,engine.time,'INFO',string.format('bilan de course ajoute au fichier: %s',info),-1)
+ else U.log(engine.log,engine.time,'WARN',string.format('bilan de course: ecriture impossible (%s)',info),-1) end
+end
+host.writeStats=writeStats
 local function cancelProbe() if host.allowed then Caps.cancelProbe(host.caps,frame) end end
 -- Beta 1.63 : tour de décélération après le drapeau à damier (src/cooldown.lua) : course en cours ou finie seulement ;
 -- partout ailleurs, rien n'est demandé (et ce qui l'était est rendu).
@@ -280,7 +307,7 @@ local function coolStep(dt,allowed)
  -- 2.0.6 h (relecture, tour 2) : PANIC après le drapeau à damier arrête aussi le tour de décélération (avant : la garde
  -- restait « finished », testée avant « panic », et les IA arrivées recevaient encore vitesses et décalages).
  local race=allowed and engine.profile=='C' and globals.enabled==true and not engine.panic
- Cooldown.step(cooling,frame,engine.states,engine.delta and engine.delta.bins,race,dt,coolNote,engine.runtimeG)
+ Cooldown.step(cooling,frame,engine.states,engine.delta and engine.delta.bins,race,dt,coolNote,engine.runtimeG,Cooldown.ended(engine.guard))
  Applier.cooldown(host,frame,cooling,engine.runtimeG,engine.time)
 end
 local function syncRestored()
@@ -428,11 +455,13 @@ local function bridgeShut()
  if tyresKey.body then pcall(Applier.storeText,TyresKey.key,TyresKey.closedText(engine.time or 0)) end
 end
 local function release()
+ if jitWatched then pcall(jitlib.attach,jitEvent) end -- 2.0.8-test2h20 : rappel du compilateur retiré au déchargement
  if released then return end
  if bridgePort then bridgeShut() end
  -- Aucune image ne suivra : restitution complète, y compris en pause ou en replay.
  -- Beta 1.52 : instantané protégé (released est déjà posé : une erreur ici empêchait toute la restitution).
- released=true; pcall(Snapshot.read,frame,K.dtMax,engine.time); pcall(saveRace,true); Applier.access(host); stop(true); Applier.unregister(host)
+ released=true; pcall(Snapshot.read,frame,K.dtMax,engine.time); pcall(Engine.statsFlush,engine); pcall(writeStats); pcall(saveRace,true); Applier.access(host); stop(true); Applier.unregister(host)
+ pcall(Applier.towStop,host) -- 2.0.8 : tâche physique arrêtée, forces à 0
  pcall(Applier.reportCaps,host)
  -- Overlay en jeu (Beta 1.25) : case de session d'AC et messages d'origine rendus, écoute des messages close.
  pcall(UI.restoreNative,panel); pcall(messages,false); Applier.dispose(messageListener); messageListener=nil
@@ -607,9 +636,12 @@ local function update(dt)
  engine.written=host.cars -- 2.0.6 (passe 34) : niveau, grip et prudence écrits par l'applicateur (meilleurs tours des IA)
  -- Correctif 1.64 : dépannage possible (déplacement de CSP en service) pour le délai maximal du drapeau rouge.
  engine.teleportCap=host.caps.teleport.available==true
+ -- 2.0.8 : pose en piste (setCarPosition de CSP) pour le secours de la sortie après un drapeau rouge.
+ engine.positionCap=host.caps.position~=nil and host.caps.position.available==true
  -- Beta 1.56 : pénalité native du joueur écrite (limites de piste, option coupure des gaz), capacité disponible.
  engine.penaltyWritten=host.penaltyWritten or 0; engine.penaltyCap=host.caps.penalty.available==true
  local ready=Engine.step(engine,frame,dt)
+ if engine.raceStats.row then host.writeStats() end -- par host : limite des 60 upvalues de LuaJIT
  -- 2.0.6 y (passe 23b) : course relancée au même indice (engine.raceGen) : drapeau noir du joueur levé et sa
  -- disqualification oubliée, comme à une désactivation (récapitulatif de la nouvelle course sans la course d'avant).
  -- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : clé de SetupLab reprise de zéro aussi, par sa remise à zéro
@@ -865,6 +897,9 @@ local function update(dt)
  Applier.beep(host,frame,engine.drs,muted)
  Applier.deltaBeep(host,frame,engine.deltaBeep,muted)
  Applier.drs(host,frame,engine.commands,engine.time)
+ -- 2.0.8 : aspiration faite par l'app voulue dans cette image (en course, app active) ; écrite après update(), dans
+ -- script.HUMANAI__UPDATE.
+ host.towWant=engine.profile=='C' and globals.enabled==true and not engine.panic and host.allowed==true
  announce()
  local periodic=engine.time-lastCheckpoint>=K.saveDelay
  if host.recoveryDirty or periodic then lastCheckpoint=engine.time; Applier.checkpoint(host,frame,periodic) end
@@ -980,7 +1015,13 @@ local costFrames=0
 function script.HUMANAI__UPDATE(dt)
  local before=Applier.clock(host)
  prof.at=before; local cur=prof.cur; for i=1,7 do cur[i]=0 end
+ host.towWant=false
  local ran=protect(update,dt)
+ -- 2.0.8 (relecture) : aspiration faite par l'app écrite après update() : forces écrites seulement quand update() est
+ -- allé au bout dans une course gérée, remises à 0 sinon (pause, replay, en ligne, app coupée, moteur à l'arrêt, erreur ;
+ -- avant : laissées dans la structure jusqu'à l'arrêt de la tâche, 100 pas plus tard). Une erreur de l'aspiration la
+ -- coupe seule (Applier.towPush), jamais le moteur.
+ if not released then Applier.towPush(host,frame,engine.commands,engine.stats,dt,ran and host.towWant==true,host.towLog) end
  mark(4)
  if ran and not booted then
   bootEngine=bootEngine+1
@@ -1062,13 +1103,16 @@ local function timedUI(fn,place)
  if Widgets.missing and not missingNoted then missingNoted=true; U.log(engine.log,engine.time,'WARN','interface: texte absent ('..Widgets.missing..')',-1) end
 end
 -- 2.0.2 j : taille du texte changée : fenêtre agrandie une fois (pas au lancement : la taille gardée par AC est respectée).
-local function windowScaleCheck()
- if host.windowScaleSeen==nil then host.windowScaleSeen=globals.windowScale
- elseif host.windowScaleSeen~=globals.windowScale then host.windowScaleSeen=globals.windowScale; Applier.scaleWindow(host,UI.scaledSize(globals.windowScale),globals.windowScale) end
+-- 2.0.8-test2g : chaque fenêtre (id : 'main', 'game') suit la taille du texte de son côté.
+local function windowScaleCheck(id)
+ local key=id=='game' and 'gameScaleSeen' or 'windowScaleSeen'
+ if host[key]==nil then host[key]=globals.windowScale
+ elseif host[key]~=globals.windowScale then host[key]=globals.windowScale; Applier.scaleWindow(host,UI.scaledSize(globals.windowScale),globals.windowScale,id) end
 end
 function script.HUMANAI__MAIN()
  script.HUMANAI__MENU()
  if host.menuVisible then
+  host.gameMenuWait=0 -- 2.0.8-test2g : fenêtre principale dessinée dans le menu (HUMANAI__GAME)
   panel.ingame=false; panel.ingameFull=false
   -- Une seule fois : fenêtre ramenée à la taille compacte (Beta 1.14), puis la taille du pilote est respectée.
   if not globals.windowCompacted and Applier.compactWindow(host,UI.compactSize()) then globals.windowCompacted=true; dirty() end
@@ -1082,6 +1126,29 @@ function script.HUMANAI__MAIN()
   windowScaleCheck()
   timedUI(UI.main)
  end
+end
+-- 2.0.8-test2g (gorrygorry2007 sur Overtake, captures du 6 décembre : AdvancedIA absente de la barre des apps en jeu ;
+-- décision du pilote du 6 décembre) : la fenêtre principale (drapeau SETUP) n'est proposée par CSP que dans les menus
+-- pause et setup ; une seconde fenêtre, sans SETUP (WINDOW_1 « game », comme SpotterEngineer), la rend disponible en jeu
+-- dans la barre des apps : même contenu que la fenêtre principale ouverte en jeu (vue compacte, vue complète à la
+-- demande, Affinage 1.64 i1) ; rien n'est calculé tant qu'elle est fermée (CSP n'appelle ce rappel que fenêtre ouverte).
+-- Dans un menu : rien tant que la fenêtre principale y est dessinée (elle remet le compte à zéro à chaque image) ; sinon
+-- (oliver65 : CSP qui ne la montre qu'à l'écran de setup, pas avec Échap ; décision du pilote du 6 décembre) : vue
+-- complète, comme la fenêtre principale, après K.gameMenuFrames images.
+function script.HUMANAI__GAME()
+ script.HUMANAI__MENU()
+ if released then return end
+ if host.menuVisible then
+  if not host.gameInMenu then host.gameInMenu=true; host.gameMenuWait=0 end
+  host.gameMenuWait=(host.gameMenuWait or 0)+1
+  if host.gameMenuWait<=K.gameMenuFrames then return end
+  panel.ingame=false; panel.ingameFull=false
+ else
+  host.gameInMenu=false
+  panel.ingame=true
+ end
+ windowScaleCheck('game')
+ timedUI(UI.main)
 end
 -- Panneau de drapeaux : protégé comme les autres fenêtres ; une erreur d'affichage est journalisée une fois et
 -- n'arrête jamais le moteur.

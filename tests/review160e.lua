@@ -129,8 +129,9 @@ tests.ROLLING_T1_FORCED_160E=function()
  F.tick(e,f,K.rollT1Max+K.firstLapRelease+1)
  assert(not e.fl.on and not e.fl.forced and count(e,'depart lance: fin du premier virage attentif')==1,'ended for all at K.rollT1Max s, logged once')
  assert(count(e,'premier freinage fait 1, delai 2')==1,'reasons counted')
- -- Réglage coupé, départ arrêté d'AC : jamais imposé.
- local o=start(4,'standing',function(e2) e2.profiles.C.firstLapCare=false end); assert(not o.fl.on,'standing start: never forced')
+ -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
+ -- réglage coupé, départ arrêté d'AC : imposé aussi (avant : jamais).
+ local o=start(4,'standing',function(e2) e2.profiles.C.firstLapCare=false end); assert(o.fl.on and o.fl.forced,'standing start: first corner forced too')
 end
 -- Départ lancé : aucun vert avec un incident juste après la ligne ; un tour de plus, une seule fois.
 tests.ROLLING_EXTRA_LAP_160E=function()

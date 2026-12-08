@@ -18,6 +18,35 @@ local function fresh(c,id)
  c.id=id; c.body=0; c.susp=0; c.gear=0; c.engine=K.engineLifeNew; c.scanAt=-math.huge; c.overSince=nil
  c.asked=false; c.visited=false; c.base=nil; c.waitLogged=false
 end
+-- 2.0.8-test2h12 (courses du pilote des 6 et 7 décembre : 7 moteurs d'IA cassés à Madrid, 5 à Monaco, aucun sur les
+-- circuits ouverts ; au replay, ni voiture ni mur touché au moment de la casse ; décision du pilote du 7 décembre :
+-- diagnostic d'abord) : chaque baisse de la vie du moteur d'une IA d'au moins K.engineDiagStep depuis la dernière ligne
+-- est écrite au journal (au plus une ligne toutes les K.engineDiagGap s par voiture, toujours la casse) avec la vitesse,
+-- le rapport, le régime, le plus haut régime des K.engineDiagWindow dernières secondes, le limiteur (0 : inconnu), les
+-- pédales et la position sur la piste. Une vie qui remonte (réparation, nouvelle séance) devient la nouvelle référence.
+-- Journal seulement : rien n'est commandé.
+function M.engineDiag(e,frame,now)
+ local g=e.engineDiag
+ local gen=e.raceGen or 0
+ if not g or g.session~=frame.session or g.gen~=gen then g={session=frame.session,gen=gen,cars={}}; e.engineDiag=g end
+ for i=1,frame.count do
+  local a=frame.cars[i]
+  local id=a.identity or a.id
+  local c=g.cars[i]
+  if not c or c.id~=id then c={id=id,logged=nil,at=-math.huge,peak=0,peakAt=-math.huge}; g.cars[i]=c end
+  local life=a.engineLeft or -1
+  if a.valid and a.control and not a.player and not a.safetyCar and life>=0 then
+   local rpm=a.rpm or 0
+   if rpm>=c.peak or now-c.peakAt>K.engineDiagWindow then c.peak=rpm; c.peakAt=now end
+   if c.logged==nil or life>c.logged then c.logged=life
+   elseif c.logged-life>=K.engineDiagStep and (now-c.at>=K.engineDiagGap or life<=K.brokenEngine and c.logged>K.brokenEngine) then
+    U.log(e.log,now,'INFO',string.format('moteur IA: %s vie %.0f -> %.0f (%.0f km/h, rapport %d, regime %.0f tr/min, max %.0f sur %.0f s, limiteur %.0f, gaz %.2f, frein %.2f, %.0f m)',
+     a.name,c.logged,life,a.kmh or 0,a.gear or 0,rpm,c.peak,K.engineDiagWindow,a.rpmLimiter or 0,a.gas or 0,a.brake or 0,(a.spline or 0)*(frame.length or 0)),i)
+    c.logged=life; c.at=now
+   end
+  end
+ end
+end
 function M.step(e,frame,now,red)
  local p=e.run
  local on=p.damagePit and p.section_accidents and not C.solo(e.profile) and frame.started==true
@@ -93,6 +122,14 @@ function M.step(e,frame,now,red)
  end
 end
 -- Relecture 1.59 : horloge du moteur recalée (src/engine.lua, M.rebase).
+-- 2.0.8-test2h12 : instants du diagnostic des moteurs recalés avec l'horloge.
+function M.rebaseDiag(g,amount)
+ if not g then return end
+ for _,c in pairs(g.cars) do
+  if c.at>-math.huge then c.at=c.at-amount end
+  if c.peakAt>-math.huge then c.peakAt=c.peakAt-amount end
+ end
+end
 function M.rebase(d,amount)
  if not d then return end
  for _,c in pairs(d.cars) do

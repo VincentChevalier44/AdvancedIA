@@ -2135,6 +2135,10 @@ tests.OVT_ARM_PULL_OUT_RULES=function()
  F.place(f,2,0,150); F.place(f,3,6,140,0.5); F.tick(e,f,0.1)
  local s=e.states[2]; s.state='OVT_ARM'; s.target=3; s.targetSide=1; s.passAlongside=false; e.states[2].nextPerception=0; F.tick(e,f,1/60)
  assert(s.state=='OVT_ARM','nose to tail: still waiting ('..s.state..')')
+ -- 2.0.8 (série du 8 décembre ; « côte à côte » jugé de côté depuis le 7 décembre) : cible à sa hauteur et décalée de côté
+ -- (2,5 m) pendant l'attente : toujours l'attente, jamais « côte à côte » avant d'avoir déboîté.
+ F.place(f,3,6,140,2.5); s.nextPerception=0; F.tick(e,f,1/60)
+ assert(s.state=='OVT_ARM' and s.passAlongside==false,'level and laterally apart while waiting: still waiting ('..s.state..')')
  F.place(f,3,20,100,0); f.cars[2].brake=0.5; e.states[2].nextPerception=0; F.tick(e,f,0.2)
  assert(s.state=='OVT_ARM','no pull-out under braking ('..s.state..')')
  -- Cible un peu décalée du côté visé (1,5 m : sous K.inviteLat) : attente, jamais vers elle.
@@ -3909,7 +3913,9 @@ tests.NO_TITLE_BAR=function()
  local windows=0
  for flags in text:gmatch('\nFLAGS=([^\r\n]*)') do windows=windows+1; assert(flags:find('NO_TITLE_BAR',1,true),'title bar shown: '..flags) end
  -- Beta 1.25 : l'overlay en jeu n'est plus une fenêtre d'app mais le rappel IN_GAME (fenêtre transparente dessinée).
- assert(windows==1 and text:find('\n%[UI_CALLBACKS%]%s*\r?\nIN_GAME=HUMANAI__HUD'),'settings window only, overlay drawn in game')
+ -- 2.0.8-test2g (décision du pilote du 6 décembre) : seconde fenêtre de réglages, pour la barre des apps en jeu
+ -- (WINDOW_1, WINDOW_EDGE_145) ; aucune autre.
+ assert(windows==2 and text:find('\n%[UI_CALLBACKS%]%s*\r?\nIN_GAME=HUMANAI__HUD'),'settings windows only (menus, in-game apps bar), overlay drawn in game ('..windows..')')
 end
 -- Beta 1.45 : fenêtre de réglages sans fond ni marge de CSP (plus de cadre gris autour), comme SetupLab ; W.begin
 -- peint le fond de l'app sur toute la fenêtre.
@@ -3920,6 +3926,12 @@ tests.WINDOW_EDGE_145=function()
  assert((','..flags..','):find(',NO_BACKGROUND,',1,true),'no CSP background: '..flags)
  assert(w:find('PADDING=0,0',1,true),'no CSP padding')
  assert(not w:find('BACKGROUND_COLOR=',1,true),'no CSP background colour')
+ -- 2.0.8-test2g : la fenêtre de la barre des apps en jeu (WINDOW_1, sans SETUP) suit les mêmes règles de bord.
+ local g=text:match('%[WINDOW_1%][^\n]*\n(.-)\r?\n%s*\r?\n'); assert(g,'in-game apps bar window section')
+ assert(g:find('ID=game',1,true) and g:find('FUNCTION_MAIN=HUMANAI__GAME',1,true),'in-game window: id and callback')
+ local gf=g:match('FLAGS=([^\r\n]*)') or ''
+ assert(not (','..gf..','):find(',SETUP,',1,true),'in-game window offered in the apps bar (no SETUP): '..gf)
+ assert((','..gf..','):find(',NO_BACKGROUND,',1,true) and g:find('PADDING=0,0',1,true) and not g:find('BACKGROUND_COLOR=',1,true),'in-game window: same edges')
 end
 -- Beta 1.11 : drapeaux et pénalités natifs d'AC repris par le panneau (affichage d'origine masqué dans CSP), y compris
 -- onglet Règles décoché et app à l'arrêt ; le jaune imposé par l'app n'est jamais repris comme drapeau du jeu.
@@ -6527,6 +6539,14 @@ for name,test in pairs(require('tests/review207a')) do assert(tests[name]==nil,n
 for name,test in pairs(require('tests/review207b')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.7-test4 (trois courses du 3 décembre : décalage tenu en mètres aux marches de largeur, moment des attaques, IA qui ralentit d'un coup, place du récapitulatif ; décision du pilote du 3 décembre)
 for name,test in pairs(require('tests/review207c')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.7-test5 (quatre courses du 4 décembre : attaques seulement si la ligne droite permet d'arriver à hauteur, fausses alertes « IA qui ralentit d'un coup » ; décision du pilote du 4 décembre)
 for name,test in pairs(require('tests/review2071a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.7.1 (signalé par SpotterEngineer le 5 décembre, décision du pilote du 5 décembre : place du classement corrigé sans la voiture de sécurité classée devant)
+for name,test in pairs(require('tests/review208a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8 (chantier des attaques, replays de Spa du 5 décembre, décision du pilote du 5 décembre : vrais dépassements de l'app comptés pendant la tentative et après sa fin)
+for name,test in pairs(require('tests/review208b')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8 (relecture adversariale du 5 décembre au soir, tour 1 : compteur des vrais dépassements de l'app, aspiration de l'app isolée, prudence du défenseur, résumé par minute)
+for name,test in pairs(require('tests/review208c')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8 (relecture adversariale du 5 décembre au soir, tours 2 à 4 : aspiration de l'app retenue avec l'IA, cession du chevauchement respectée, défense comptée une fois par freinage et jamais pour une voiture arrêtée, vrais dépassements et images sautées)
+for name,test in pairs(require('tests/review208d')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8-test2f (courses du 6 décembre, décisions du pilote : prudence du défenseur face aux adversaires directs, casse d'aspiration au premier tour de course, points de freinage appris toute la course)
+for name,test in pairs(require('tests/review208e')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8-test2g (course du pilote du 6 décembre à Spa, questionnaires 4 et 5 : rampe de sortie seulement après un vrai lever de pied, tour complet des points appris compté en distance, IA lente endommagée dépannée, partage d'évitement lu sur la piste, IA bloquée à son stand)
+for name,test in pairs(require('tests/review208f')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8-test2h13 (course du pilote du 7 décembre, test2h12 : IA restées à leur emplacement après la reprise du drapeau rouge ; décision du pilote du 7 décembre, « Réveil puis pose en piste »)
+for name,test in pairs(require('tests/review208g')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8-test2h14 (course du pilote du 7 décembre à Monza : IA intactes arrêtées hors piste, défense au freinage côte à côte seulement, aspiration doublée ; décisions du pilote du 7 décembre)
+for name,test in pairs(require('tests/review208h')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8-test2h30 (courses d'essai du 7 décembre : repose en piste, dégagement de la trajectoire, reprise au calme, bilan de course ; décisions du pilote du même jour)
 for name,test in pairs(require('tests/review202h')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 2.0.2 h (joueur hors piste ou lent : doublé)
 for name,test in pairs(require('tests/review164i1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 i1 (fenêtre ouverte en jeu)
 for name,test in pairs(require('tests/review164h1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 h1 (overlay par bureau)

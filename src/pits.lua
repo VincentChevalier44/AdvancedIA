@@ -15,6 +15,9 @@ local function clear(c)
  -- 2.0.6 (passe 35) : retour en piste attendu après un dépannage de l'app ou un retour à l'emplacement sans sortie de la
  -- voie (src/engine.lua, M.towBack) : début, dernière retenue de l'app, diagnostic écrit, dépannage ou non.
  c.backAt=nil; c.backFree=nil; c.backNoted=false; c.backTow=false
+ -- 2.0.8-test2g : origine du dépannage ; IA entrée d'elle-même dans la voie des stands en course (entrée, dernière retenue,
+ -- diagnostic écrit) : src/engine.lua, M.towBack.
+ c.towFrom=nil; c.towLat=nil; c.seenFrom=nil; c.seenLat=nil; c.selfLaneAt=nil; c.selfFree=nil; c.selfNoted=false; c.diagFor=nil
  c.wakeAt=nil; c.wakeKicks=0 -- 2.0.7 : prochain réveil à l'emplacement et réveils faits (src/engine.lua, M.towBack)
  c.laneMoveAt=nil; c.laneFor=nil -- 2.0.7-test5 : dernier mouvement dans la voie, épisode suivi (src/engine.lua, M.towBack)
  c.stillAt=nil; c.replacedAt=nil; c.replacedFor=nil -- 2.0.7-test6 : dernier mouvement (emplacement compris), replacement fait et son épisode (src/engine.lua, M.towBack)
@@ -48,7 +51,7 @@ end
 function M.rebase(t,amount)
  -- Relecture 1.52 : dépannage récent (towedAt) décalé aussi.
  for i=1,K.maxCars do local c=t.cars[i]; c.boxSince=c.boxSince-amount; c.lastStop=c.lastStop-amount; c.lapAt=c.lapAt-amount; if c.pendingUntil then c.pendingUntil=c.pendingUntil-amount end; if c.towedAt then c.towedAt=c.towedAt-amount end; if c.appTowAt then c.appTowAt=c.appTowAt-amount end end
- for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
+ for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end; if c.selfLaneAt then c.selfLaneAt=c.selfLaneAt-amount end; if c.selfFree then c.selfFree=c.selfFree-amount end; if c.diagFor then c.diagFor=c.diagFor-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
  for i=1,K.maxCars do local c=t.cars[i]; if c.laneMoveAt then c.laneMoveAt=c.laneMoveAt-amount end; if c.laneFor then c.laneFor=c.laneFor-amount end; if c.stillAt then c.stillAt=c.stillAt-amount end; if c.replacedAt then c.replacedAt=c.replacedAt-amount end; if c.replacedFor then c.replacedFor=c.replacedFor-amount end end -- 2.0.7-test5, 2.0.7-test6 (replacement dans la voie)
  if t.playerNoticeUntil>-math.huge then t.playerNoticeUntil=t.playerNoticeUntil-amount end
  if t.openedAt>-math.huge then t.openedAt=t.openedAt-amount end
@@ -316,9 +319,19 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   end
   -- Dépannage demandé par l'app (image précédente) ou saut de position : l'arrivée à l'emplacement dans les
   -- K.towWindow s suivantes n'est pas un arrêt (AC peut signaler l'emplacement une image après le saut).
+  -- 2.0.8-test2h28 (journaux du 7 décembre : « depannee depuis ? m » à chaque diagnostic ; le dépannage est exécuté à
+  -- l'image même où il est demandé, la voiture est déjà à son stand quand cette ligne le voit) : dernière position en
+  -- piste gardée à chaque image, reprise quand la voiture a déjà été déplacée.
+  local onTrackNow=not a.teleport and not a.pit and not a.inPitBox and a.valid
+  if cmd.recover and not onTrackNow and c.seenFrom then c.towFrom=c.seenFrom; c.towLat=c.seenLat end
+  if onTrackNow then c.seenFrom=a.splineValid and a.spline or nil; c.seenLat=a.lineLatValid and a.lineLat or a.trackLatValid and a.trackLat or nil end
   if cmd.recover or a.teleport then c.towedAt=now end
   -- Beta 1.58 : dépannage de l'app (jamais compté comme l'arrêt demandé, contrairement à un déplacement par AC ou CSP).
-  if cmd.recover then c.appTowAt=now end
+  if cmd.recover then c.appTowAt=now
+   -- 2.0.8-test2g (décision du pilote du 6 décembre, questionnaire 4) : d'où l'IA est dépannée (position sur la boucle,
+   -- écart à la trajectoire), pour le diagnostic d'une IA restée aux stands (src/engine.lua, M.towBack).
+   if not a.teleport and not a.pit and not a.inPitBox then c.towFrom=a.splineValid and a.spline or nil; c.towLat=a.lineLatValid and a.lineLat or a.trackLatValid and a.trackLat or nil end
+  end
   -- Beta 1.58 : composé sec roulé en piste, course lancée (règle F1 : un composé différent de ceux déjà roulés).
   if frame.started and not a.pit and a.compoundIndex~=nil and a.dryCompounds and a.dryCompounds[a.compoundIndex] and not c.usedDry[a.compoundIndex] then c.usedDry[a.compoundIndex]=true; c.usedCount=c.usedCount+1 end
   -- Beta 1.58 : un passage dans la voie des stands finit à sa sortie (un nouveau service redevient possible).

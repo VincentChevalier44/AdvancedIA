@@ -384,7 +384,14 @@ tests.LOCK_TOWED_AI_REPLACED_LANE_207=function()
  witness('crawling down the lane',function(_,h) h.cars[3].kmh=5; h.cars[3].speed=5/3.6 end)
  witness('AC pit request',function(_,h) h.cars[3].requestingPit=true end)
  witness('no CSP teleport',function(g) g.teleportCap=false end)
- witness('stuck in its pit box',nil,true)
+ -- 2.0.8-test2g (accord du pilote du 6 décembre, questionnaire 4 : témoin changé) : restée à son emplacement, elle est
+ -- désormais replacée une fois puis abandonnée (K.towReplaceBox, LOCK_TOWED_AI_REPLACED_BOX_208) ; ce témoin reste vrai
+ -- avec ce replacement coupé (comportement de la 2.0.7.1 : réveillée seulement).
+ do
+  local savedBox=K.towReplaceBox; K.towReplaceBox=false
+  local okBox,errBox=pcall(witness,'stuck in its pit box (box replacement off)',nil,true)
+  K.towReplaceBox=savedBox; assert(okBox,errBox)
+ end
  -- Retenue de l'app dans la voie (priorité dans la voie des stands, dernière à écrire cmd.pitHold) : jamais replacée.
  do
   local Pits=require('src/pits'); local orig=Pits.releaseGuard; local on=false

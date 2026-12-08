@@ -2,6 +2,61 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.0.8 — December 2026
+
+More overtaking between the AI, cars that get going again after an off, and a race summary in the log.
+
+### New
+- **Slipstream between AI cars, done by the app.** The game's own slipstream help has no effect on AI cars. In a race,
+  an AI in the tow of another AI now gets a small forward push (up to 0.7 m/s², full within 20 m, none beyond 35 m),
+  kept for 3 s after it pulls out. It stops 250 m before the next known braking point, under braking, in corners,
+  under any flag, and when the car is closer than 5 m right behind. Never on the first lap, never behind you or the
+  Safety Car.
+- **An intact AI stopped off the track is put back on track.** The game's AI often sits still, brakes on, after an off.
+  The app asks it to restart once; if it has not moved 4 s later, and nobody is about to arrive, it is put back on the
+  racing line 60 m further on, pointing the right way, with a little speed, and races on with its laps intact. Only out
+  of your sight; never a damaged car, never under a neutralisation. Otherwise it is towed to its pit box as before.
+- **Race summary in the log, and a summary file.** At the end of each race the log gives the real overtakes between AI
+  cars (on straights, under braking, in corners), the contacts by kind (at speed, under braking, in a traffic jam, at
+  the start and on the first lap; rear-end or side), incidents, cars put back on track, tows, retirements, the time the
+  slipstream push was active and the gap to the car ahead at the braking points, overall and for each twelfth of the
+  lap. One line per race is added to `AdvancedIA-courses.csv` in the game's logs folder, to compare races and tracks.
+- **A second window in the in-game app bar** opens the settings without going through the main window.
+- **WHK Racing block on HOME**, with links to the other apps and to the support page (links open with the car stopped).
+
+### Changes
+- **Decisive overtakes.** For an AI in the middle of an overtake, corner priority is judged when the corner really
+  starts, not at the first touch of the brakes: an attack on the inside has the whole braking zone to get alongside.
+  Two cars nose to tail are no longer treated as side by side, which froze the attacker half pulled out. After a failed
+  attempt in a race an AI tries again on the same car after 20 s (45 s at most) instead of 45 s then 3 minutes.
+- **Calmer braking zones.** A defending AI brakes earlier only when a rival really overlaps it, not when one is a few
+  metres behind. An AI attacking under braking is less cautious only once it has left its target's line. A hard
+  braking with a car alongside is no longer mistaken for a contact (the AI was slowed for 4 s and hit from behind).
+- **A car stopped on the racing line is cleared faster.** In a race, after the first lap, an intact AI stopped on the
+  line gets a single restart attempt, then is put back on track or towed: about 6 s instead of 20 to 35 s, so the cars
+  behind no longer pile into it.
+- **Rejoining as soon as there is a gap.** An AI that went off rejoins when no car at speed would reach it within 2 s
+  (4 s before), on the first lap too. Two cars stopped side by side off the track no longer block each other.
+- **Careful first corner after a standing start.** With the careful first lap unticked (the default), each AI is now
+  careful until the end of its first braking, as it already was after a rolling start. The rest of the lap stays free.
+- **Faster class catching a slower one** pulls out at once instead of waiting in the tow; classes are told apart in
+  qualifying too.
+- **Lapped cars between the Safety Car and the leader** may pass the Safety Car, and the virtual safety car no longer
+  has a minimum duration: it ends once the track is clear.
+- **After a red flag,** an AI that stays in its pit box when the exit opens is woken up, then put on track, and retires
+  only if neither works.
+- **A damaged AI crawling on track** is towed to its pit box after 10 s; an AI towed and stuck in its box is put back
+  once, then retired.
+- **After the finish,** an AI brought back to its box by the game stays parked until the end of the session.
+
+### Fixes
+- The braking points used by the slipstream and the attacks are learnt during the whole race, not only on the first lap.
+- A light lift on a straight no longer triggers the progressive throttle return.
+- The "AI still in the pits" log line gives where the car was towed from (it said "?").
+
+### Verification
+1840 unit checks, 255 integration cases, package accepted by the updater of 2.0.7.1, and 25 test races on nine tracks read back from their logs and replays.
+
 ## Beta 2.0.7.1 — December 2026
 
 Fix for the race places shown with a Safety Car classified ahead of you.

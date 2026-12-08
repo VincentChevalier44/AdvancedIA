@@ -382,4 +382,13 @@ acPenaltiesOn='Your track limits are handled by the app, but AC’s penalties ar
  ingameFullTip='Opens every tab (home, settings, rules, diagnostics). The compact view comes back the next time you open it in game.',
  ingameNote='Window opened from AC’s apps bar. When closed it costs nothing. In the full view, greyed settings apply from the next session.',
  ingameNextSession='Greyed settings: applied from the next session.',
+ -- 2.0.8 (driver's request, 6 December): WHK Racing section, shared by the WHK Racing apps.
+ whkTagline='Built by a sim racer, for sim racers.',
+ whkQuestion='Enjoying our free apps?',
+ whkPitch='All WHK Racing applications are free and always will be. Help us keep developing, improving and supporting your racing experience.',
+ whkSupport='Support WHK Racing on Patreon',
+ whkFollow='Join for free · Follow development',
+ whkDiscover='Discover our other applications',
+ whkThisApp='This app',
+ whkStop='Stop the car to open the links.',
 }

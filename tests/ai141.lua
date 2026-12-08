@@ -88,9 +88,13 @@ tests.SLOW_DAMAGED_TO_PITS_141=function()
  local e2,f2=isleOfMan(); f2.cars[2].damageSuspension=0.1; f2.cars[2].damageBody=100
  F.tick(e2,f2,2+K.slowPitTime+K.slowObstacleTime+1); assert(not e2.commands[2].recover,'no damage: stays out')
  -- Course : arrêt aux stands demandé.
+ -- 2.0.8-test2g (décision du pilote du 6 décembre, questionnaire 5) : au pas loin de l'entrée des stands, elle est
+ -- désormais dépannée (LOCK_SLOW_CRAWL_TOWED_208) ; entrée des stands à 150 m (18 s à son allure) : arrêt demandé, comme
+ -- avant.
  local r,fr=F.scene('C',4); r.p.personalLineJitter=0; E.changed(r); fr.length=60611; F.tick(r,fr,1/60)
  learned(r,fr,2,4,200/3.6)
  F.place(fr,1,-20000,0); F.place(fr,2,1000,30); F.place(fr,3,1000-15-4.4,28); F.place(fr,4,30000,200); fr.cars[2].damageSuspension=0.37
+ r.pits.entrySpline=1150/fr.length
  F.tick(r,fr,2+K.slowPitTime+K.slowObstacleTime+1)
  assert(r.commands[2].rulePit and not r.commands[2].recover,'race: pit stop requested')
  assert(logged(r,'arret aux stands demande'),'logged')

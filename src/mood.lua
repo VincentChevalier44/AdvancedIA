@@ -16,6 +16,7 @@ local function fresh(c)
  c.id=nil; c.stress=0; c.fatigue=0; c.press=0; c.contactAt=nil; c.mistakeId=nil; c.position=0; c.stint=nil; c.carry=0; c.progressAt=0
  c.level=1; c.stressed=false; c.tired=false; c.stressLogAt=-math.huge; c.tiredLogAt=-math.huge
  c.low=0; c.wasLow=false; c.rampAt=nil; c.rampFrom=1; c.rampTime=0; c.braked=false; c.coastUntil=-math.huge
+ c.lowGas=nil; c.rampFloor=0 -- 2.0.8-test2g : accélérateur le plus bas du virage en cours, plancher de la rampe
 end
 function M.new()
  local t={session=-1,gen=-1,cars={},nextAt=0,lastAt=nil,moodOn=false}
@@ -152,7 +153,7 @@ function M.exit(t,e,frame,now,dt)
   local ok=a.valid and a.control and not a.player and not a.safetyCar and not a.finished and not a.pit and not a.offtrack and cmd.active
    and not flag and not start and not s.yellow and s.state~='AVOID' and s.state~='CALM' and s.state~='IDLE'
    and now>=(e.penalties.ai.slowUntil[i] or 0)
-  if not ok then c.low=0; c.wasLow=false; c.rampAt=nil; c.braked=false; c.coastUntil=-math.huge
+  if not ok then c.low=0; c.wasLow=false; c.rampAt=nil; c.braked=false; c.coastUntil=-math.huge; c.fullFor=0
   else
    local style=s.persona.style or 0.5
    local corner=a.corner or 1
@@ -164,22 +165,37 @@ function M.exit(t,e,frame,now,dt)
     if time>0 then c.coastUntil=now+time end
    end
    -- Sortie de virage : la rectitude repasse K.exitCornerFrom après assez de temps en virage, pied sur l'accélérateur.
-   if corner<p.cornerMin then c.low=c.low+dt; if c.low>=K.exitMinCorner then c.wasLow=true end
+   -- 2.0.8-test2g (course du pilote du 6 décembre à Spa, replay : 122 levers de pied en pleine ligne droite, voiture
+   -- seule, accélérateur tenu à 0,70-0,85 pendant environ 1 s après les courbes rapides de Kemmel prises à fond, la
+   -- rectitude tenant compte de l'accélération latérale ; décision du pilote du 6 décembre, questionnaire 5) : rampe
+   -- seulement après un vrai lever de pied dans le virage (accélérateur le plus bas du virage, c.lowGas, sous
+   -- 1 - K.exitStep, frein compté comme accélérateur nul), et jamais sous cet accélérateur le plus bas (c.rampFloor).
+   if corner<p.cornerMin then
+    local g=(a.brake or 0)>K.ruleBrake and 0 or (a.gas or 0)
+    if c.low==0 or c.lowGas==nil or g<c.lowGas then c.lowGas=g end
+    -- 2.0.8-test2g (sortie de Pouhon, replay du 6 décembre) : temps passé à fond dans le virage, jusqu'à sa fin.
+    if g>=1-K.exitStep then c.fullFor=(c.fullFor or 0)+dt else c.fullFor=0 end
+    c.low=c.low+dt; if c.low>=K.exitMinCorner then c.wasLow=true end
    elseif corner>=K.exitCornerFrom then
-    if c.wasLow and a.gas>=K.exitGas then
+    local lifted=not K.exitNeedsLift or (c.lowGas or 0)<1-K.exitStep
+    -- Déjà à fond depuis K.exitLateFull s : une rampe maintenant la ferait relever le pied (décision du pilote du
+    -- 6 décembre).
+    local late=K.exitLateFull>0 and (c.fullFor or 0)>=K.exitLateFull
+    if c.wasLow and a.gas>=K.exitGas and lifted and late then e.stats.exitLate=(e.stats.exitLate or 0)+1
+    elseif c.wasLow and a.gas>=K.exitGas and lifted then
      local from=U.lerp(K.exitFromPro,K.exitFromAm,style)
      local time=U.lerp(K.exitTimePro,K.exitTimeAm,style)*(1+K.exitWetGain*wet)*(s.wearExit or 1)
      if s.state=='OVT_IN' or s.state=='OVT_HOLD' then time=time*K.exitPassFactor end
-     c.rampAt=now; c.rampFrom=from; c.rampTime=time
+     c.rampAt=now; c.rampFrom=from; c.rampTime=time; c.rampFloor=K.exitNeedsLift and (c.lowGas or 0) or 0
      e.stats.exitRamp=(e.stats.exitRamp or 0)+1
-    end
-    c.low=0; c.wasLow=false
+    elseif c.wasLow and a.gas>=K.exitGas then e.stats.exitFlat=(e.stats.exitFlat or 0)+1 end
+    c.low=0; c.wasLow=false; c.fullFor=0
    end
    local limit=1
    if now<c.coastUntil then limit=K.coastThrottle end
    if c.rampAt then
     local value=M.ceiling(c.rampFrom,c.rampTime,now-c.rampAt)
-    if value>=1 then c.rampAt=nil else limit=min(limit,value) end
+    if value>=1 then c.rampAt=nil else limit=min(limit,max(value,c.rampFloor or 0)) end
    end
    if limit<1 then
     if s.rearClose and limit<K.exitFromRear then limit=K.exitFromRear end

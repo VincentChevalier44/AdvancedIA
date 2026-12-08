@@ -45,7 +45,9 @@ tests.FIRST_LAP_ARMS_AND_ENDS_147=function()
  -- Jamais armé : app chargée en pleine course, réglage coupé, onglet Départ décoché, hors course.
  local m,fm=F.scene('C',3); C.preset('Course','C',m.profiles.C); m.profiles.C.firstLapCare=true; E.changed(m); F.tick(m,fm,1)
  assert(not m.fl.on and count(m,'premier tour:')==0,'app loaded during the race: not armed')
- local o=race(3,function(e) e.profiles.C.firstLapCare=false end); assert(not o.fl.on,'setting off')
+ -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
+ -- réglage coupé : seulement le premier virage, imposé.
+ local o=race(3,function(e) e.profiles.C.firstLapCare=false end); assert(o.fl.on and o.fl.forced,'setting off: first corner only, forced')
  local q=race(3,function(e) e.profiles.C.section_start=false end); assert(not q.fl.on,'start section off')
  local j,fj=F.scene('J',3); j.profiles.J.firstLapCare=true; E.changed(j); F.tick(j,fj,1/60); fj.started=false; F.tick(j,fj,1/60); fj.started=true; F.tick(j,fj,1/60)
  assert(not j.fl.on,'track day: never, even with the setting')
@@ -180,7 +182,7 @@ tests.FIRST_LAP_LAP2_UNCHANGED_147=function()
  end
  local on,fon=race(5,place)
  local off,foff=race(5,function(e,f) e.profiles.C.firstLapCare=false; place(e,f) end)
- assert(on.fl.on and not off.fl.on)
+ assert(on.fl.on and not on.fl.forced and off.fl.forced) -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord)
  F.tick(on,fon,K.firstLapLineGrace+1); F.tick(off,foff,K.firstLapLineGrace+1)
  -- Premier tour 1.63 (« prudents mais très rapides ») : l'agressivité n'est plus plafonnée au premier tour (K.firstLapAggr=1).
  for i=2,5 do assert(on.commands[i].aggression<=on.states[i].baseAggression*K.firstLapAggr+1e-3,'careful lap: aggression within the base') end

@@ -245,7 +245,8 @@ function M.update(e,frame,now,dt)
  end
  if not alive and fl.forced then
   fl.forced=false; fl.on=false
-  U.log(e.log,now,'INFO',string.format('depart lance: fin du premier virage attentif apres %.0f s (%d IA : premier freinage fait %d, delai %d, ligne franchie %d, peloton etire %d, stands %d)',
+  -- 2.0.8-test2h25 : aussi après un départ arrêté (K.startT1Care) : la ligne dit lequel.
+  U.log(e.log,now,'INFO',string.format('%s: fin du premier virage attentif apres %%.0f s (%%d IA : premier freinage fait %%d, delai %%d, ligne franchie %%d, peloton etire %%d, stands %%d)',fl.kind=='depart lance' and 'depart lance' or 'depart arrete'):format(
    fl.age,fl.armed,fl.why.virage,fl.why.delai,fl.why.ligne,fl.why.etire,fl.why.stands),-1)
   return
  end
@@ -262,5 +263,84 @@ function M.update(e,frame,now,dt)
   U.log(e.log,now,'INFO',string.format('premier tour: fin du mode attentif apres %.0f s (%d IA : ligne franchie %d, peloton etire %d, delai %d, stands %d ; %d point(s) de freinage appris)',
    fl.age,fl.armed,fl.why.ligne,fl.why.etire,fl.why.delai,fl.why.stands,fl.count),-1)
  end
+end
+-- 2.0.8 (décision du pilote du 6 décembre, B1 ; relecture B : les points du premier tour ne viennent que des IA libres
+-- au départ, au plus K.firstLapPoints, et rien si l'app est allumée après le feu vert ou si le joueur mène le premier
+-- tour : la poussée de l'aspiration et le coup de pouce de niveau ne s'ouvraient jamais, ou duraient jusque dans un
+-- freinage pas appris) : points de freinage de la session, appris pendant toute la course sur toutes les IA, mêmes règles
+-- que le premier tour (IA libre devant qui freine elle-même depuis une vitesse de ligne droite), gardés seulement après un
+-- vrai freinage (M.realBrake, creux de pédale de moins de K.firstLapReleaseHold s tolérés, comme au lancement) ; jamais
+-- avant le départ (tour de formation, grille, feux), sous drapeau jaune de l'IA (neutralisation et drapeau rouge
+-- compris), en évitement ni au calme ; fusionnés à
+-- K.firstLapPointMerge m, au plus K.sessionBrakePoints ; jamais enregistrés, oubliés à la nouvelle session
+-- (M.sessionReset). Lus seulement par M.nextGate (porte du coup de pouce et de la poussée) ; les autres règles lisent
+-- toujours M.nextPoint.
+local function sessionPoints(fl) local t=fl.sess; if not t then t={points={},count=0,from={},last={},ready=false}; fl.sess=t end return t end
+function M.sessionReset(fl)
+ local t=sessionPoints(fl)
+ for j=t.count,1,-1 do t.points[j]=nil end
+ for k in pairs(t.from) do t.from[k]=nil end
+ for k in pairs(t.last) do t.last[k]=nil end
+ t.count=0; t.ready=false
+end
+local function sessionAdd(t,spline,length)
+ local merge=K.firstLapPointMerge/length
+ for j=1,t.count do if abs(U.spline(t.points[j]-spline))<=merge then return end end
+ if t.count<K.sessionBrakePoints then t.count=t.count+1; t.points[t.count]=spline end
+end
+function M.sessionLearn(e,frame,dt)
+ if e.profile~='C' then return end
+ local length=frame.length or 0
+ if length<=0 then return end
+ local t=sessionPoints(e.fl); local rows=e.perception.rows
+ local inc=e.incidents
+ -- Ni avant le départ, ni pendant le tour de formation de l'app, la formation de la grille ou les feux : rien appris, le
+ -- tour complet se compte depuis le départ.
+ if not frame.started or inc and (inc.formation or inc.standing=='grid' or inc.standing=='lights') then
+  for i=1,frame.count do local s=e.states[i]; s.slPend=false; s.slBrakeWas=nil; t.from[i]=nil; t.last[i]=nil end
+  return
+ end
+ for i=1,frame.count do
+  local a=frame.cars[i]; local s=e.states[i]
+  local braking=false
+  if a.valid and a.control and not a.player and not a.safetyCar and not a.pit and not a.finished and a.splineValid and a.lapValid then
+   -- Prêt quand une IA a fait un tour complet pendant l'apprentissage : avant, la porte garde les seuls points du
+   -- premier tour (sans point : ni poussée ni coup de pouce, comme avant). Voiture reculée ou déplacée d'un coup (plus de
+   -- K.sessionJump tour d'une image à l'autre) : son tour repart de là.
+   -- 2.0.8-test2g (course du pilote du 6 décembre à Spa, test2f : « en attente d un tour complet » pendant 6 min ; le
+   -- compteur de tours d'AC change à la ligne d'arrivée, la position sur la boucle à son propre départ : a.lap+a.spline
+   -- sautait d'un tour à l'un des deux endroits et le tour repartait de zéro à chaque passage) : t.from[i] est la
+   -- distance parcourue (en tours), cumulée de l'écart sur la boucle d'une image à l'autre (U.spline), jamais du compteur
+   -- de tours ; recul de plus de K.sessionBack tour ou saut de plus de K.sessionJump tour en une image : repart de zéro.
+   local last=t.last[i]
+   if last then
+    local d=U.spline(a.spline-last)
+    if d<-K.sessionBack or d>K.sessionJump then t.from[i]=0
+    elseif d>0 then t.from[i]=(t.from[i] or 0)+d; if t.from[i]>=1 then t.ready=true end end
+   else t.from[i]=0 end
+   t.last[i]=a.spline
+   braking=M.braking(a,s)
+   if s.slPend then braking,s.slPendOff=M.brakeHeld(braking,s.slPendOff,dt or 0) end
+   if s.yellow or s.state=='AVOID' or s.state=='CALM' then s.slPend=false
+   elseif braking and not s.slBrakeWas then
+    if rows[i] and M.freePoint(a,rows[i]) then s.slPend=true; s.slPendSpline=a.spline; s.slPendKmh=a.kmh; s.slPendOff=0 end
+   end
+   if s.slPend then
+    if M.realBrake(s.slPendKmh,a.kmh) then s.slPend=false; sessionAdd(t,s.slPendSpline,length)
+    elseif not braking then s.slPend=false end
+   end
+  else s.slPend=false; t.from[i]=nil; t.last[i]=nil end
+  s.slBrakeWas=braking
+ end
+end
+-- Distance (m) jusqu'au prochain point de freinage connu, points de la session compris dès qu'une IA a fait un tour
+-- complet pendant leur apprentissage ; math.huge sans point.
+function M.nextGate(fl,a,length)
+ local best=M.nextPoint(fl,a,length)
+ local t=fl.sess
+ if t and t.ready and t.count>0 and a.splineValid and length>0 then
+  for j=1,t.count do local d=((t.points[j]-a.spline)%1)*length; if d<best then best=d end end
+ end
+ return best
 end
 return M

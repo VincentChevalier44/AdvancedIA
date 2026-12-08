@@ -39,7 +39,9 @@ tests.LOCK_FIRSTLAP_DEFAULT_OFF_206=function()
   local e,f=F.scene('C',3); e.profiles.C.firstLapCare=care==true and true or C.defaults('C').firstLapCare; E.changed(e)
   f.started=false; F.tick(e,f,0.5); f.started=true; F.tick(e,f,0.1)
   if care then assert(e.fl.on and not e.fl.learn and count(e,'premier tour: mode attentif pour')==1,'explicit on: careful mode armed')
-  else assert(not e.fl.on and e.fl.learn and count(e,'premier tour: mode attentif')==0,'default: not armed, braking points learnt') end
+  -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
+  -- défaut : premier virage seulement, imposé ; points de freinage appris comme avant.
+  else assert(e.fl.on and e.fl.forced and e.fl.learn and count(e,'premier tour: mode attentif pour')==1,'default: first corner only (forced), braking points learnt') end
  end
 end
 
@@ -124,6 +126,12 @@ local function scene(care,quiet)
  return r
 end
 tests.LOCK_FIRSTLAP_LEARNS_WITHOUT_CARE_206=function()
+ -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté ; adapté avec son
+ -- accord) : ce verrou juge l'apprentissage seul, sans aucun effet de pilotage : scènes sans le premier virage imposé
+ -- (K.startT1Care coupé le temps du test) ; tous les contrôles inchangés. Le premier virage imposé au départ arrêté est
+ -- jugé par LOCK_FIRSTLAP_DEFAULT_OFF_206 et ROLLING_T1_FORCED_160E.
+ local t1=K.startT1Care; K.startT1Care=false
+ local okAll,errAll=pcall(function()
  local on=scene(true,true); local off=scene(false,true); local before=scene(false,false)
  -- Mêmes points qu'avec le mode attentif, dans la même scène (le frein léger du lancement retiré, une ligne).
  assert(#on.points==3,'careful on: 3 points ('..#on.points..')')
@@ -160,6 +168,8 @@ tests.LOCK_FIRSTLAP_LEARNS_WITHOUT_CARE_206=function()
  assert(math.abs(d3-((g.fl.points[1]-h.cars[3].spline)%1)*h.length)<1e-6,'car 3 still on lap 1: sees the careful point, not the quiet one')
  -- Relance, réglage coupé : points oubliés et appris de nouveau, mode attentif jamais armé.
  FirstLap.arm(g,h,g.time,'relance'); assert(g.fl.learn and not g.fl.on and g.fl.count==0,'restart: learning again, careful mode off')
+ end)
+ K.startT1Care=t1; assert(okAll,errAll)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -226,7 +236,15 @@ tests.LOCK_DANGER_KEPT_START_ONLY_206=function()
  local g,h=F.scene('C',3); g.profiles.C.firstLapCare=false; E.changed(g)
  h.started=false; F.tick(g,h,0.5); h.started=true; F.tick(g,h,0.1)
  g.startedAt=g.time-200; F.tick(g,h,1/60)
- assert(g.fl.learn and not g.fl.on and g.incidents.hotspotPause==true,'careful off: lap 1 still inside the window')
+ -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
+ -- le premier virage imposé peut être encore en cours : la fenêtre suit toujours l'apprentissage.
+ assert(g.fl.learn and (not g.fl.on or g.fl.forced) and g.incidents.hotspotPause==true,'careful off: lap 1 still inside the window')
+ -- 2.0.8 (série du 8 décembre) : sans premier virage imposé (onglet Départ décoché : e.run.section_start==false), le mode
+ -- attentif n'est pas armé : la fenêtre tient par l'apprentissage seul, comme avant le 7 décembre.
+ local g2,h2=F.scene('C',3); g2.profiles.C.firstLapCare=false; g2.profiles.C.section_start=false; E.changed(g2)
+ h2.started=false; F.tick(g2,h2,0.5); h2.started=true; F.tick(g2,h2,0.1)
+ g2.startedAt=g2.time-200; F.tick(g2,h2,1/60)
+ assert(g2.fl.learn and not g2.fl.on and g2.incidents.hotspotPause==true,'careful off and no forced first corner: the window follows the learning alone')
  -- Règle coupée : plafond à chaque tour comme avant.
  local was=K.dangerKeptStartOnly; K.dangerKeptStartOnly=false
  local ok,err=pcall(function() local q,qf=ascari(); local _,c2=pass(q,qf,2,1,false); assert(c2,'rule off: capped after the window as before') end)

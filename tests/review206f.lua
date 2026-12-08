@@ -87,6 +87,23 @@ tests.LOCK_NO_GREEN_PENDING_206=function()
  h.cars[4].pit=true; h.cars[4].kmh=0
  step(e.run.neutralizationHold+K.neutralClearHold+K.vscEnding+3)
  assert(not u.neutral and green2==1 and vsc2==1,'cleared: green once, no second VSC')
+ -- 2.0.8 (série de la test2h12 : depuis la VSC raccourcie, la VSC est aussi tenue par toute IA arrêtée en piste, la scène
+ -- ci-dessus ne voyait plus cette règle ; seule la FCY en dépend encore) : même scène en FCY (durée minimale réglée
+ -- gardée) : aucun vert tant que la voiture hors de la trajectoire attend ; majeure, la même FCY continue ; dépannée,
+ -- vert une fois, une seule FCY. Renforcement, assertions d'avant inchangées.
+ local g2,h2,u2=race(5,'fcy',nil,false)
+ local was3,fcy3,green3=false,0,0
+ local function step3(seconds) for _=1,math.floor(seconds*60+0.5) do was3=u2.neutral; F.tick(g2,h2,1/60); if not was3 and u2.neutral then fcy3=fcy3+1 end; if was3 and not u2.neutral then green3=green3+1 end end end
+ stop(h2,3,1000,1.0,true); step3(major+2)
+ assert(u2.neutral and u2.neutralMode=='fcy' and fcy3==1,'FCY scene: FCY for the car stopped on the line')
+ step3(20-(major+2)); h2.cars[3].pit=true; h2.cars[3].kmh=0
+ stop(h2,4,2000,3.5,true); step3(major+K.majorOffLineExtra-2)
+ assert(u2.cars[4].offPending and u2.neutral and green3==0,'FCY: no green while the off-line car is pending ('..green3..' green(s))')
+ step3(6)
+ assert(u2.neutral and green3==0 and fcy3==1,'FCY: major now, the same FCY goes on')
+ h2.cars[4].pit=true; h2.cars[4].kmh=0
+ step3(g2.run.neutralizationHold+K.neutralClearHold+K.vscEnding+3)
+ assert(not u2.neutral and green3==1 and fcy3==1,'FCY cleared: green once, no second FCY')
 end
 
 -- ---------------------------------------------------------------------------------------------------------------

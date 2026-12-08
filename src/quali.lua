@@ -246,7 +246,7 @@ function M.update(t,e,frame,now,dt)
   -- bornée pour rouvrir l'écart avant le tour lancé, seulement dans la première partie du tour (avant K.qualiGapUntil
   -- du tour) et jamais avec une voiture lancée qui arrive derrière (jamais de ralenti dans le dernier secteur). Baisse
   -- totale du tour de sortie au plus K.qualiOutMaxDrop (pas de ralenti inutile).
-  M.exitGap(t,e,a,c,i,cmd,outNow and not c.noDrop and p.section_general,outDrop,now,dt)
+  M.exitGap(t,e,a,c,i,cmd,outNow and not c.noDrop and p.section_general,outDrop,now,dt,p)
   t.push[i]=t.active and a.valid and not a.pit and not a.finished and not a.safetyCar and not c.out and not c.cool and not inLap
    and not s.abnormal and a.kmh>=K.qualiCoolMinKmh or false
   c.wasPush=t.push[i]
@@ -350,15 +350,21 @@ local function aheadTime(e,i,a)
  local r=row.neighbors[row.front]
  local b=e.frame.cars[r.index]
  if not b or b.pit or not b.valid or r.gap<0 then return nil end
- return r.gap/max(a.speed,K.qualiGapMinSpeed)
+ return r.gap/max(a.speed,K.qualiGapMinSpeed),r.index
 end
-function M.exitGap(t,e,a,c,i,cmd,eligible,outDrop,now,dt)
+-- 2.0.8 (Tastakrad, 6 décembre, qualifications d'endurance Hypercars et GT3 : « les Hypercars plus rapides ne doublent
+-- pas, ou à peine, les GT3 plus lentes » ; son journal : 33 voitures dont les deux Ferrari en « tour de sortie: … laisse
+-- filer la voiture devant ») : l'écart du tour de sortie n'est jamais gardé derrière une voiture d'une classe plus lente
+-- (multi-classe, deux voitures classées) : la voiture plus rapide la double au lieu de rester 2 s derrière. p : réglages.
+function M.exitGap(t,e,a,c,i,cmd,eligible,outDrop,now,dt,p)
  local want=0
  if eligible and t.active and a.control and not a.player and a.splineValid and (a.spline%1)<K.qualiGapUntil then
-  local gap=aheadTime(e,i,a)
+  local gap,ahead=aheadTime(e,i,a)
   local row=e.perception.rows[i]
   local flying=M.follower(t,e,i,row)
-  if gap and gap<K.qualiExitGap and not flying then want=max(0,min(K.qualiGapLevel,K.qualiOutMaxDrop-(outDrop or 0))) end
+  local me,other=e.states[i],ahead and e.states[ahead]
+  local slower=p and p.multiClass and other and me.classified and other.classified and me.class<other.class
+  if gap and gap<K.qualiExitGap and not flying and not slower then want=max(0,min(K.qualiGapLevel,K.qualiOutMaxDrop-(outDrop or 0))) end
  end
  local rate=K.qualiGapLevel/K.qualiOutRamp*dt
  if want>c.gapDrop then c.gapDrop=min(want,c.gapDrop+rate) else c.gapDrop=max(want,c.gapDrop-rate) end

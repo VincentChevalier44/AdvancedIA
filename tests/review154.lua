@@ -44,7 +44,7 @@ tests.PASS_SUSPENDED_LOG_154=function()
  attempt(); assert(s.reason=='abort_slow' and s.passIgnoreCount==1)
  assert(count(e,'depassement suspendu:')==0,'first failure: no suspension line')
  F.tick(e,f,3); attempt(); assert(s.reason=='abort_slow' and s.passIgnoreCount==2)
- assert(count(e,'depassement suspendu:')==1 and count(e,'-> Cible apres 2 echecs (cible plus rapide), plus de tentative pendant 180 s')==1,'second failure: one line, with the wait')
+ assert(count(e,'depassement suspendu:')==1 and count(e,'-> Cible apres 2 echecs (cible plus rapide), plus de tentative pendant '..string.format('%.0f',K.passIgnore*K.passIgnoreGrowth)..' s')==1,'second failure: one line, with the wait')
 end
 -- Appel de phares vers une IA retenue : jamais vers une cible ignorée hors course ; permis à nouveau après l'attente.
 tests.FLASH_IGNORED_TARGET_154=function()

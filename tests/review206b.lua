@@ -75,11 +75,16 @@ tests.LOCK_NEUTRAL_OFF_LINE_206=function()
  -- (comme en jeu), une IA cassée hors de la trajectoire est jugée hors d'état de rouler : VSC au verdict, sa raison,
  -- jamais la ligne « pas de neutralisation » ; deux IA cassées : VSC au verdict ; règles de base : aucune neutralisation,
  -- aucune ligne, dépannée.
+ -- 2.0.8-test2h5 (courses du pilote du 6 décembre : VSC de 42 s pour une IA cassée à 3,4 m de la trajectoire, dépannée 3 s
+ -- plus tard ; décision du pilote du 6 décembre, règle C ; partie adaptée avec l'accord du pilote du 6 décembre au soir,
+ -- questionnaire « une et deux voitures ») : hors de la trajectoire, une IA
+ -- cassée n'est plus neutralisée : jaune local, dépannée, jamais la ligne « pas de neutralisation » ; deux IA cassées hors
+ -- de la trajectoire : de même (avant : VSC au verdict ; sur la trajectoire, la VSC reste : LOCK_BROKEN_CAR_REMOVED_206).
  e,f,t=race(); stop(f,3,1000,3.5,true)
- assert(watch(e,f,4) and t.neutralMode=='vsc' and t.neutralSince<t.now-4+major,'broken, off the line, with the tow function: VSC at the verdict')
- assert(count(e,'neutralisation: vsc (IA hors d etat de rouler : Driver_3)')==1 and count(e,'pas de neutralisation')==0,'its own reason, no off-line line')
+ assert(not watch(e,f,4) and not t.neutral,'broken, off the line, with the tow function: no neutralisation (owner decision of 6 Dec)')
+ assert(count(e,'neutralisation:')==0 and e.commands[3].recover,'towed, no neutralisation line')
  e,f,t=race(); stop(f,3,1000,3.5,true); stop(f,4,2000,-3.5,true)
- assert(watch(e,f,4) and count(e,'neutralisation: vsc (IA hors d etat de rouler : Driver_3, Driver_4)')==1,'two broken cars off the line: VSC at the verdict')
+ assert(not watch(e,f,4) and count(e,'neutralisation:')==0 and e.commands[3].recover and e.commands[4].recover,'two broken cars off the line: towed, no neutralisation')
  e,f,t=race(4,'local'); stop(f,3,1000,3.5,true)
  assert(not watch(e,f,20) and count(e,'pas de neutralisation')==0 and e.commands[3].recover,'base rules: no neutralisation, no line, towed')
 end
@@ -102,7 +107,18 @@ tests.LOCK_NEUTRAL_ON_LINE_206=function()
  check(-1.5,true,false,'other side, 1.5 m')
  check(3.5,true,true,'unknown lateral')
  local _,t=check(0.5,false,false,'on the line while the app restarts it')
- assert(t.cars[3].rejoining,'scene: restart attempts running at the VSC')
+ -- 2.0.8-test2h22 (« Dégager en 6 s », adapté avec l'accord du pilote du 7 décembre) : sur la trajectoire, un seul essai puis
+ -- le verdict, avant le délai réglé ; au banc personne ne la dépanne : la VSC tombe au délai, verdict déjà rendu (avant :
+ -- essais encore en cours à la VSC). En jeu, elle est dépannée avant le délai.
+ assert(t.cars[3].cannot and not t.cars[3].rejoining and t.cars[3].rejoinTries==1,'scene: one restart attempt, verdict before the VSC ('..tostring(t.cars[3].cannot)..')')
+ -- 2.0.8 (série du 8 décembre) : là où le dégagement rapide ne joue pas (départ, premier tour : comme K.trackClear coupé),
+ -- les essais sont encore en cours au délai réglé : sur la trajectoire, la VSC tombe quand même (contrôle d'avant le 7 décembre).
+ local clear=K.trackClear; K.trackClear=false
+ local ok,err=pcall(function()
+  local _,t2=check(0.5,false,false,'on the line, attempts still running')
+  assert(t2.cars[3].rejoining and not t2.cars[3].cannot,'scene: attempts still running at the VSC')
+ end)
+ K.trackClear=clear; assert(ok,err)
  -- 2.0.6 (passe 31, Q1 a, accord du pilote) : avec la fonction de dépannage de CSP, une IA cassée sur la trajectoire (ou
  -- écart inconnu) : VSC au verdict, sans attendre le délai réglé, avec sa raison.
  for _,x in ipairs({0.5,-1.5}) do
@@ -117,14 +133,17 @@ end
 -- (B) Hors de la trajectoire, essais de redémarrage de l'app en cours : jamais d'incident majeur pendant les essais
 -- (au plus K.rejoinMaxTime s), puis dépannée au verdict ; jamais de VSC, seule ou à deux.
 tests.LOCK_NEUTRAL_REJOIN_206=function()
- local e,f,t=race(); stop(f,3,1000,3.5)
+ -- 2.0.8-test2h22 (décision du pilote du 7 décembre, « Dégager en 6 s » ; adapté avec son accord du même jour) : à moins de
+ -- K.rejoinPlaceLat m de la trajectoire, une IA intacte n'a plus qu'un essai en course : scènes à 6 m (avant : 3,5 m),
+ -- tous les contrôles inchangés.
+ local e,f,t=race(); stop(f,3,1000,6)
  assert(not watch(e,f,16),'off the line, restarting: no VSC at 16 s')
  local c=t.cars[3]
  assert(c.rejoining and c.rejoinTries>=2 and not c.cannot,'scene: restart attempts running ('..c.rejoinTries..')')
  assert(not watch(e,f,50,true),'never a VSC for it')
  assert(f.cars[3].pit and count(e,'IA accidentee ne peut plus rouler: ne repart pas apres 3 essai(s), Driver_3')==1,'verdict, then towed')
  -- Deux voitures hors de la trajectoire, toutes deux en essais : aucune VSC, puis dépannées.
- e,f,t=race(); stop(f,3,1000,3.5); stop(f,4,2000,-3.5)
+ e,f,t=race(); stop(f,3,1000,6); stop(f,4,2000,-6)
  assert(not watch(e,f,20),'two cars off the line, restarting: no VSC at 20 s')
  assert(t.cars[3].rejoining and t.cars[4].rejoining,'scene: both restarting')
  assert(not watch(e,f,50,true) and f.cars[3].pit and f.cars[4].pit,'both towed after their verdict, never a VSC')
@@ -132,7 +151,7 @@ tests.LOCK_NEUTRAL_REJOIN_206=function()
  -- d'essais passées.
  local gap=K.rejoinGap; K.rejoinGap=1e6
  local ok,err=pcall(function()
-  e,f,t=race(); stop(f,3,1000,3.5); stop(f,4,2000,-3.5)
+  e,f,t=race(); stop(f,3,1000,6); stop(f,4,2000,-6)
   assert(not watch(e,f,K.rejoinStill+K.rejoinMaxTime-2),'bounded grace: none before K.rejoinMaxTime s of attempts')
   watch(e,f,4)
   assert(t.neutral and t.cars[3].rejoining and t.cars[4].rejoining,'bounded grace: VSC once K.rejoinMaxTime s of attempts are over')
@@ -186,6 +205,8 @@ end
 
 -- (D) Fin de neutralisation : K.neutralClearHold s après le dernier incident majeur, au moins la durée minimale réglée
 -- depuis son début ; jamais plus tôt qu'une fin déjà fixée (escalade, relance).
+-- 2.0.8 (décision du pilote du 7 décembre, accord pour adapter ce verrou) : VSC : sans la durée minimale réglée, fin
+-- K.neutralClearHold s après la piste dégagée ; FCY : comme avant (témoin ajouté).
 tests.LOCK_NEUTRAL_CLEAR_END_206=function()
  local clear=K.neutralClearHold or 10
  -- Rend le début de la VSC, le moment du dépannage et celui de l'annonce de fin.
@@ -206,7 +227,7 @@ tests.LOCK_NEUTRAL_CLEAR_END_206=function()
   return since,major,towed,ending,hold
  end
  local since,major,towed,ending,hold=run(14)
- assert(math.abs(ending-(since+hold))<0.05,'towed 14 s into the VSC: VSC ending at its minimum time from the start ('..string.format('%.2f / %.2f, towed at %.2f',ending-since,hold,towed-since)..')')
+ assert(math.abs(ending-(towed+clear))<0.05,'towed 14 s into the VSC: ending K.neutralClearHold s after the track is clear, no minimum time (2.0.8) ('..string.format('%.2f / %.2f, towed at %.2f',ending-since,hold,towed-since)..')')
  since,major,towed,ending,hold=run(25)
  assert(math.abs(ending-(towed+clear))<0.05,'towed 25 s into the VSC: ending K.neutralClearHold s after the track is clear ('..string.format('%.2f, towed at %.2f',ending-since,towed-since)..')')
  -- Fin déjà fixée plus loin (comme par une escalade ou une relance) : jamais raccourcie.
@@ -217,7 +238,7 @@ tests.LOCK_NEUTRAL_CLEAR_END_206=function()
  -- la piste dégagée ; une fin déjà fixée plus loin est gardée ; dépannée par l'app au verdict : fin à la durée minimale.
  for _,after in ipairs({14,25}) do
   since,major,towed,ending,hold=run(after,nil,true)
-  assert(math.abs(ending-math.max(since+hold,towed+clear))<0.05,'with the tow function, towed '..after..' s in: same end rule ('..string.format('%.2f',ending-since)..')')
+  assert(math.abs(ending-(towed+clear))<0.05,'with the tow function, towed '..after..' s in: same end rule ('..string.format('%.2f',ending-since)..')')
  end
  since,major,towed,ending=run(10,function(e,f,t) t.neutral=true; t.neutralMode='vsc'; t.relaunch=false; t.ending=false; t.neutralSince=t.now; t.neutralUntil=t.now+120 end,true)
  assert(math.abs(ending-(since+120))<0.05,'with the tow function: an end already set further is kept')
@@ -228,7 +249,35 @@ tests.LOCK_NEUTRAL_CLEAR_END_206=function()
  local since0=t.neutralSince; f.cars[3].pit=true
  local ending0=nil
  for _=1,60*200 do F.tick(e,f,1/60); if t.ending then ending0=t.endingUntil-K.vscEnding; break end end
- assert(ending0 and math.abs(ending0-(since0+hold))<0.05,'towed at the verdict: VSC ending at its minimum time')
+ assert(ending0 and math.abs(ending0-(since0+clear))<0.05,'towed at the verdict: VSC ending K.neutralClearHold s later, no minimum time (2.0.8)')
+ assert(hold>clear,'witness: minimum time longer than the clear hold')
+ -- 2.0.8 : FCY inchangé : dépannée 14 s après son début, fin à la durée minimale réglée depuis son début (témoin).
+ local e2,f2,t2=race(nil,'fcy',nil,false); local hold2=e2.run.neutralizationHold
+ stop(f2,3,1000,0,true)
+ n=0
+ while not (t2.neutral and t2.cars[3].still>=e2.run.majorIncidentTime) and n<60*30 do F.tick(e2,f2,1/60); n=n+1 end
+ assert(t2.neutral and t2.neutralMode=='fcy','scene: FCY for the stopped car')
+ local since2=t2.neutralSince
+ watch(e2,f2,14); f2.cars[3].pit=true
+ local over=nil
+ for _=1,60*200 do F.tick(e2,f2,1/60); if not t2.neutral then over=t2.now; break end end
+ assert(over and math.abs(over-(since2+hold2))<0.05,'FCY towed 14 s in: ends at its minimum time from the start, as before ('..string.format('%.2f',(over or 0)-since2)..')')
+end
+
+-- 2.0.8 (décision du pilote du 7 décembre ; course de Madrid du 6 décembre, journal : « neutralisation: vsc (IA hors d etat
+-- de rouler : Renaud Neuville (103%, 77%)) » et « retiree de la piste (VSC, depannee a son stand) » à 618,8 s, « fin de VSC
+-- annoncee » à 648,8 s, drapeau vert à 660,9 s : 42 s pour une piste dégagée dès le début) : fin de VSC annoncée
+-- K.neutralClearHold s après le dépannage, vert K.vscEnding s plus tard (22 s).
+tests.LOCK_VSC_CLEARED_SHORT_208=function()
+ local e,f,t=race(); stop(f,3,1000,0.5,true)
+ local function at(text) local best=nil; for k=1,e.log.limit do local r=e.log[k]; if r and r.message==text and (best==nil or r.time<best) then best=r.time end end return best end
+ watch(e,f,50,true)
+ local start=at('neutralisation: vsc (IA hors d etat de rouler : Driver_3)')
+ assert(start and count(e,'IA abandonnee: Driver_3 depannee a son stand (cassee), hors course')==1,'scene: VSC and tow at the verdict, as in Madrid')
+ local ending,green=at('fin de VSC annoncee'),at('drapeau vert: fin de neutralisation')
+ assert(ending and math.abs(ending-start-K.neutralClearHold)<0.1,'VSC ending announced K.neutralClearHold s after the tow ('..string.format('%.2f',(ending or 0)-start)..')')
+ assert(green and math.abs(green-start-K.neutralClearHold-K.vscEnding)<0.1,'green flag 22 s after the start, not 42 ('..string.format('%.2f',(green or 0)-start)..')')
+ assert(e.run.neutralizationHold==30 and K.neutralClearHold+K.vscEnding<e.run.neutralizationHold+K.vscEnding,'witness: minimum time setting untouched (30 s)')
 end
 
 tests.K_206B_DOUBLE=function() assert(K.doubleNearEdge==1.5,'pass 15 constant (item 3)') end

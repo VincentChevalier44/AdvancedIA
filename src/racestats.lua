@@ -1,0 +1,221 @@
+-- 2.0.8-test2h23 (demande du pilote du 7 décembre : « améliorer les logs pour mieux affiner les comportements et mieux
+-- régler les paramètres pour tous les circuits », « exhaustif ») : bilan chiffré de chaque course, JOURNAL SEULEMENT (aucune
+-- commande, aucun comportement modifié). Ce que l'audit du 7 décembre a dû recalculer à la main sur 17 replays :
+--  - dépassements réels entre IA (changements de place en piste, par l'avance cumulée de chaque voiture), classés ligne
+--    droite / freinage / virage ; ceux sur une voiture lente, accidentée ou hors piste comptés à part ;
+--  - contacts classés : en roulant, au freinage, dans un bouchon (voiture lente ou accidentée), au départ et au premier
+--    tour ; par l'arrière ou de côté ; forts (plus de K.statHardKmh km/h d'écart) ;
+--  - tentatives de l'app et leurs fins ; incidents, reposes en piste, dépannages, abandons, moteurs cassés ;
+--  - aspiration : temps de poussée de l'app, écart à la voiture de devant à l'arrivée au freinage ;
+--  - le tout par zone du circuit (K.statZones parts égales du tour), pour voir où les choses se passent ;
+--  - une ligne par course pour le fichier de bilan (src/applier.lua, logs/AdvancedIA-courses.csv).
+-- Coût : un passage sur les voitures toutes les K.statPeriod s (tri par insertion d'une liste presque triée), le reste sur
+-- événement ; aucune table créée après M.new.
+local U=require('src/util')
+local C=require('src/config')
+local K=C.K
+local M={}
+M.header='date;version;circuit;ia;duree_s;depassements;ligne_droite;freinage;virage;sur_voiture_lente;tentatives;tentatives_reussies;contacts;en_roulant;au_freinage;bouchon;premier_tour;arriere;cote;forts;incidents;tete_a_queue;arrets;reposes;depannages;abandons;moteurs;poussee_s;ecart_freinage_m;mesures_ecart'
+local function zoneNew() return {pass=0,att=0,ok=0,contact=0,incident=0,gapSum=0,gapN=0} end
+local function zero(t)
+ t.started=nil; t.done=false; t.finishAt=nil; t.at=-math.huge; t.n=0; t.cars=0
+ t.passLine=0; t.passBrake=0; t.passCorner=0; t.passSlow=0
+ t.contacts=0; t.cRun=0; t.cBrake=0; t.cJam=0; t.cLap1=0; t.cRear=0; t.cSide=0; t.cHard=0
+ t.att=0; t.attOk=0; t.incidents=0; t.spins=0; t.stops=0; t.placed=0; t.towed=0; t.retired=0; t.engines=0
+ t.pushTime=0; t.gapSum=0; t.gapN=0
+ for key in pairs(t.ends) do t.ends[key]=0 end
+ for i=1,K.maxCars do
+  t.order[i]=0; t.d[i]=0; t.last[i]=-1; t.ok[i]=false; t.settle[i]=-math.huge; t.pos[i]=0
+  t.init[i]=false; t.wasIncident[i]=false; t.wasRecover[i]=false; t.wasRetired[i]=false; t.wasBrake[i]=false; t.placeSeen[i]=nil; t.life[i]=-1
+ end
+ for z=1,K.statZones do local q=t.zones[z]; q.pass=0; q.att=0; q.ok=0; q.contact=0; q.incident=0; q.gapSum=0; q.gapN=0 end
+end
+function M.new()
+ local t={session=-1,gen=-1,init={},order={},d={},last={},ok={},settle={},pos={},wasIncident={},wasRecover={},wasRetired={},wasBrake={},placeSeen={},life={},zones={},ends={},row=nil}
+ for z=1,K.statZones do t.zones[z]=zoneNew() end
+ zero(t)
+ return t
+end
+function M.reset(t) zero(t); t.row=nil end
+-- Zone du circuit (1 à K.statZones) d'une progression sur le tour (0 à 1).
+function M.zone(spline)
+ local z=math.floor((spline or 0)%1*K.statZones)+1
+ return z<1 and 1 or z>K.statZones and K.statZones or z
+end
+local function zoneOf(t,spline) return t.zones[M.zone(spline)] end
+-- Horloges décalées (course de plus de 24 h).
+function M.rebase(t,amount)
+ if t.started then t.started=t.started-amount end
+ if t.finishAt then t.finishAt=t.finishAt-amount end
+ if U.finite(t.at) then t.at=t.at-amount end
+ for i=1,K.maxCars do if U.finite(t.settle[i]) then t.settle[i]=t.settle[i]-amount end end
+end
+-- Fin d'une tentative de dépassement de l'app (src/director.lua) : comptée, avec sa raison et sa zone.
+function M.attempt(t,spline,reason)
+ if not t.started or t.done then return end
+ t.att=t.att+1; t.ends[reason]=(t.ends[reason] or 0)+1
+ local q=zoneOf(t,spline); q.att=q.att+1
+ if reason=='clear' or reason=='chain' then t.attOk=t.attOk+1; q.ok=q.ok+1 end
+end
+-- Contact entre deux voitures (src/engine.lua, une fois par paire et par K.contactLogPeriod s).
+function M.contact(t,e,frame,i,j,now)
+ if not t.started or t.done then return end
+ local a,b=frame.cars[i],frame.cars[j]
+ local ia,ib=e.incidents.cars[i],e.incidents.cars[j]
+ t.contacts=t.contacts+1
+ local q=zoneOf(t,a.spline); q.contact=q.contact+1
+ local closing=math.abs((a.kmh or 0)-(b.kmh or 0))
+ if closing>K.statHardKmh then t.cHard=t.cHard+1 end
+ local lateral=math.abs((b.x-a.x)*(-a.lz)+(b.z-a.z)*a.lx)
+ if lateral>=((a.width or 2)+(b.width or 2))*0.5 then t.cSide=t.cSide+1 else t.cRear=t.cRear+1 end
+ if e.incidents.hotspotPause==true or now-t.started<K.statLap1 then t.cLap1=t.cLap1+1
+ elseif (ia and ia.incident) or (ib and ib.incident) or math.min(a.kmh or 0,b.kmh or 0)<K.statJamKmh then t.cJam=t.cJam+1
+ elseif (a.brake or 0)>K.ruleBrake or (b.brake or 0)>K.ruleBrake then t.cBrake=t.cBrake+1
+ else t.cRun=t.cRun+1 end
+end
+-- Dépassement réel : x passe devant y dans l'ordre de l'avance cumulée.
+local function passed(t,e,frame,x,y,now)
+ if now<t.settle[x] or now<t.settle[y] then return end
+ local a,b=frame.cars[x],frame.cars[y]
+ local iy=e.incidents.cars[y]
+ -- Voiture doublée accidentée, hors piste, presque arrêtée, ou bien plus lente qu'une voiture lancée : comptée à part
+ -- (jamais un duel à basse vitesse dans une chicane : première course en jeu, 35 « lentes » pour 47 dépassements).
+ if (iy and iy.incident) or b.offtrack or a.offtrack or (b.kmh or 0)<K.statJamKmh or (a.kmh or 0)>=K.statSlowKmh and (b.kmh or 0)<(a.kmh or 0)*K.statSlowShare then t.passSlow=t.passSlow+1; return end
+ local q=zoneOf(t,a.spline); q.pass=q.pass+1
+ if (a.brake or 0)>K.ruleBrake or (b.brake or 0)>K.ruleBrake then t.passBrake=t.passBrake+1
+ elseif (a.corner or 1)<K.passCornerC then t.passCorner=t.passCorner+1
+ else t.passLine=t.passLine+1 end
+end
+-- Bilan écrit au journal et ligne du fichier de bilan (t.row, prise par AdvancedIA.lua).
+local function finish(t,e,frame,now,why)
+ if t.done or not t.started then return end
+ t.done=true
+ local log=e.log; local length=frame.length or 0
+ -- Toutes les lignes du bilan dans la même seconde ; à un changement de session : trois lignes seulement, sans toucher à la
+ -- réserve de lignes du début de session (LOCK_LOG_SESSION_START_206).
+ local full=why~='session changee'
+ if full then U.logBurst(log,now,2,K.statZones+8) end
+ local total=t.passLine+t.passBrake+t.passCorner
+ -- Durée : jusqu'au dernier passage sur les voitures (le moteur ne passe plus ici une fois la session finie).
+ local duration=math.max(0,(t.finishAt or (U.finite(t.at) and t.at) or now)-t.started)
+ local gap=t.gapN>0 and t.gapSum/t.gapN or 0
+ U.log(log,now,'INFO',string.format('bilan de course (%s): %s, %d IA, %.0f s | depassements reels %d (ligne droite %d, freinage %d, virage %d ; %d dans un bouchon ou sur voiture accidentee) | tentatives de l app %d (reussies %d)',
+  why,tostring(frame.track or '?'),t.cars,duration,total,t.passLine,t.passBrake,t.passCorner,t.passSlow,t.att,t.attOk),-1)
+ U.log(log,now,'INFO',string.format('bilan des contacts: %d (en roulant %d, au freinage %d, bouchon %d, depart et premier tour %d ; par l arriere %d, de cote %d, a plus de %d km/h %d)',
+  t.contacts,t.cRun,t.cBrake,t.cJam,t.cLap1,t.cRear,t.cSide,K.statHardKmh,t.cHard),-1)
+ U.log(log,now,'INFO',string.format('bilan des incidents: %d (tete-a-queue %d, arrets %d), reposes en piste %d, depannages %d, abandons %d, moteurs casses %d | aspiration de l app: poussee %.0f s, ecart a l arrivee au freinage %.1f m (%d mesures)',
+  t.incidents,t.spins,t.stops,t.placed,t.towed,t.retired,t.engines,t.pushTime,gap,t.gapN),-1)
+ for z=1,full and K.statZones or 0 do
+  local q=t.zones[z]
+  if q.pass+q.att+q.contact+q.incident+q.gapN>0 then
+   U.log(log,now,'INFO',string.format('bilan zone %d (%.0f-%.0f m): depassements %d, tentatives %d (reussies %d), contacts %d, incidents %d, ecart au freinage %.1f m (%d)',
+    z,(z-1)/K.statZones*length,z/K.statZones*length,q.pass,q.att,q.ok,q.contact,q.incident,q.gapN>0 and q.gapSum/q.gapN or 0,q.gapN),-1)
+  end
+ end
+ -- Une seule ligne, raisons triées (course du 7 décembre : une ligne par raison, une partie perdue par la limite de lignes
+ -- par seconde du journal : 16 fins comptées sur 39 tentatives).
+ local names={}
+ for reason,n in pairs(t.ends) do if n>0 then names[#names+1]=reason end end
+ table.sort(names)
+ for k=1,#names do names[k]=names[k]..' '..t.ends[names[k]] end
+ if full and #names>0 then U.log(log,now,'INFO','bilan des fins de tentative: '..table.concat(names,', '),-1) end
+ t.row=string.format('{date};%s;%s;%d;%.0f;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%.0f;%.1f;%d',
+  tostring(C.release or '?'),tostring(frame.track or '?'):gsub('[;\r\n]',' '),t.cars,duration,total,t.passLine,t.passBrake,t.passCorner,t.passSlow,t.att,t.attOk,
+  t.contacts,t.cRun,t.cBrake,t.cJam,t.cLap1,t.cRear,t.cSide,t.cHard,t.incidents,t.spins,t.stops,t.placed,t.towed,t.retired,t.engines,t.pushTime,gap,t.gapN)
+end
+-- Course interrompue (déchargement de l'app, sortie du jeu) : bilan de ce qui a été roulé.
+function M.flush(t,e,frame,now,why) if t.started and not t.done and frame then finish(t,e,frame,now,why or 'interrompue') end end
+function M.update(t,e,frame,now)
+ if not K.raceStats then return end
+ local gen=e.raceGen or 0
+ if frame.session~=t.session or gen~=t.gen then
+  if t.started and not t.done then finish(t,e,frame,now,'session changee') end
+  zero(t); t.session=frame.session; t.gen=gen
+ end
+ if e.profile~='C' or frame.online or frame.replay or frame.paused or not frame.started then return end
+ if not t.started then t.started=now end
+ if t.done then return end
+ if now-t.at<K.statPeriod then return end
+ local period=U.finite(t.at) and math.min(now-t.at,1) or 0
+ t.at=now
+ local length=frame.length or 0
+ local order,d,last,ok=t.order,t.d,t.last,t.ok
+ local running,finished=0,false
+ for i=1,frame.count do
+  local a=frame.cars[i]
+  local racing=a.valid and a.control and not a.player and not a.safetyCar
+  if racing and a.finished then finished=true end
+  local on=racing and not a.pit and not a.finished and a.splineValid
+  if on then
+   running=running+1
+   local step=last[i]>=0 and U.spline(a.spline-last[i]) or 0
+   if not ok[i] or math.abs(step)>K.statJump then
+    -- Entrée en piste, sortie des stands, repose ou dépannage : avance recalée, dépassements ignorés K.statSettle s.
+    -- Jamais le compteur de tours d'AC (il ne change pas au même instant que la progression sur le tour) : au départ,
+    -- la grille est autour de la ligne (une voiture juste avant la ligne est derrière) ; ensuite, l'avance la plus
+    -- proche de celle d'avant sa sortie ; app allumée en cours de course : compteur d'AC, faute de mieux.
+    if t.init[i] then d[i]=a.spline+math.floor(d[i]-a.spline+0.5)
+    elseif now-t.started<K.statSettle then d[i]=a.spline>0.5 and a.spline-1 or a.spline
+    else d[i]=(a.lap or 0)+a.spline end
+    t.init[i]=true; t.settle[i]=now+K.statSettle
+    if not ok[i] then t.n=t.n+1; order[t.n]=i end
+   else d[i]=d[i]+step end
+   last[i]=a.spline; ok[i]=true
+   -- Événements de la voiture (fronts montants).
+   local c=e.incidents.cars[i]; local cmd=e.commands[i]
+   local inc=c~=nil and c.incident==true
+   if inc and not t.wasIncident[i] then
+    t.incidents=t.incidents+1; if c.spun then t.spins=t.spins+1 else t.stops=t.stops+1 end
+    local q=zoneOf(t,a.spline); q.incident=q.incident+1
+   end
+   t.wasIncident[i]=inc
+   if c and c.placeDone~=t.placeSeen[i] then if c.placeDone~=nil then t.placed=t.placed+1 end; t.placeSeen[i]=c.placeDone end
+   local life=a.engineLeft or -1
+   if life>=0 then if life<=K.brokenEngine and t.life[i]>K.brokenEngine then t.engines=t.engines+1 end; t.life[i]=life end
+   if cmd and (cmd.towPush or 0)>0 then t.pushTime=t.pushTime+period end
+  elseif ok[i] then ok[i]=false; last[i]=-1 end
+  -- Dépannages et abandons : comptés pour toute IA en course, en piste ou déjà à son stand (course du 7 décembre, 19:47 :
+  -- deux abandons, bilan à 0 : l'IA était lue à son stand à l'image suivante).
+  if racing then
+   local cmd=e.commands[i]; local st=e.states[i]
+   local rec=cmd~=nil and cmd.recover==true
+   if rec and not t.wasRecover[i] then t.towed=t.towed+1 end
+   t.wasRecover[i]=rec
+   local ret=st~=nil and (st.retired==true or st.retirePending~=nil)
+   if ret and not t.wasRetired[i] then t.retired=t.retired+1 end
+   t.wasRetired[i]=ret
+  end
+ end
+ if running>t.cars then t.cars=running end
+ -- Liste des voitures en piste compactée, puis triée par avance décroissante (insertion : presque triée d'une fois sur
+ -- l'autre) ; chaque échange est un changement de place.
+ local n=0
+ for k=1,t.n do local i=order[k]; if ok[i] then n=n+1; order[n]=i end end
+ for k=n+1,t.n do order[k]=0 end
+ t.n=n
+ for k=2,n do
+  local x=order[k]; local j=k-1
+  while j>=1 and d[order[j]]<d[x] do
+   passed(t,e,frame,x,order[j],now)
+   order[j+1]=order[j]; j=j-1
+  end
+  order[j+1]=x
+ end
+ -- Écart à la voiture de devant à l'arrivée au freinage (front montant de la pédale, à grande vitesse).
+ for k=1,n do
+  local i=order[k]; local a=frame.cars[i]
+  local braking=(a.brake or 0)>=K.statBrakePedal
+  if braking and not t.wasBrake[i] and (a.kmh or 0)>=K.statBrakeKmh and k>1 and length>0 then
+   local gap=(d[order[k-1]]-d[i])*length
+   if gap>0 and gap<=K.statGapMax then
+    t.gapSum=t.gapSum+gap; t.gapN=t.gapN+1
+    local q=zoneOf(t,a.spline); q.gapSum=q.gapSum+gap; q.gapN=q.gapN+1
+   end
+  end
+  t.wasBrake[i]=braking
+ end
+ -- Fin : K.statFinishWait s après la première IA arrivée (le reste du peloton finit son tour), ou plus aucune IA en piste.
+ if finished and not t.finishAt then t.finishAt=now end
+ if t.finishAt and (now-t.finishAt>=K.statFinishWait or running==0) then finish(t,e,frame,now,'arrivee') end
+end
+return M

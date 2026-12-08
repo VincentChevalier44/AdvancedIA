@@ -34,7 +34,7 @@ local function deployed(setup)
 end
 
 tests.K_160Y=function()
- assert(K.passIgnoreMaxRace==180 and K.passIgnoreMaxRace<K.passIgnoreMax and K.scFreeGap<K.scLeadGap and K.scBunchMax==420)
+ assert(K.passIgnoreMaxRace==45 and K.passIgnoreMaxRace<K.passIgnoreMax and K.scFreeGap<K.scLeadGap and K.scBunchMax==420)
  assert(K.scGiveFloor>K.trafficMinSpeed and K.scGiveStuck<K.scPassedMax and K.troubleAheadGap==30 and K.planSpreadLaps==2)
  -- 2.0.5 c (relecture) : K.scFreeMargin (jamais lue par le code) supprimée ; l'allure libre bornée est vérifiée par
  -- SC_FREE_PACE_BOUNDED_160Y.
@@ -58,9 +58,16 @@ end
 -- En course, jamais plus de K.passIgnoreMaxRace s d'attente ; hors course, la borne de la 1.54 (600 s).
 tests.RACE_SUSPENSION_CAP_160Y=function()
  local s,e=failed('C',3)
- assert(s.passIgnoreCount==4 and math.abs(s.passIgnoreUntil-e.time-K.passIgnoreMaxRace)<1 and count(e,'plus de tentative pendant 180 s')==1,'race: third tier capped at 180 s ('..(s.passIgnoreUntil-e.time)..')')
+ assert(s.passIgnoreCount==4 and math.abs(s.passIgnoreUntil-e.time-K.passIgnoreMaxRace)<1 and count(e,'plus de tentative pendant 45 s')==1,'race: third tier capped at K.passIgnoreMaxRace s ('..(s.passIgnoreUntil-e.time)..')')
  s,e=failed('P',3)
  assert(math.abs(s.passIgnoreUntil-e.time-K.passIgnoreMax)<1 and count(e,'plus de tentative pendant 600 s')==1,'outside the race: 600 s as before')
+ -- 2.0.8 (décision du pilote du 7 décembre, « nouvelle tentative après 20 s » en course ; série du 8 décembre : hors course,
+ -- l'attente d'avant) : premier échec : K.passIgnoreRace s en course, K.passIgnore s ailleurs.
+ assert(K.passIgnoreRace==20 and K.passIgnore==45,'constants')
+ s,e=failed('C',0)
+ assert(s.passIgnoreCount==1 and math.abs(s.passIgnoreUntil-e.time-K.passIgnoreRace)<1,'race, first failure: K.passIgnoreRace s ('..(s.passIgnoreUntil-e.time)..')')
+ s,e=failed('P',0)
+ assert(s.passIgnoreCount==1 and math.abs(s.passIgnoreUntil-e.time-K.passIgnore)<1,'outside the race, first failure: K.passIgnore s ('..(s.passIgnoreUntil-e.time)..')')
 end
 -- En course, un échec contre une voiture à qui l'on prend un tour n'est jamais compté (ni attente, ni ligne).
 tests.LAPPED_TARGET_NEVER_SUSPENDED_160Y=function()

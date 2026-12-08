@@ -73,6 +73,8 @@ function M.summary(e)
  -- pneus et le carburant (src/wear.lua) : écrits seulement s'il y en a eu (réglages coupés : ligne inchangée).
  local bJudged,bFault,bInc=c('blameJudged'),c('blameFault'),c('blameIncident')
  local fRamp,fLimit,mStress,mTired=c('exitRamp'),c('limitMistake'),c('moodStress'),c('moodTired')
+ local fFlat=c('exitFlat') -- 2.0.8-test2g : sorties de courbe prises à fond, sans rampe (src/mood.lua)
+ local fLate=c('exitLate') -- 2.0.8-test2g : rampes évitées, IA déjà à fond à la fin du virage (src/mood.lua)
  local wear=e.run and e.run.wearPace and e.wear and (e.wear.count or 0)>0 and e.wear or nil
  -- Beta 1.60 (tranche A) : ralentissements adoucis par le régulateur (pour tous), conscience de l'arrière, aide au
  -- dépassement, tentatives rejugées ou refusées faute de place : écrits seulement s'il y en a eu.
@@ -94,8 +96,14 @@ function M.summary(e)
  local rCorner,rBudget,rfSide,rCorr,rClose,rAdv,rOther,soonRoom=c('refCorner'),c('refBudget'),c('refSide'),c('refCorridor'),c('refClosing'),c('refAdv'),c('refOther'),c('passSoonRoom')
  local rAll=rRoom+rShort+rSusp+rFirst+rZone+rFlag+rStart+rCorner+rBudget+rfSide+rCorr+rClose+rAdv+rOther
  local seekN=c('slipSeek') -- Affinage 1.62 : recherche de l'aspiration en ligne droite
+ local towPushT,towPushCars,towPushSteps,towPushImp,towPushExp=c('towPush'),c('towPushCars'),c('towPushSteps'),c('towPushImpulse'),c('towPushExpect') -- 2.0.8 : aspiration faite par l'app
  local towLaunch=c('towLaunch') -- 2.0.6 t (passe 17) : aspiration relevée au lancement (temps cumulé des IA, s)
  local pushN=c('attackPush') -- Affinage 1.63 (lot 3) : attaques poussées
+ -- 2.0.8 (relecture) : lu avant la remise à zéro (2.0.7 : lu après, la mention ne sortait jamais au journal).
+ local tbRefN=c('refTargetBrake')
+ local defN=c('duelDefend') -- 2.0.8 (relecture) : prudence du défenseur au freinage, lue avant la remise à zéro
+ local slN=e.fl and e.fl.sess and e.fl.sess.count or 0 -- 2.0.8 (B1) : points de freinage appris en course (état, pas compteur)
+ local slReady=e.fl and e.fl.sess and e.fl.sess.ready
  local diveN,slowN=c('diveOpen'),c('slowOpen') -- Premier tour 1.63 : attaques au freinage, voiture devant qui ralentit
  for key in pairs(n) do n[key]=0 end
  t.started=0; t.held=0
@@ -128,7 +136,7 @@ function M.summary(e)
   ..(tSlow+tCapQ>0 and string.format(' | trafic : depassements de voiture lente %d (dont de file %d), limites de cession levees pour la file %d',tSlow,tQueue,tCapQ) or '')
   ..(tCorner>0 and string.format(' | priorites au virage cedees %d',tCorner) or '')
   ..(bJudged>0 and string.format(' | contacts juges %d (en tort %d, incidents de course %d)',bJudged,bFault,bInc) or '')
-  ..(fRamp+fLimit>0 and string.format(' | pilotage fin : sorties progressives %d, erreurs a la limite %d',fRamp,fLimit) or '')
+  ..(fRamp+fLimit+fFlat+fLate>0 and string.format(' | pilotage fin : sorties progressives %d, erreurs a la limite %d%s%s',fRamp,fLimit,fFlat>0 and string.format(', courbes prises a fond sans rampe %d',fFlat) or '',fLate>0 and string.format(', rampes evitees deja a fond %d',fLate) or '') or '')
   ..(mStress+mTired>0 and string.format(' | humeur : sous pression %d, fatiguees %d',mStress,mTired) or '')
   ..(wear and string.format(' | rythme pneus et carburant : moyenne %+.1f %%, plus forte baisse %.1f %%',(wear.avg-1)*100,(wear.worst-1)*100) or '')
   ..(gov>0 and string.format(' | ralentissements adoucis %d (voiture collee derriere ; frein radar %d, lever de pied %d, limite de vitesse %d, niveau %d, prudence %d)',gov,gB,gT,gC,gL,gP) or '')
@@ -145,9 +153,15 @@ function M.summary(e)
   ..(rAll>0 and string.format(' | departs de depassement refuses : pas de place %d, ligne droite trop courte %d, paire suspendue %d, premier tour attentif %d, zone interdite %d, sous drapeau %d, phase de depart %d, virage ou freinage %d, budget de direction %d, cote occupe %d, couloir occupe %d, rapprochement insuffisant %d, avance insuffisante %d, autre raison %d',rRoom,rShort,rSusp,rFirst,rZone,rFlag,rStart,rCorner,rBudget,rfSide,rCorr,rClose,rAdv,rOther) or '')
   ..(soonRoom>0 and string.format(' | departs du cote qui s ouvre %d',soonRoom) or '')
   -- 2.0.7 (K.raceTimeStart) : attaques sur rapprochement non lancées parce que la cible freinait.
-  ..(c('refTargetBrake')>0 and string.format(' | departs refuses sur cible au freinage %d',c('refTargetBrake')) or '')
+  ..(tbRefN>0 and string.format(' | departs refuses sur cible au freinage %d',tbRefN) or '')
   ..(seekN>0 and string.format(' | aspirations recherchees %d',seekN) or '')
   ..(towLaunch>0 and string.format(' | aspiration relevee au lancement %.1f s (cumul des IA)',towLaunch) or '')
+  -- 2.0.8 : poussée demandée (temps cumulé des IA, IA poussées, impulsion demandée) et preuve de la tâche physique (pas
+  -- de la physique où une force a été appliquée, impulsion appliquée).
+  ..((towPushT>0 or towPushSteps>0) and string.format(' | aspiration de l app : poussee %.1f s (%d IA), pas appliques %d, impulsion appliquee %.0f N.s sur %.0f demandes',towPushT,towPushCars,towPushSteps,towPushImp,towPushExp) or '')
+  -- 2.0.8 (relecture) : prudence du défenseur au freinage (une ligne « defense au freinage » par épisode).
+  ..(defN>0 and string.format(' | defenses au freinage %d',defN) or '')
+  ..(slN>0 and string.format(' | points de freinage appris en course %d%s',slN,slReady and '' or ' (en attente d un tour complet)') or '')
   ..(pushN>0 and string.format(' | attaques poussees %d',pushN) or '')
   ..((diveN>0 or slowN>0) and string.format(' | attaques au freinage %d, voiture lente devant %d',diveN,slowN) or '')
   ..(cFloor>0 and string.format(' | plancher de prudence en virage %.1f s (cumul des IA)',cFloor) or '')

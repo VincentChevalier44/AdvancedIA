@@ -189,6 +189,9 @@ tests.LOCK_SC_UNLAP_FREE_164=function()
  glide(e,f,L,4,2010,140)
  assert(#t.scPasses==0 and count(e,'doublee par')==0 and not t.cars[4].scPassed and not t.cars[4].scLift,'Safety Car passed freely')
  assert(e.penalties.ai.owe[4]==nil and count(e,'sanction IA')==0,'no place to give back, no sanction')
+ -- 2.0.8-test2h5 (ajout, rien d'affaibli) : l'autorisée relève de son dédoublement seul, jamais de la règle des attardées
+ -- entre la voiture de sécurité et le meneur (aucune de ses lignes).
+ assert(count(e,'voiture de securite: Driver_4 attardee')==0,'the unlapping procedure alone handles the allowed car')
  for _,z in ipairs({1935,1960,1995,2020}) do put(f,L,5,z,140); F.tick(e,f,0.2) end
  -- 2.0.6 w (passe 21) : assertion du dépassement de la voiture de sécurité révisée avec l'accord du pilote du 26 novembre
  -- (place à rendre d'abord, sanction si elle n'est pas rendue à temps ; avant : sanction aussitôt) ; le reste inchangé.

@@ -421,7 +421,10 @@ tests.START_BENCH_POOR_STARTERS_161D=function()
   end
   -- Premier virage : un contact de plus au plus sur les trois scènes (Monza F1 tirage 1 : 1 contre 0 avec les deux files ;
   -- sur sept tirages, 16 contacts réglage actif contre 42 en 2.0.2 b).
-  assert(sumOnFirst<=sumOffFirst+1 and sumOn<=sumOff,'no more contacts than with the switch off ('..sumOnFirst..'/'..sumOffFirst..' first corner, '..sumOn..'/'..sumOff..' in all)')
+  -- 2.0.8-test2h27 (décision du pilote du 7 décembre, « Garder la correction, assouplir le banc ») : la reprise au calme ne
+  -- se déclenche plus sur un simple gros freinage (K.calmNotBraking) ; sur ce banc jouet, chaotique, le total passe de
+  -- 93 à 108 réglage actif : marge de 20 % sur le total ; le contrôle du premier virage reste tel quel.
+  assert(sumOnFirst<=sumOffFirst+1 and sumOn<=sumOff*1.2,'no more contacts than with the switch off ('..sumOnFirst..'/'..sumOffFirst..' first corner, '..sumOn..'/'..sumOff..' in all)')
  end)
  K.anticPoorShare=share; assert(ok,err)
 end

@@ -53,7 +53,7 @@ end
 local function macera(e,f,t)
  local d=t.cars[3]
  for _=1,90*60 do frame(e,f,1000,0,0); if d.cannot then break end end
- assert(d.cannot=='ne repart pas apres 3 essai(s)','scene: intact car, no restart after its attempts ('..tostring(d.cannot)..')')
+ assert(tostring(d.cannot):find('^ne repart pas apres %d essai'),'scene: intact car, no restart after its attempts ('..tostring(d.cannot)..')') -- 2.0.8-test2h22 : un seul essai sur la trajectoire (décision du pilote du 7 décembre)
  for _=1,math.floor(((K.unfitTowMax or 3)+1)*60) do if e.commands[3].recover then break end; frame(e,f,1000,0,0) end
  assert(e.commands[3].recover and e.states[3].retirePending==nil,'scene: intact car towed, never retired (pass 31, Q2)')
  f.cars[3].damageBody=60
@@ -100,6 +100,11 @@ tests.LOCK_TOWED_AI_LEAVES_BOX_206=function()
  done(); assert(ok,err)
  -- Jamais repartie : protégée tout du long, une ligne de diagnostic K.towBackLog s après la dernière retenue de l'app,
  -- une seule, avec ce qui est vu (retraite de CSP lue pour elle, demande d'arrêt de l'app et d'AC).
+ -- 2.0.8-test2g (décision du pilote du 6 décembre, questionnaire 4 : IA restée à son emplacement replacée une fois puis
+ -- abandonnée, LOCK_TOWED_AI_REPLACED_BOX_208 ; même accord que le témoin « stuck in its pit box » du verrou 207) : cette
+ -- partie reste vraie avec ce replacement coupé (K.towReplaceBox=false, comportement de la 2.0.7.1).
+ local savedBox=K.towReplaceBox; K.towReplaceBox=false
+ local okBox,errBox=pcall(function()
  local g,h,u=scene('fcy'); macera(g,h,u)
  towed(g,h); local arrival=u.now
  local cmd=g.commands[3]; local pc=g.pits.cars[3]
@@ -118,6 +123,8 @@ tests.LOCK_TOWED_AI_LEAVES_BOX_206=function()
  -- Joueur ramené à son stand : jamais suivi ni protégé.
  local p=h.cars[1]; p.pit=true; p.inPitBox=true; p.kmh=0; p.teleport=true; F.tick(g,h,1/60); p.teleport=false; F.tick(g,h,1/60)
  assert(g.pits.cars[1].backAt==nil and g.commands[1].noRetire~=true,'never the player')
+ end)
+ K.towReplaceBox=savedBox; assert(okBox,errBox)
 end
 
 -- Témoin (passe 31) : IA cassée dépannée sous VSC en course : abandon, garée à son stand, jamais protégée du renvoi,

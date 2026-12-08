@@ -311,8 +311,10 @@ tests.LOCK_START_ABORT_RED_164=function()
   assert(count(e,'relance: depart arrete (SS)')==2,'second restart grid')
   assert(e.grid.slotOf[3]==1 and e.grid.slotOf[2]==4,'car 2 from the back of the red-flag order')
   assert(count(e,'(depart avorte)')==1,'logged')
+  local base=e.lapBase
   toGo(e,f)
   assert(e.startRadar==99,'no race start report at a restart')
+  assert(e.lapBase==base,'red-flag standing restart: no new lap base (LOCK_TOW_FORMATION_LAP_208)')
   assert(e.fl.kind=='depart arrete' and t.redOrderN==0 and t.startAborts==0,'lights out: order and counter cleared')
   -- 2e scène : troisième départ avorté de suite : départ lancé à la fin du tour de relance.
   local r,fr,tr=redScene()

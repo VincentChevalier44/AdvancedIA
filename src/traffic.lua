@@ -142,7 +142,7 @@ function M.exits(t,frame,p,g,profile,now,commands,log,flooded)
  x.time=frame.time
  local pending=0
  for i=1,frame.count do
-  local cmd=commands[i]; cmd.startDelay=-1; cmd.place=-1
+  local cmd=commands[i]; cmd.startDelay=-1; cmd.place=-1; cmd.placeKmh=nil -- 2.0.8-test2h19 (relecture, constat 6) : élan d'une pose précédente jamais gardé
   -- Posée : en piste, à moins de K.spreadReached m de sa place (les indicateurs de stands d'AC ne sont pas fiables
   -- dans les premiers instants de la session). Abandon : fenêtre écoulée, ou IA déjà lancée en piste par elle-même.
   if x.place[i]>=0 then

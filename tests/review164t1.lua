@@ -20,15 +20,19 @@ local function stopped(profile,behindAt,kmh)
  return e,f,e.incidents.cars[3]
 end
 tests.LOCK_LAP1_REJOIN_WAIT_164=function()
- -- Premier tour (course, début) : une voiture à 60 km/h 300 m derrière : attente, une ligne au journal.
- local e,f,c=stopped('C',683,60)
+ -- 2.0.8-test2h15 (décision du pilote du 7 décembre, « 2 s, premier tour compris » ; verrou adapté avec son accord du même jour) :
+ -- premier tour jugé comme la course : voiture à 60 km/h 100 m derrière (dans p.rejoinGap) : attente, une ligne ; à 300 m
+ -- (avant : attente jusqu'à K.rejoinLap1Gap m) : redémarrage aussitôt.
+ local e0,f0,c0=stopped('C',683,60); F.place(f0,2,683,60); F.tick(e0,f0,1)
+ assert(e0.incidents.hotspotPause==true and c0.rejoinTries==1,'first lap, field 300 m behind at 60 km/h: restart at once ('..tostring(c0.rejoinTries)..')')
+ local e,f,c=stopped('C',883,60)
  assert(e.incidents.hotspotPause==true,'scene: first lap')
  assert(c.incident,'scene: stopped')
- F.place(f,2,683,60); F.tick(e,f,1)
- assert(c.rejoinTries==0,'no restart with the field 300 m behind on the first lap')
+ F.place(f,2,883,60); F.tick(e,f,1)
+ assert(c.rejoinTries==0,'no restart with a car 100 m behind on the first lap')
  assert(logged(e,'IA accidentee: attend le passage du peloton avant de repartir (premier tour)')==1,'journal')
  -- Lente (15 km/h, sous K.rejoinSpeed) 200 m derrière, dans la file du premier tour : attente aussi.
- F.place(f,2,783,15); F.tick(e,f,0.5); assert(c.rejoinTries==0,'no restart with a slow car in the queue behind')
+ F.place(f,2,883,15); F.tick(e,f,0.5); assert(c.rejoinTries==0,'no restart with a slow car in the queue behind')
  -- À sa hauteur (8 m devant, encore lancée) : attente aussi.
  F.place(f,2,991,40); F.tick(e,f,0.5); assert(c.rejoinTries==0,'no restart with a car alongside')
  -- Lente sous 5 km/h (arrêtée elle aussi) : ne compte pas ; peloton passé : redémarrage.
@@ -42,13 +46,16 @@ tests.LOCK_LAP1_HOLD_WAIT_164=function()
   F.tick(e,f,0.5); f.cars[i].collided=true; f.cars[i].offtrack=true; f.cars[i].kmh=8; f.cars[i].speed=8/3.6; F.tick(e,f,0.5); f.cars[i].collided=false
  end
  local e,f=F.scene('C',3); local p=e.run; p.incidentStop=true
- F.place(f,1,-4000,120); F.place(f,2,0,150); F.place(f,3,-300,60)
+ F.place(f,1,-4000,120); F.place(f,2,0,150); F.place(f,3,-100,60) -- 2.0.8-test2h15 : 100 m (avant : 300 m)
  crash(e,f,2)
  local c=e.incidents.cars[2]
  assert(e.incidents.hotspotPause==true,'scene: first lap')
  assert(c.holding,'scene: crashed AI held off track')
- F.place(f,3,-300,60); F.tick(e,f,c.holdUntil-e.time+0.5)
- assert(c.holding,'still held with the field 300 m behind on the first lap')
+ -- 2.0.8 (série du 8 décembre) : premier tour jugé en temps : il ne reste de la règle large que le seuil de vitesse
+ -- (K.rejoinLap1Speed km/h au lieu de K.rejoinSpeed) : voiture à 20 km/h (avant : 60 km/h, que la règle ordinaire compte aussi).
+ assert(K.rejoinLap1Speed<20 and 20<K.rejoinSpeed,'scene: 20 km/h counts only on the first lap')
+ F.place(f,3,-100,20); F.tick(e,f,c.holdUntil-e.time+0.5)
+ assert(c.holding,'still held with a car 100 m behind on the first lap')
  F.place(f,3,400,120); F.tick(e,f,0.5)
  assert(not c.holding,'released once the field has passed')
 end

@@ -34,7 +34,11 @@ local function scene(light,notStanding,own3)
  E.changed(e); E.configure(e); e.g.offsetSign=-1
  f.length=5000; f.started=false
  for i=2,3 do f.cars[i].leftWidth=7.5; f.cars[i].rightWidth=7.5 end
- local function fill() local m=e.aero; local r=math.floor(600*m.bins/f.length+0.5); for b=1,m.bins do m.seen[b]=K.towMapSeen; m.st[b]=1; m.run[b]=r end; m.at=e.time+K.towMapPeriod-0.1 end
+ local seed
+ -- 2.0.8 (décision du pilote du 5 décembre) : le coup de pouce lit le prochain point de freinage connu, plus la carte :
+ -- pendant la fenêtre de l'aspiration, un point connu 1 500 m devant (seed), les points appris rendus ensuite.
+ local function fill() local m=e.aero; local r=math.floor(600*m.bins/f.length+0.5); for b=1,m.bins do m.seen[b]=K.towMapSeen; m.st[b]=1; m.run[b]=r end; m.at=e.time+K.towMapPeriod-0.1
+  if seed then local fl=e.fl; fl.count=1; fl.points[1]=seed; if fl.quiet then fl.quiet[1]=false end; fl.known=nil; fl.blind=nil end end
  local z=150; local v=0; local gap=80/3.6*1.5
  local s2,s3=e.states[2],e.states[3]
  local r={e=e,f=f,trace={},s3Lost=0,markerSeen=0}
@@ -76,8 +80,14 @@ local function scene(light,notStanding,own3)
  end
  phase='tow'; accel(250,60,12)
  local t0=e.stats.towLaunch or 0
+ local fl=e.fl; local keep={count=fl.count,points={},quiet={},known=fl.known,blind=fl.blind}
+ for j=1,fl.count do keep.points[j]=fl.points[j]; keep.quiet[j]=fl.quiet and fl.quiet[j] end
+ seed=((z+1500)/f.length)%1
  for _=1,90 do frame(0,function() if s3.startBraked or s3.startAhead then r.s3Lost=r.s3Lost+1 end; if e.startPackSpline~=nil then r.markerSeen=r.markerSeen+1 end end) end
  r.tow=(e.stats.towLaunch or 0)-t0
+ seed=nil; fl.count=keep.count; fl.known=keep.known; fl.blind=keep.blind
+ for j=1,keep.count do fl.points[j]=keep.points[j]; if fl.quiet then fl.quiet[j]=keep.quiet[j] end end
+ for j=keep.count+1,#fl.points do fl.points[j]=nil end
  phase='corner'; accel(280,60)
  r.corner=brakeTo(90,150,0.8)
  r.pend=e.startPackPend; r.lines=count(e,LINE)

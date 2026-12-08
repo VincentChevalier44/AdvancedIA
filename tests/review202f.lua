@@ -32,6 +32,9 @@ local function run(turn,gap,sa,x,ahead,opts)
   for k=1,(opts.steps or 30) do
    F.place(f,1,z-5000,100); F.place(f,2,z,250); F.place(f,3,z-gap-4.4,250+sa,x)
    if opts.brake3 then f.cars[3].brake=opts.brake3 end
+   -- 2.0.8 (décision du pilote du 5 décembre) : le coup de pouce lit le prochain point de freinage connu, plus la carte :
+   -- point semé « ahead » m devant la voiture 2 (la voiture 3, 10 m derrière, le voit ahead+14,4 m devant).
+   if opts.point then e.fl.count=1; e.fl.points[1]=((z+ahead)/f.length)%1; e.fl.known=nil; e.fl.blind=nil end
    e.states[3].state='DRIVE'; s.nextPerception=0; m.at=e.time
    F.tick(e,f,1/60)
   end
@@ -43,7 +46,7 @@ end
 local function covered(s) return s.state=='DEFEND' and s.reason=='cover' end
 tests.K_202F=function()
  assert(K.coverGap==25 and K.coverLatMax==1.6 and K.coverAheadMin==80 and K.coverAheadMax==600 and K.coverChance==0.5)
- assert(K.coverDiagPeriod==120 and K.towBoostEndAhead==150)
+ assert(K.coverDiagPeriod==120 and K.towBoostEndAhead==250)
 end
 -- LOCK : couverture dans la fenêtre élargie (courses du 15 novembre : suiveurs dans l'aspiration à 20-25 m, 1,2 à 1,6 m de
 -- côté, à la même vitesse) ; compteurs du bilan tenus ; ligne de bilan traduite.
@@ -73,7 +76,7 @@ end
 -- et au freinage (S28 : tête-à-queue à l'entrée de la première chicane).
 tests.LOCK_TOWBOOST_ENDS_202=function()
  local function boosted(ahead,brake)
-  local _,e=run(0,10,0,0,ahead,{brake3=brake,steps=40})
+  local _,e=run(0,10,0,0,ahead,{brake3=brake,steps=40,point=true})
   return (e.stats.towBoost or 0)>0
  end
  assert(boosted(400),'400 m of straight left: boost')
