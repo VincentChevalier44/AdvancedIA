@@ -60,7 +60,7 @@ function M.reset(s,now,keepOffset,preserveErrors)
  s.state='IDLE'; s.reason='reset'; s.since=now; s.target=0; s.targetSide=0; s.confirm=0; s.confirmLost=0
  s.straightFor=0 -- 2.0.8 (relecture de la test2h7, point 5) : ligne droite comptée de nouveau après une remise à zéro
  s.pendingAt=0; s.pendingUntil=0; s.pendingTarget=0; s.pressure=0; s.pressureLost=0; s.pressureTarget=0
- s.cornerGiveUntil=0; s.cornerEntryAt=0; s.cornerLift=1; s.cornerGiveTo=0; s.cornerPhase=false; s.cornerOut=0; s.passBrakeFree=false; s.yieldQueueFor=0
+ s.cornerGiveUntil=0; s.cornerEntryAt=0; s.cornerLift=1; s.cornerGiveTo=0; s.cornerGaveTo=0; s.cornerPhase=false; s.cornerOut=0; s.passBrakeFree=false; s.yieldQueueFor=0
  s.holdUntil=0; s.linger=0; s.stuck=0; s.blocked=0; s.passBlocked=0; s.invited=0; s.passStall=0; s.abortSlow=0; s.clear=0; s.passAlongside=false
  s.calmUntil=0; s.spinHold=false; s.postPass=false; s.alongside=false; s.velocity=0; s.filtered=keepOffset and s.offset or 0
  for j=1,K.maxCars do s.followers[j]=false; s.followerSlow[j]=0; s.followerStall[j]=0 end
@@ -79,6 +79,7 @@ function M.reset(s,now,keepOffset,preserveErrors)
  s.trafficReference=0; s.trafficApplied=false; s.yellow=false; s.overtakeArmed=false; s.overtakeSpline=-1; s.yieldClass=false
  if not keepOffset then s.offset=0 end
  s.lane=0; s.laneActive=false; s.laneLatched=false; s.laneMeters=0; s.laneLogged=false; s.filesOn=false; s.filesDone=false; s.filesArmed=false
+ s.coldInside=false; s.coldInsideAt=nil; s.coldInsideLimit=nil; s.coldInsideSince=nil; s.coldInsideSpent=false -- 2.0.8.1 : lever avant au premier tour
  -- Beta 1.52 : refus comptés (tours lancés, premier tour attentif) oubliés.
  s.qualiHeldFor=nil; s.flPassHeldFor=nil; s.flAvoidSeen=nil
  -- 2.0.6 s (passe 16) : intérieur du virage relu après une remise à zéro (jamais un côté périmé).
@@ -1518,6 +1519,51 @@ local function insideSide(e,s,a,front,frame,p,profile,g,now)
  return s.insideSide or 0
 end
 M.insideSideTest=insideSide
+-- 2.0.8.1 (départs du pilote du 9 décembre, sonde latérale : au premier tour, les IA qui arrivaient à l'intérieur d'une
+-- courbe rapide, sur le vibreur (position sur la largeur de la piste +0,6 à +0,84 côté intérieur, 210-225 km/h), partaient
+-- en tête-à-queue sur pneus froids ; celles du milieu de la piste passaient ; décision du pilote : « lever avant ») :
+-- en course, au premier tour seulement, une IA qui va entrer dans une courbe rapide (Snapshot.turnInfo : virage à moins de
+-- K.coldInsideTime s, changement de cap d'au moins K.coldInsideTurnMin rad) du côté intérieur de la piste (position
+-- ac.worldCoordinateToTrack d'au moins K.coldInsideShare de la demi-largeur, côté du centre du virage) lève le pied en ligne
+-- droite : vitesse plafonnée à K.coldInsideKmh, atteinte à K.coldInsideDecel km/h par seconde au plus (jamais de gros
+-- freinage), gardée tant qu'elle reste à l'intérieur (au moins K.coldInsideRelease) dans le virage, au plus
+-- K.coldInsideMax s ; jamais de déplacement latéral. Relu toutes les K.coldInsidePeriod s par voiture. Retourne le plafond
+-- (km/h) ou nil.
+function M.coldInsideCap(e,i,s,now,dt)
+ local frame=e.frame; local a=frame.cars[i]; local g=e.runtimeG or e.g
+ local lapOne=K.coldInside and e.profile=='C' and frame.started and frame.length>0 and a.valid and a.control and not a.player and not a.pit
+  and a.splineValid and (a.lap or 0)<1+(e.lapBase and e.lapBase[i] or 0) and g and g.offsetSign~=0
+ if not lapOne then
+  if s.coldInside then s.coldInside=false; U.log(e.log,now,'INFO',string.format('premier tour: %s rendu apres %.1f s (fin du tour ou voiture rendue)',a.name,now-(s.coldInsideSince or now)),i) end
+  s.coldInsideLimit=nil; s.coldInsideSpent=false; return nil
+ end
+ if now>=(s.coldInsideAt or -math.huge) then
+  s.coldInsideAt=now+K.coldInsidePeriod
+  local turn,dist,total=Snapshot.turnInfo(a.spline,frame.length)
+  local share
+  if turn~=0 then
+   -- Côté du centre du virage (même conversion que insideSide) : à droite quand side*offsetSign>0 ; x de -1 (gauche) à +1.
+   local side=(turn>0) and -1 or 1
+   local across=Snapshot.trackAcross(a)
+   if across then share=(side*g.offsetSign>0 and 1 or -1)*across end
+  end
+  -- Rendue au bout de K.coldInsideMax s : pas reprise avant d'avoir quitté l'intérieur (ou la fin du virage).
+  if s.coldInsideSpent and not (share and share>=K.coldInsideRelease) then s.coldInsideSpent=false end
+  if not s.coldInside then
+   if not s.coldInsideSpent and share and share>=K.coldInsideShare and total>=K.coldInsideTurnMin and (dist or 0)<=max(K.coldInsideAheadMin,a.speed*K.coldInsideTime) and a.kmh>=K.coldInsideFromKmh then
+    s.coldInside=true; s.coldInsideSince=now; s.coldInsideLimit=max(a.kmh,K.coldInsideKmh)
+    e.stats.coldInside=(e.stats.coldInside or 0)+1
+    U.log(e.log,now,'INFO',string.format('premier tour: %s a l interieur d un virage rapide (%+.2f), leve le pied (%.0f -> %.0f km/h, virage a %.0f m)',a.name,share,a.kmh,K.coldInsideKmh,dist or 0),i)
+   end
+  elseif not (share and share>=K.coldInsideRelease) or now-s.coldInsideSince>=K.coldInsideMax then
+   s.coldInside=false; s.coldInsideLimit=nil; s.coldInsideSpent=share~=nil and share>=K.coldInsideRelease
+   U.log(e.log,now,'INFO',string.format(share and share>=K.coldInsideRelease and 'premier tour: %s rendu apres %.1f s (duree, %.0f km/h)' or 'premier tour: %s rendu apres %.1f s (plus a l interieur, %.0f km/h)',a.name,now-s.coldInsideSince,a.kmh),i)
+  end
+ end
+ if not s.coldInside then return nil end
+ s.coldInsideLimit=U.approach(max(s.coldInsideLimit or a.kmh,K.coldInsideKmh),K.coldInsideKmh,K.coldInsideDecel*(dt or 0))
+ return s.coldInsideLimit
+end
 -- Beta 1.62 : fonctions rarement appelées par M.step, regroupées pour rester loin de la limite de 60 upvalues de LuaJIT.
 -- Affinage 1.63 w3 (Monza, session 3 du 13 novembre : 56 fins « sans rapprochement » et 65 « cible plus rapide » à
 -- 10-12 m au plus près ; prudence de suivi ×1,3 et radar à 1,2 s gardaient le suiveur à une dizaine de mètres : ni
@@ -1607,6 +1653,37 @@ local function ownLineLat(a,s,g)
  return la
 end
 local function otherLineLat(b) return b.lineLatValid and b.lineLat or b.trackLatValid and b.trackLat or nil end
+-- 2.0.8.1 b (B, course du pilote du 8 décembre à Silverstone, 33 IA : IA sortie large à l'Abbey, à 13 m de la
+-- trajectoire, revenue à 68 km/h en coupant la file devant une IA à 186 km/h, choc à 91 km/h d'écart ; trop rapide pour
+-- un obstacle, trop loin sur le côté pour le radar avant jusqu'au dernier moment) : voiture hors piste (plus de deux roues
+-- dehors), jamais le joueur ni une voiture dans la voie des stands ou qui en sort, devant, au plus K.rejoinThreatRatio de
+-- la vitesse de l'IA et au moins K.rejoinThreatSa km/h plus lente, au moins K.rejoinThreatMinKmh km/h, contact à moins de
+-- K.rejoinThreatTime s au rapprochement actuel : obstacle à contourner si elle revient vers la file de l'IA.
+-- 2.0.8.1 d (relecture du 8 décembre au soir : écart et vitesse latérale lus dans le repère du cap de l'IA ; en courbe, une
+-- voiture qui longe la piste dehors, ou qui s'en éloigne, paraissait revenir : la plupart des 20 cas d'Imola ; décision
+-- du pilote : repère de la piste) : écart à la trajectoire des deux dans le repère de la PISTE (a.trackLat, relu toutes
+-- les K.blameLatPeriod s, aussi pour toute voiture hors piste, src/snapshot.lua) : au plus K.rejoinThreatLat m entre
+-- les deux, et cet écart qui diminue d'au moins K.rejoinThreatRate m/s (a.trackLatRate, deux lectures successives) ;
+-- écart ou vitesse inconnus : jamais une menace.
+local function rejoinThreat(e,a,r,o,now,s,g)
+ if not K.rejoinThreat or o==nil or o.player or o.pit or o.offtrack~=true or r.long<=0 then return false end
+ local so=e.states[r.index]
+ if so and (now<(so.pitExitUntil or 0) or now<(so.pitGuardUntil or 0)) then return false end
+ if o.kmh>K.rejoinThreatRatio*a.kmh or a.kmh-o.kmh<K.rejoinThreatSa then return false end
+ -- Course de Spa du 8 décembre (essai de la correction) : voiture sortie large qui s'arrêtait hors piste, évitée à 100 m et
+ -- à 6 km/h : au moins K.rejoinThreatMinKmh km/h (une voiture presque arrêtée ne coupe pas la file à temps ; arrêtée :
+ -- obstacle ordinaire) et contact à moins de K.rejoinThreatTime s au rapprochement actuel.
+ if o.kmh<K.rejoinThreatMinKmh or r.gap>(a.kmh-o.kmh)/3.6*K.rejoinThreatTime then return false end
+ local la=ownLineLat(a,s,g)
+ if la==nil or o.trackLatValid~=true or o.trackLatRateValid~=true then return false end
+ local apart=o.trackLat-la
+ if abs(apart)>K.rejoinThreatLat then return false end
+ return apart*o.trackLatRate<0 and abs(o.trackLatRate)>=K.rejoinThreatRate
+end
+-- 2.0.8.1 d (relecture du 8 décembre au soir : une seule image sous un seuil faisait sortir de l'évitement, côté et part
+-- repartis de zéro au retour) : voiture j retenue comme menace par l'IA (s.rejoinFor) il y a moins de K.rejoinThreatHold s.
+-- Champ de M (pas une locale) : M.step est à la limite des upvalues de LuaJIT (tests/review162y.lua).
+function M.rejoinHeld(s,j,now) return s.rejoinFor==j and now<(s.rejoinUntil or 0) end
 local function lineApart(a,b,s,g)
  local la,lb=ownLineLat(a,s,g),otherLineLat(b)
  return la~=nil and lb~=nil and abs(la-lb)>K.latPass+1
@@ -1887,7 +1964,8 @@ function M.step(e,i,dt,now)
  local back=row.back>0 and row.neighbors[row.back] or nil
  local target=P.find(row,s.target)
  -- Voiture accidentée hors du voisinage de même sens (tête-à-queue, contresens) : position relative directe.
- if not target and s.state=='AVOID' and s.target>0 and s.target<=frame.count and e.incidents.cars[s.target].incident then
+ -- 2.0.8.1 d : aussi une voiture qui revient en piste encore retenue (rejoinHeld) : hors piste, jamais dans le voisinage.
+ if not target and s.state=='AVOID' and s.target>0 and s.target<=frame.count and (e.incidents.cars[s.target].incident or M.rejoinHeld(s,s.target,now)) then
   target=P.relative(a,frame.cars[s.target],frame.length,s.hazardRel)
  end
  local player=P.find(row,frame.player)
@@ -2022,6 +2100,29 @@ function M.step(e,i,dt,now)
      end
      if nearest>0 then obstacle=P.relative(a,frame.cars[nearest],frame.length,s.hazardRel) end
     end
+    -- 2.0.8.1 b (B) : voiture qui revient en piste lentement en coupant la file (rejoinThreat, plus haut) : la plus proche.
+    -- Toutes les voitures : une voiture hors piste n'est jamais dans le voisinage de la perception (src/perception.lua).
+    if not obstacle and K.rejoinThreat then
+     local best,bestGap=0,math.huge
+     s.rejoinRel=s.rejoinRel or {}
+     for j=1,frame.count do
+      local o=frame.cars[j]
+      if j~=i and o.offtrack==true and o.valid then
+       local r=P.relative(a,o,frame.length,s.rejoinRel)
+       if r.coherent and r.long>0 and r.gap<p.obstacleDetect and r.gap<bestGap and rejoinThreat(e,a,r,o,now,s,g) then best=j; bestGap=r.gap end
+      end
+     end
+     if best>0 then s.rejoinFor=best; s.rejoinUntil=now+K.rejoinThreatHold
+     elseif M.rejoinHeld(s,s.rejoinFor,now) then
+      -- 2.0.8.1 d : menace retenue, encore devant, dans la portée de détection, valide, hors des stands.
+      local o=frame.cars[s.rejoinFor]
+      if o and o.valid and not o.pit then
+       local r=P.relative(a,o,frame.length,s.rejoinRel)
+       if r.coherent and r.long>0 and r.gap<p.obstacleDetect then best=s.rejoinFor end
+      end
+     end
+     if best>0 then obstacle=P.relative(a,frame.cars[best],frame.length,s.hazardRel); if s.state~='AVOID' or s.target~=best then s.rejoinNote=best end end
+    end
     if refused and not obstacle then
      if not s.flAvoidNoted then s.flAvoidNoted=true; e.stats.flAvoid=(e.stats.flAvoid or 0)+1 end
      -- 2.0.6 q (étude 14, course du pilote du 25 novembre : refus comptés, sans dire lesquels) : une ligne par voiture
@@ -2036,7 +2137,7 @@ function M.step(e,i,dt,now)
     end
    end
    if obstacle then
-    if s.state~='AVOID' or s.target~=obstacle.index then s.avoidClear=0; s.avoidSide=0; s.avoidShareFor=nil end
+    if s.state~='AVOID' or s.target~=obstacle.index then s.avoidClear=0; s.avoidSide=0; s.avoidShareFor=nil; s.avoidKeepFor=nil end
     s.target=obstacle.index; target=obstacle; transition(e,s,'AVOID','obstacle',now)
    end
    if s.state=='AVOID' then
@@ -2059,12 +2160,31 @@ function M.step(e,i,dt,now)
      share=overlap<=0 and 0 or U.clamp(overlap/max(a.width or 2,1),K.avoidShareMin,1)
      -- Voiture qui glisse encore (tête-à-queue en cours) : imprévisible, évitement entier comme avant.
      if e.incidents.cars[target.index].spin>=K.spinTime then share=1 end
+     -- 2.0.8.1 b (B) : voiture qui revient en piste en coupant la file : encore sur le côté, déjà dans la file au contact.
+     if rejoinThreat(e,a,target,ob,now,s,g) or M.rejoinHeld(s,target.index,now) then share=1 end
      -- Relecture 1.63 (M2) : part figée au début de l'épisode et jamais baissée ensuite (sinon l'IA, en s'écartant,
      -- réduisait le chevauchement mesuré et s'arrêtait avant d'avoir dégagé l'obstacle, ou oscillait près de zéro).
      if s.avoidShareFor~=target.index then s.avoidShareFor=target.index; s.avoidShare=share; s.avoidNote=true
      else share=max(share,s.avoidShare or 0); s.avoidShare=share end
     end
-    level=level*(1-share*p.obstacleLevelDrop/100); aggression=aggression*K.avoidAggression; caution=caution*(share>0 and p.obstacleCautionMult or U.lerp(1,p.obstacleCautionMult,0.5))
+    -- 2.0.8.1 b (A, course du pilote du 8 décembre à Silverstone, 33 IA : deux IA qui évitaient une voiture en tête-à-queue
+    -- en plein freinage de l'Abbey, à 140-200 km/h, coupées d'un coup à 47 et 75 % de niveau, parties en tête-à-queue à
+    -- leur tour ; les voitures voisines qui n'évitaient pas ont ralenti autant sans partir) : IA qui freine déjà, à au
+    -- moins K.avoidKeepLevelKmh km/h, devant un obstacle qui roule encore (vitesse d'obstacle, jamais arrêté, jamais une
+    -- voiture qui revient en piste) : niveau gardé (aucune des deux baisses), AC freine déjà ; décalage, prudence et
+    -- agressivité de l'évitement inchangés. Obstacle arrêté ou IA qui ne freine pas : comme avant.
+    -- 2.0.8.1 d (relecture du 8 décembre au soir : maintien jugé à chaque image ; vitesse passée sous K.avoidKeepLevelKmh
+    -- en plein freinage, frein relâché en virage, ou frein de l'app relu comme celui d'AC : niveau recoupé en 0,3 s ;
+    -- décision du pilote : tout l'épisode, fin douce) : maintien retenu pour l'épisode (s.avoidKeepFor) dès qu'il est
+    -- accordé, tant que l'obstacle roule encore ; fin du maintien dans l'épisode : niveau baissé en douceur (plus bas).
+    local keepLevel=false
+    if K.avoidKeepLevelKmh and target then
+     local kb=frame.cars[target.index]
+     local rolling=kb.kmh>=p.obstacleSpeedKmh and (kb.stopped or 0)<K.obstacleTime and not rejoinThreat(e,a,target,kb,now,s,g) and not M.rejoinHeld(s,target.index,now)
+     if rolling and (s.avoidKeepFor==target.index or ownBrake>K.ruleBrake and a.kmh>=K.avoidKeepLevelKmh) then keepLevel=true; s.avoidKeepFor=target.index end
+    end
+    s.avoidKeepNow=keepLevel
+    if not keepLevel then level=level*(1-share*p.obstacleLevelDrop/100) end; aggression=aggression*K.avoidAggression; caution=caution*(share>0 and p.obstacleCautionMult or U.lerp(1,p.obstacleCautionMult,0.5))
     if target then
      local side=s.avoidSide~=0 and s.avoidSide or target.lat>0 and 1 or target.lat<0 and -1 or (a.leftWidth>a.rightWidth and userSide(-1,g) or a.rightWidth>a.leftWidth and userSide(1,g) or fixedSide(p.yieldSide,1,g))
      -- Obstacle qui glisse vers le côté retenu (tête-à-queue qui traverse la piste) : côté réévalué, jamais vers lui.
@@ -2077,7 +2197,7 @@ function M.step(e,i,dt,now)
      -- 2.0.6 x (passe 22, course du 27 novembre : niveau coupé de 40 % devant la file en évitant une voiture lente sans
      -- aucun chevauchement ; décision du pilote du 27 novembre) : côté bloqué, niveau coupé seulement s'il y a un
      -- chevauchement (part > 0) ; sans chevauchement, la trajectoire est tenue sans lever le pied (prudence seule).
-     else if share>0 then level=level*K.obstacleBlockedLevel end; desired=s.offset; sideBlocked=true end
+     else if share>0 and not keepLevel then level=level*K.obstacleBlockedLevel end; desired=s.offset; sideBlocked=true end
      -- Aucun chevauchement : la trajectoire est tenue (jamais d'écart vers le bord dans un virage rapide).
      if share==0 then desired=s.base end
      -- 2.0.6 w (passe 21, course du 26 novembre : niveaux coupés à 45 % au premier tour sans dire quelle voiture était
@@ -2092,7 +2212,17 @@ function M.step(e,i,dt,now)
        s.avoidLogAt=now+K.avoidLogGap; e.avoidLogN=e.avoidLogN+1
        local ob=frame.cars[target.index]; local la,lb=ownLineLat(a,s,g),otherLineLat(ob)
        U.log(e.log,now,'INFO',string.format('evitement: %s evite %s (%.0f m, %.1f m de cote dans son cap, a %s / %s m de la trajectoire, part %.2f, %s)',a.name,ob.name,target.gap,target.lat,
-        la and string.format('%.1f',la) or '?',lb and string.format('%.1f',lb) or '?',share,sideBlocked and 'cote bloque' or 'cote libre'),i)
+        la and string.format('%.1f',la) or '?',lb and string.format('%.1f',lb) or '?',share,(sideBlocked and 'cote bloque' or 'cote libre')..(keepLevel and ', niveau garde' or '')),i)
+      end
+     end
+     -- 2.0.8.1 b (B) : une ligne par voiture qui revient en piste et par IA qui l'évite.
+     if s.rejoinNote==target.index then
+      s.rejoinNote=nil; local rb=frame.cars[target.index]; e.stats.rejoinThreat=(e.stats.rejoinThreat or 0)+1
+      if (e.avoidLogN or 0)<K.avoidLogRate then
+       e.avoidLogN=(e.avoidLogN or 0)+1
+       -- 2.0.8.1 d : écart sur le côté dans le repère de la piste (celui que juge rejoinThreat).
+       local la=ownLineLat(a,s,g); local side=la and rb.trackLatValid and rb.trackLat-la or target.lat
+       U.log(e.log,now,'INFO',string.format('retour en piste: %s revient lentement devant %s (%.0f km/h contre %.0f, %.0f m devant, %.1f m de cote)',rb.name,a.name,rb.kmh,a.kmh,target.gap,side),i)
       end
      end
      -- Cible repartie à vive allure, sans glisser ni être un incident, pendant une seconde : l'évitement s'achève.
@@ -2101,6 +2231,8 @@ function M.step(e,i,dt,now)
      -- 2.0.2 h (pilote : « je reviens sur la piste, l'IA reste derriere, freine et ne me double pas ») : voiture repartie,
      -- qui roule sans glisser, sa zone encore ouverte : plus un obstacle a contourner au ralenti, une voiture lente a doubler.
      if K.avoidRejoinEnds and not moving then moving=H.rejoining(e,frame,target.index,p) end
+     -- 2.0.8.1 b (B) : voiture qui revient en piste en coupant la file : évitée tant qu'elle la coupe.
+     if moving and (rejoinThreat(e,a,target,other,now,s,g) or M.rejoinHeld(s,target.index,now)) then moving=false end
      s.avoidClear=moving and s.avoidClear+dt or 0
      if target.long<-K.obstacleClear or s.avoidClear>=K.avoidRecheck then transition(e,s,'DRIVE','obstacle_clear',now) end
     else transition(e,s,'DRIVE','obstacle_lost',now) end
@@ -3466,10 +3598,26 @@ function M.step(e,i,dt,now)
    if flTail and closeTTC<K.radarTTC and closeTTC>=K.flGuardTTC and s.radarBrake==0 then e.stats.flTail=(e.stats.flTail or 0)+1 end
    if (starting or firstLap) and not flTail and close.gap>=K.flZoneGap and close.sa<K.radarStraightObstacleKmh and not (starting and H.bogging(e,close.index,now)) then radarThr=min(radarThr,K.flGuardTTC) end
    if s.closeIn and front and close.index==front.index then radarThr=min(radarThr,K.closeInRadarTTC) end
+   -- 2.0.8.1 b (C, course du pilote du 8 décembre à Silverstone : IA qui freine 25 m avant les voitures voisines à Copse,
+   -- à 250 km/h, celle de derrière, dans son aspiration, freinée par le radar à 9 m seulement : choc à 38 km/h) : hors
+   -- départ et premier tour, voiture devant qui freine fort (K.radarAheadBrake) alors que l'IA, lancée (K.radarAheadKmh)
+   -- et sans freiner, est encore à au moins K.radarAheadEarly m de son prochain point de freinage connu (jamais un
+   -- freinage attendu, jamais un circuit sans point connu) : radar dès K.radarAheadTTC s du contact, frein jusqu'à
+   -- K.radarAheadBrakeMax (au lieu de K.radarBrakeMax).
+   local aheadEarly=false
+   if K.radarAheadBrake and not launch and not starting and not firstLap and ownBrake<=K.ruleBrake and a.kmh>=K.radarAheadKmh
+    and (frame.cars[close.index].brake or 0)>=K.radarAheadBrake then
+    local gate=FirstLap.nextGate(e.fl,a,frame.length)
+    -- Course de Spa du 8 décembre (essai de la correction : 35 déclenchements sur 36 dans des freinages ordinaires, l'IA
+    -- déjà dans la zone, frein relâché un instant, le point suivant loin) : la voiture devant freine aussi entre
+    -- K.radarAheadLead et K.radarAheadWindow m avant un point connu (Tramnitz à Copse : 77 m avant).
+    local lead=gate<math.huge and gate>=K.radarAheadEarly and FirstLap.nextGate(e.fl,frame.cars[close.index],frame.length) or math.huge
+    if lead>=K.radarAheadLead and lead<=K.radarAheadWindow then aheadEarly=true; radarThr=max(radarThr,K.radarAheadTTC) end
+   end
    -- Affinage 1.64 o1 : sortie de virage pour doubler : radar limité au garde-fou K.exitPassRadarTTC s sur la cible.
    if now<(s.exitPassUntil or -math.huge) and close.index==s.target then radarThr=min(radarThr,K.exitPassRadarTTC) end
    if closeTTC<radarThr then
-    radarTarget=U.clamp(close.sa/3.6/K.brakeGain,K.radarMinBrake,K.radarBrakeMax)
+    radarTarget=U.clamp(close.sa/3.6/K.brakeGain,K.radarMinBrake,aheadEarly and K.radarAheadBrakeMax or K.radarBrakeMax)
     -- Beta 1.47 : départ, avant le premier freinage : freinage plafonné à K.radarStartBrakeMax ; voiture collée derrière
     -- (voir K.radarStartFollowTime et K.radarStartFollowMin ci-dessous) : lever de pied seulement, sans frein (un coup de frein en pleine ligne droite
     -- lançait la chaîne de chocs par l'arrière : 51 freinages radar dans les 10 premières secondes à Monza).
@@ -3520,7 +3668,7 @@ function M.step(e,i,dt,now)
      s.radarLogAt=now+K.radarLogPeriod
      -- Raison d'une levée de pied ou d'un frein du départ et du premier tour, dite au journal (audit des départs réels).
      -- Beta 1.52 : calculée seulement quand la ligne est écrite.
-     local why150=not (starting or firstLap) and '' or not straightGeom and ((starting and s.startAhead or npNear) and 'anticipation du freinage' or 'courbe')
+     local why150=aheadEarly and 'freinage tot devant' or not (starting or firstLap) and '' or not straightGeom and ((starting and s.startAhead or npNear) and 'anticipation du freinage' or 'courbe')
       or close.sa>=K.radarStraightObstacleKmh and 'approche rapide' or closeTTC<K.firstLapLastTTC and string.format('contact %.1f s, dernier recours',closeTTC)
       or string.format('contact %.1f s, aucun couloir libre',closeTTC)
      U.log(e.log,now,'INFO',string.format('radar avant: %s %s derriere %s (%.0f m, %.0f km/h plus vite)%s',a.name,lift and 'leve le pied' or 'freine',frame.cars[close.index].name,close.gap,close.sa,
@@ -3705,7 +3853,13 @@ function M.step(e,i,dt,now)
    -- Relecture 1.63 (M3) : jamais envers le joueur attardé (il n'est pas piloté par l'app). (S8) Une IA à qui l'autre
    -- prend un tour lui laisse le virage même nez devant : elle lève le pied et tient sa ligne (drapeau bleu).
    local lapped=profile=='C' and leadLaps(other,a)>0
-   if held and not (profile=='C' and not other.player and leadLaps(a,other)>0) and e.states[r.index].cornerGiveTo~=i and r.same and r.alongside and abs(r.lat)>=K.nearLine and abs(r.lat)<=g.occLatMax then
+   -- 2.0.8.1 e (course du pilote du 9 décembre à Monza, Parabolica : une IA 29 km/h plus vite cédait, nez derrière, puis
+   -- son nez passait devant et elle ne cédait plus ; 0,4 s après, l'autre lui cédait à son tour au gros freinage ; les deux
+   -- levaient le pied, contact à 29 km/h et double tête-à-queue ; décision du pilote du même jour) : jamais envers une
+   -- voiture qui vient de céder à celle-ci dans ce virage (tant que dure sa cession, s.cornerGiveUntil), pas seulement
+   -- envers celle qui cède encore.
+   local os=e.states[r.index]
+   if held and not (profile=='C' and not other.player and leadLaps(a,other)>0) and os.cornerGiveTo~=i and not (os.cornerGaveTo==i and now<(os.cornerGiveUntil or 0)) and r.same and r.alongside and abs(r.lat)>=K.nearLine and abs(r.lat)<=g.occLatMax then
     local turn=0
     if K.duelAxles and a.axleKnown and other.axleKnown then
      if s.cornerTurnAt~=s.cornerEntryAt then s.cornerTurnAt=s.cornerEntryAt; s.cornerTurn=a.splineValid and Snapshot.turnAhead(a.spline,frame.length) or 0 end
@@ -3735,7 +3889,7 @@ function M.step(e,i,dt,now)
   -- Affinage 1.64 n1 : cession au gros freinage : lever de pied plus franc, prudence relevée (freine plus tôt, se range
   -- derrière) pendant K.duelConcedeTime s, pas de nouvelle attaque pendant K.duelConcedeHold s.
   local concede=K.duelConcede and profile=='C' and not firstLap and not s.cornerGiveBlue and (s.cornerGiveMode=='chicane' or ownBrake>=K.duelHeavyBrake)
-  s.cornerGiveUntil=now+(concede and K.duelConcedeHold or K.cornerGiveHold)
+  s.cornerGiveUntil=now+(concede and K.duelConcedeHold or K.cornerGiveHold); s.cornerGaveTo=giveTo
   if concede then s.duelConcedeUntil=now+K.duelConcedeTime end
   if s.cornerGiveTo~=giveTo then
    s.cornerGiveTo=giveTo
@@ -3923,6 +4077,8 @@ function M.step(e,i,dt,now)
  -- à moins de K.yellowRearWatch m, au moins K.yellowRearSa km/h plus vite, jamais le joueur) : niveau coupé en douceur
  -- (K.modulatorTau au lieu de K.fastModulatorTau) ; agressivité, prudence et radar inchangés.
  local levelTau=tau
+ -- 2.0.8.1 d (A) : maintien du niveau fini dans l'épisode d'évitement : baisse en douceur (K.modulatorTau).
+ if s.state=='AVOID' and s.avoidKeepFor~=nil and not s.avoidKeepNow then levelTau=max(levelTau,K.modulatorTau) end
  if s.state=='AVOID' and firstLap then
   local rb=row.back>0 and row.neighbors[row.back] or nil
   if rb and rb.gap>=0 and rb.gap<K.yellowRearWatch and rb.sa>=K.yellowRearSa and not frame.cars[rb.index].player then levelTau=K.modulatorTau end
@@ -4152,7 +4308,7 @@ M.pace=pace
 local extraTimers={'aidPairUntil','brakeWaitAt','ciT','classHoldLogAt','classWaitAt','closeInBlockUntil','closeInLogAt','closeInOffAt',
  'coverLogAt','duelConcedeUntil','duelKeepRoom','exitCAt','exitCornerAt','exitPassLog','exitPassUntil','frankAt','frankTraceAt','govLogAt',
  'lappedHoldUntil','lastPullLog','lastPassEndAt','ovyBlockUntil','ovyLogAt','passIgnoreAt','passReopened','pushAt','pushPairUntil','radarLatFrame',
- 'rearLeftUntil','rearLogAt','rearRightUntil','relapUntil','seekLatch','seekLogAt','unlapLogAt','wakeHoldLog','yellowEaseLogAt','yellowFollowLogAt',
+ 'rearLeftUntil','rearLogAt','rearRightUntil','relapUntil','seekLatch','seekLogAt','unlapLogAt','wakeHoldLog','yellowEaseLogAt','yellowFollowLogAt','rejoinUntil',
  -- 2.0.6 h (relecture, tour 2) : copies d'une horloge recalée, comparées à elle (passStartAt, cornerEntryAt, yieldStart) :
  -- recalées avec elle (avant : poussée d'attaque relancée, virage remesuré, plafond de file compté deux fois).
  'pushFor','cornerTurnAt','yieldQueueStart',

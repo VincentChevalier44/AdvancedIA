@@ -71,6 +71,13 @@ M.rules={
  {'zone dangereuse gardee: {} m, vitesse de repli {} km/h (mediane de {} passages libres)','kept danger zone: {1} m, fallback speed {2} km/h (median of {3} free passes)'},
  {'zone dangereuse gardee ignoree: {} m, IA a fond a cet endroit (ni virage ni freinage de {} m avant a {} m apres)','kept danger zone ignored: {1} m, AI flat out there (no corner and no braking from {2} m before to {3} m after)'},
  {'zone dangereuse refusee: {} m, IA a fond a cet endroit (ni virage ni freinage de {} m avant a {} m apres), aucun point difficile','danger zone refused: {1} m, AI flat out there (no corner and no braking from {2} m before to {3} m after), no difficult spot'},
+ {'premier tour: pneus froids, {n}, indice de grip {} -> {} jusqu a la ligne','first lap: cold tyres, {1}, grip hint {2} -> {3} until the line'},
+ {'premier tour: pneus froids, {n}, indice de grip rendu ({})','first lap: cold tyres, {1}, grip hint given back ({2})'},
+ {'premier tour: {n} a l interieur d un virage rapide ({}), leve le pied ({} -> {} km/h, virage a {} m)','first lap: {1} on the inside of a fast corner ({2}), lifting ({3} -> {4} km/h, corner in {5} m)'},
+ {'premier tour: {n} rendu apres {} s (fin du tour ou voiture rendue)','first lap: {1} released after {2} s (lap over or car handed back)'},
+ {'premier tour: {n} rendu apres {} s (duree, {} km/h)','first lap: {1} released after {2} s (time limit, {3} km/h)'},
+ {'premier tour: {n} rendu apres {} s (plus a l interieur, {} km/h)','first lap: {1} released after {2} s (no longer on the inside, {3} km/h)'},
+ {'zone dangereuse gardee: plafond leve en virage, {n} ({} km/h, {} m)','kept danger zone: cap lifted in the corner, {1} ({2} km/h, {3} m)'},
  {'zone dangereuse gardee: {} m ({} incidents au depart, au premier tour ou a la relance)','danger zone kept: {1} m ({2} incidents at the start, on the first lap or at a restart)'},
  {'reprise: voiture de securite en piste a {} m, IA liberees dans l ordre','restart: Safety Car on track at {1} m, AI released in order'},
  {'zones: rien a enregistrer','zones: nothing to save'},
@@ -143,6 +150,7 @@ M.rules={
  {'depart lance: drapeau vert a la ligne, depassement interdit jusqu a la ligne, premier virage attentif','rolling start: green at the line, no overtaking before the line, careful first corner'},
  {'depart lance: un tour de plus (incident a {} m apres la ligne)','rolling start: one more lap (incident {1} m after the line)'},
  {'depart arrete: fin du premier virage attentif apres {} s ({} IA : premier freinage fait {}, delai {}, ligne franchie {}, peloton etire {}, stands {})','standing start: careful first corner ended after {1} s ({2} AI: first braking done {3}, time-out {4}, line crossed {5}, field stretched {6}, pits {7})'},
+ {'premier virage attentif fini: {n} ({p}) a {} m, {} km/h','careful first corner over: {1} ({2}) at {3} m, {4} km/h'}, -- 2.0.8.1
  {'depart lance: fin du premier virage attentif apres {} s ({} IA : premier freinage fait {}, delai {}, ligne franchie {}, peloton etire {}, stands {})','rolling start: careful first corner ended after {1} s ({2} AI: first braking done {3}, time-out {4}, line crossed {5}, field stretched {6}, pits {7})'},
  {'depart: tour de formation abandonne (incident), neutralisation {}','start: formation lap abandoned (incident), neutralisation {1}'},
  {'depart: tour de formation interrompu ({p})','start: formation lap interrupted ({1})'},
@@ -360,7 +368,12 @@ M.rules={
  {'jaune: {n} peut doubler {n}, voiture en cause ({} m, {} km/h)','yellow: {1} may pass {2}, the car involved ({3} m, {4} km/h)'},
 {'invitation du joueur non suivie: {n} derriere a {} m (ecart lateral {} m, {} km/h, lacet IA {}, joueur {} rad/s) : {p}','player invitation not taken: {1} behind at {2} m (lateral gap {3} m, {4} km/h, AI yaw {5}, player {6} rad/s): {7}'},
  {'radar avant: {n} leve le pied derriere {n} ({} m, {} km/h plus vite){p}','front radar: {1} lifts off behind {2} ({3} m, {4} km/h faster){5}'},
+ {'anti-glissade: {n} derive {} deg a {} deg/s ({} km/h), {} deg 0,2 s apres, {} deg 0,5 s apres, max {} deg','anti-slide: {1} sliding {2} deg at {3} deg/s ({4} km/h), {5} deg 0.2 s later, {6} deg 0.5 s later, max {7} deg'}, -- 2.0.8.1
+ {'IA hors piste tenue au pas avant son retour en piste ({} km/h, trafic qui arrive), {n}','AI off track kept at walking pace before rejoining ({1} km/h, traffic coming), {2}'}, -- 2.0.8.1
+ {'IA hors piste repart apres {} s au pas ({p})','AI off track moves on after {1} s at walking pace ({2})'}, -- 2.0.8.1
+ {'IA renvoyee a son stand par AC, suivie jusqu a sa sortie: {n}','AI sent back to its pit box by AC, followed until it leaves: {1}'}, -- 2.0.8.1
  {'radar avant: {n} freine derriere {n} ({} m, {} km/h plus vite){p}','front radar: {1} brakes behind {2} ({3} m, {4} km/h faster){5}'},
+ {'retour en piste: {n} revient lentement devant {n} ({} km/h contre {}, {} m devant, {} m de cote)','rejoining: {1} comes back slowly in front of {2} ({3} km/h against {4}, {5} m ahead, {6} m to the side)'}, -- 2.0.8.1 b
  {'priorite au virage: {n} cede a {n} (nez derriere)','corner priority: {1} gives way to {2} (nose behind)'},
  -- Beta 1.64, lot 1 (duel au virage : repères F1, géométrie des modèles)
  {'priorite au virage: {n} cede a {n} (interieur sans droit a l espace)','corner priority: {1} gives way to {2} (inside, no right to room)'},
@@ -836,6 +849,7 @@ M.rules={
 }
 -- Morceaux connus en entier ({p}) : raisons, états, choix.
 M.exact={
+ ['zone de freinage passee']='braking zone passed',['ligne franchie']='line crossed',['peloton etire']='field stretched',delai='time-out', -- 2.0.8.1
  ['son depannage']='its recovery',['son retour a l emplacement']='its return to the pit box',['a son emplacement']='in its pit box', -- 2.0.6 (passe 35)
  ['piste non degagee']='track not clear', -- Correctif 1.64
  ['course multi-classe']='multi-class race',['fin de course proche']='race end close',['incident en piste']='incident on track',['delai maximal']='time limit', -- Beta 1.64 lot 5
@@ -907,7 +921,8 @@ M.exact={
  arret='stopped',contresens='wrong way',['hors piste']='off track',['en piste']='on track',
  ['sur la trajectoire']='on the AI line',['arretee longtemps hors de la trajectoire']='stopped for a long time off the AI line',['plusieurs voitures immobilisees en piste']='several cars stopped on track', -- 2.0.6 w
  ['cote bloque']='side blocked',['cote libre']='side free', -- 2.0.6 w
- ['retenue annulee']='hold cancelled',['attente maximale']='maximum wait',['piste libre']='track clear',
+ ['cote bloque, niveau garde']='side blocked, level kept',['cote libre, niveau garde']='side free, level kept', -- 2.0.8.1 b
+ ['retenue annulee']='hold cancelled',['annule']='cancelled',['arretee']='stopped',['attente maximale']='maximum wait',['piste libre']='track clear',
  ['peloton passe']='field passed',['incident termine']='incident over',['formation inactive']='formation not active', -- Beta 1.64 lot 2
  ['course trop courte']='race too short', -- Relecture 1.64 lot 2
  ['drapeau rouge']='red flag',['retenue coupee']='hold switched off',['hors de la zone d attente']='out of the waiting zone',
@@ -958,7 +973,7 @@ M.generic={
  {' voiture%(s%), la plus rapide ',' car(s), fastest '},{'km/h%), motif','km/h), pattern'}, -- 2.0.4 (classes reconnues)
  'voitures en difficulte sous drapeau','cars in trouble under a flag','departs de depassement refuses :','pass starts refused:','premier tour attentif','careful first lap','zone interdite','no-pass zone','sous drapeau','under a flag','phase de depart','start phase','autre raison','other reason','pas de place','no room','ligne droite trop courte','straight too short','paire suspendue','pair suspended','virage ou freinage','corner or braking','budget de direction','direction budget','cote occupe','side occupied','couloir occupe','corridor occupied','rapprochement insuffisant','not closing enough','avance insuffisante','not enough advantage','departs du cote qui s ouvre','starts on the side that opens','drapeaux bleus entre IA : cedes','blue flags between AI: yielded','sans cession','not yielded','voitures lentes ecartees','slow cars moved aside','passages francs','frank passes','levers de pied francs','frank lifts','levers prolonges','extended lifts','tours de chauffe','warm-up laps','regles des sessions :','session rules:','attaquant libre','attacker free','fin de tour gardee','lap-end hold','tours refaits','laps redone','ecart de sortie','out-lap gap','chauffes en journee circuit','track-day warm-ups','refroidissements en journee circuit','track-day cool-downs','file de formation etiree','formation queue strung out','penalites drapeaux bleus','blue-flag penalties','ralentissements adoucis','slowings softened','voiture collee derriere','car close behind','conscience arriere :','rear awareness:','lignes gardees','lines kept','cessions anticipees','early yields','defenses non lancees','defences not started','depassements engages','committed passes','lignes tenues','lines held','depassements rejuges','passes judged again','tentatives sans place','attempts without room',
  'zones : attaques attendues','zones: attacks awaited','lignes alternatives','alternative lines','zones apprises','zones learnt','oubliees','forgotten',
- 'memoire : allure d avant utilisee par','memory: earlier pace used by','meteo en direct : adherence moyenne','live weather: average grip','arrets anticipes','early stops','paris','gambles','en mauvais pneus','on the wrong tyres',
+ 'memoire : allure d avant utilisee par','memory: earlier pace used by','anti-glissade : derives aidees','anti-slide: slides helped','meteo en direct : adherence moyenne','live weather: average grip','arrets anticipes','early stops','paris','gambles','en mauvais pneus','on the wrong tyres',
  'retardataires : cessions reportees','backmarkers: yields postponed','treves','truces','dedoublements','unlaps','; classes : attentes','; classes: waits',
  'contacts juges','contacts judged','en tort','at fault','incidents de course','racing incidents','pilotage fin :','fine driving:','courbes prises a fond sans rampe','flat-out curves without a ramp','rampes evitees deja a fond','ramps skipped, already flat out','sorties progressives','progressive exits','erreurs a la limite','mistakes at the limit',
  'humeur :','mood:','sous pression','under pressure','fatiguees','tired','rythme pneus et carburant :','tyre and fuel pace:','moyenne','average','plus forte baisse','largest loss',
@@ -991,6 +1006,7 @@ M.generic={
  'secs','dry','pluie','rain','meteo sec','weather dry','meteo pluie','weather rain','meteo','weather','sec','dry','stands','pits',
  'file','queue','jaune','yellow','dont','of which','aucune','none','aucun','none',
  'refuse','refused','voulu','wanted','suiveur a','follower at','anticipation du freinage','braking anticipated','courbe','curve',
+ 'freinage tot devant','early braking ahead', -- 2.0.8.1 b
  'allure retrouvee','pace recovered','version installee','installed version','repere illisible','unreadable marker',
  'echec reseau','network failure','GitHub refuse temporairement (limite de requetes)','GitHub refuses for now (request limit)',
  'version publiee illisible ou incomplete','published version unreadable or incomplete',

@@ -885,6 +885,8 @@ local function update(dt)
  -- Beta 1.63 : IA accidentée qui peut encore rouler : redémarrage servi, pas de dépannage pendant ses essais.
  Applier.rejoin(host,frame,engine.incidents,engine.commands)
  Applier.apply(host,frame,engine.commands,engine.runtimeG,engine.time)
+ Applier.coldHint(host,frame,engine) -- 2.0.8.1 pneus froids au premier tour (src/applier.lua)
+ Applier.publishCaution(host,frame,menuClock) -- 2.0.8.1 : prudence de chaque IA pour les apps compagnes (src/applier.lua)
  coolStep(dt,true)
  -- Drapeau du joueur : panneaux lumineux du circuit (section du profil en cours, circuit équipé) ; sinon jaune natif du
  -- HUD sur demande.

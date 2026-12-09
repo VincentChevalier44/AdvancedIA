@@ -6,7 +6,7 @@
 
 AdvancedIA is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). Its HumanAI engine sits on top of the game's own AI and makes the AI cars drive more like people. On a track day they move aside for faster cars and spread out around the lap. In a race they respect blue flags, overtake and defend with intent, and flash their headlights at slower cars. They make the odd mistake, slow down for yellow flags, and follow Full Course Yellows, Virtual Safety Cars, a Safety Car and red flags. They make their mandatory pit stops, refuel and repair, and fit wet tyres when it rains. The app enforces the racing rules for you as well (delta time, penalties, DRS rules), and its in-game overlay tells you what is happening. It works in **offline sessions only**.
 
-- **Current version:** Beta 2.0.8. See [CHANGELOG.md](CHANGELOG.md).
+- **Current version:** Beta 2.0.8.1. See [CHANGELOG.md](CHANGELOG.md).
 - **Interactive guide:** chapter-by-chapter videos and the full manual: https://vincentchevalier44.github.io/AdvancedIA/
 - **Interface:** English by default, French available (**FR** | **EN** buttons in the settings window).
 - **Author:** VincentChevalier44. MIT License.
@@ -1154,6 +1154,7 @@ Section **Global options** (sidebar **ADVANCED**). These values are shared by al
   - It is never a stab of the brakes nor a sideways move. The brake only adds to the AI's own, and its throttle, steering, clutch, gear and handbrake stay its own.
   - At the race start it only brakes below 0.8 s to contact. A slipstream or a slow approach does not trigger it.
   - To switch it off, tick **Global options** and set the radar to **OFF**.
+- **AI anti-slide** (on by default, Beta 2.0.8.1): when an AI's car starts to slide away (the slide angle growing fast), it gets a little more grip for a moment (+20%, held 0.6 s, then handed back over 0.6 s) to catch it instead of spinning. Normal sliding at the limit is left alone, and so are the player, cars in the pits, slow cars and cars already spinning. Needs CSP's AI grip function. Untick it to keep Assetto Corsa's AI exactly as they are.
 - **Requested level mode**: **Automatic**, **Native if confirmed**, **Grip bonus allowed** or **Cap at 100%**. It decides how a level above 100% is applied: **Automatic** writes the native level up to 110% (CSP accepts 0 to 2; the 2% lift of the Level setting is included) and only moves to the grip bonus if the read-back proves a cap and the bonus is allowed (see [General driving](#general-driving-level-aggression-caution-and-spreads)).
 - **Allow the grip bonus** (off): gives the AI extra grip in proportion to the part of their level above 100%, on top of the native level (Beta 2.0.6), or in its place when the CSP read-back proves a cap. It changes the AI cars' grip, so switch it on knowingly. **Grip bonus per level point** is 0.004 (0.4% per point).
 - **Override native AI awareness** (off): when the app imposes a lateral offset, the AI ignore their native avoidance and strictly follow the target. More precise, but it removes a native safeguard.

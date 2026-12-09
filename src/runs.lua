@@ -27,6 +27,7 @@ end
 function M.reset(t)
  for i=1,K.maxCars do t.cars[i]=car() end
  t.unranked={}
+ t.leftSeen=false
 end
 -- Tendreté d'un composé sec d'après ses noms (CSP ne la donne pas) : 0 le plus tendre ; nil inconnue.
 function M.rank(a,index)
@@ -99,6 +100,11 @@ local function plan(t,e,frame,a,i,c,profile,now,first)
  local lap=lapTime(e,frame,a,i)
  -- Temps restant : le tour de sortie et les tours prévus doivent tenir avant le drapeau (qualifications : le dernier
  -- essai compte) ; en essais, le programme est raccourci, au moins un tour, sinon l'IA reste à son stand.
+ -- 2.0.8.1 (cas turconik05 du forum, qualifications : IA ressorties après le drapeau, tour de sortie puis rentrée sans
+ -- chrono ; journal 2.0.8 : « reste aux stands » à 633,8 s puis « attente 140 s » à 666,3 s) : temps restant lu à 0
+ -- après un temps positif dans la même session = séance finie, plus aucun passage ; une session sans temps connu
+ -- (0 dès le début) garde la règle d'avant.
+ if t.leftSeen and not (frame.left and frame.left>0) then return false end
  if frame.left and frame.left>0 then
   local fit=floor(frame.left/(lap*K.runsTimeMargin))-1
   if fit<1 then return false end
@@ -151,6 +157,8 @@ function M.update(e,frame,now)
  local profile=e.profile; local p=e.run
  if t.session~=frame.session or now<t.last then M.reset(t); t.session=frame.session end
  t.last=now
+ -- 2.0.8.1 (cas turconik05 du forum) : un temps restant positif a été lu dans cette session (le drapeau viendra).
+ if frame.left and frame.left>0 then t.leftSeen=true end
  -- Carburant d'un passage : demandé à nouveau à chaque image (jamais une valeur d'une autre session ou d'un autre profil).
  for i=1,K.maxCars do e.commands[i].runFuelSet=-1 end
  if profile=='C' then

@@ -1,8 +1,8 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.0.8',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local M={version=3,release='Beta 2.0.8.1',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
-M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
+M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','useSlideAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
 -- Préréglages : chaque onglet qui agit dans la session est coché. Départ n'agit qu'en course, Espacement qu'en
 -- journée circuit ; la cession ordinaire est sans objet en course, les drapeaux bleus par tours hors course.
 -- Les options physiques globales restent désactivées.
@@ -412,7 +412,7 @@ n('traffic','trafficDensityGain','Distance ajoutée par IA (m)',0.5,5,2.8,2.8,2.
 n('traffic','trafficVariation','Variation des espacements (%)',0,50,45,45,45)
 n('traffic','trafficMaxReduction','Réduction maximale de vitesse (%)',2,20,14,14,14)
 M.globalDefaults={schemaVersion=1,enabled=true,autoProfile=true,manualProfile='J',offsetSign=0,sideSign=0,
- overrideAwareness=false,levelMode='auto',useGripBoost=false,gripPerLevelPct=0.004,useBrakeAssist=true,
+ overrideAwareness=false,levelMode='auto',useGripBoost=false,gripPerLevelPct=0.004,useBrakeAssist=true,useSlideAssist=true,
  flashField='',occLatMin=0.3,occLatMax=5.5,occMargin=6,occSpeedGain=0.8,seed=19731019,debugLog=false,loadedPreset='',builtinMarks='',presetBySession=true,presetsUsed=false,dataRevision=0,safetyCarModel='ferrari_458_s3',safetyCarPicked=false,journal=true,panelOpacity=86,panelShow='info',overlayX=-1,overlayY=-1,overlayScale=1,overlayLocked=true,overlayBackground='solid',overlayContent=100,overlayClickThrough=true,overlayHideReplay=true,overlayHidePits=false,trackLights=true,overlayEnabled=true,overlaySession=true,overlayExplain=true,overlayRecap=true,overlayNativeBox=true,overlayMessages=true,overlayBlockMessages=true,cspHideMessages=true,cspHideFlags=true,cspMessagesLost=false,floodBackup='',panelInfoTime=0,windowCompacted=false,language='en',updateCheck=true}
 M.globalBounds={panelOpacity={0,100},panelInfoTime={0,60},overlayX={-1,16000},overlayY={-1,16000},overlayScale={0.5,2.5},overlayContent={30,100},dataRevision={0,1000},offsetSign={-1,1},sideSign={-1,1},gripPerLevelPct={0,0.01},occLatMin={0.1,1},occLatMax={2,8},occMargin={2,15},occSpeedGain={0,2},seed={0,2147483647}}
 M.globalChoices={language={'en','fr'},panelShow={'info','always'},overlayBackground={'solid','ghost','transparent'},manualProfile={'J','P','Q','C','H'},levelMode={'auto','native','grip','none'},flashField={'','highBeams','headlightsActive','lowBeams','flashingLightsActive'}}
@@ -2464,6 +2464,22 @@ for key,value in pairs({rejoinPlace=true,rejoinPlaceTries=1,rejoinPlaceWait=4,re
  -- décision du pilote, « Oui, au départ arrêté aussi ») : startT1Care : premier virage attentif imposé (comme au départ
  -- lancé depuis la 2.0.6) aussi après un départ arrêté, réglage « premier tour attentif » décoché.
  startT1Care=true,
+ -- 2.0.8.1 (course du pilote du 8 décembre à Silverstone, carambolage au premier virage à chaque départ : le premier
+ -- virage attentif imposé s'arrêtait au premier frein relâché, dans l'accordéon de la ligne droite du départ) :
+ -- startT1Pass : point de freinage passé (src/firstlap.lua, gate) ; startT1After : virage pris sans freiner, fin
+ -- startT1After m après la zone.
+ startT1Pass=30,startT1After=100,
+ -- 2.0.8.1 b (course du pilote du 8 décembre à Silverstone, 33 IA ; décision du pilote du même jour, A, B et C) :
+ -- avoidKeepLevelKmh : évitement d'un obstacle qui roule encore, par une IA qui freine déjà à au moins cette vitesse :
+ -- niveau gardé (src/director.lua) ; rejoinThreat* : voiture hors piste qui revient lentement en coupant la file
+ -- (rapport de vitesses, écart de vitesse en km/h, écart latéral en m, vitesse latérale vers la file en m/s) ;
+ -- radarAhead* : voiture devant qui freine fort (pédale) alors que l'IA, lancée, est encore à radarAheadEarly m au moins
+ -- de son prochain point de freinage connu : radar dès radarAheadTTC s du contact, frein jusqu'à radarAheadBrakeMax.
+ avoidKeepLevelKmh=100,rejoinThreat=true,rejoinThreatRatio=0.6,rejoinThreatSa=60,rejoinThreatLat=15,rejoinThreatRate=1.5,rejoinThreatMinKmh=20,rejoinThreatTime=3,rejoinThreatHold=1,rejoinRateAge=0.3,
+ radarAheadBrake=0.5,radarAheadKmh=150,radarAheadEarly=60,radarAheadTTC=2,radarAheadBrakeMax=0.7,radarAheadLead=40,radarAheadWindow=150,
+ -- 2.0.8.1 c (Monza, 8 décembre) : premier tour, point de freinage jamais appris derrière une voiture plus lente
+ -- (src/firstlap.lua, M.freePoint).
+ firstLapPointSa=10,firstLapPointLat=6,firstLapPointTTC=5,
  -- 2.0.8-test2h26 (bilans de course du 7 décembre : 12 tentatives sur 62 finies « priorite au virage (nez derriere) », la
  -- moitié avec l'attaquant déjà à hauteur ; relecture adversariale, constats B4 et A2 ; décisions du pilote du même jour) :
  -- cornerAtTurnIn : pour une IA engagée dans un dépassement (OVT_IN, OVT_HOLD), la priorité au virage est jugée au
@@ -2482,4 +2498,21 @@ for key,value in pairs({rejoinPlace=true,rejoinPlaceTries=1,rejoinPlaceWait=4,re
  calmNotBraking=true,placeDamageShare=0.5,
  trackClear=true,trackClearWait=3,trackClearPlace=3,trackClearVerdict=4,placeNoDamage=true,diveInFile=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({rejoinLap1Timed=true,rejoinNearOffStill=true,rejoinDismissed=true,redRescue=true,redRescueWake=10,redRescuePlace=20,redRescueAhead=100,redRescueGap=6,redRescueKmh=80,redRescueMax=120}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8.1 (demande du pilote du 9 décembre, anti-glissade des IA, src/slide.lua ; case useSlideAssist) : dérive d'au moins
+-- slideOnDeg ° qui grandit d'au moins slideRate °/s (lissée sur slideRateTau s), au-dessus de slideMinKmh et sous
+-- slideSpinDeg (déjà en tête-à-queue) : adhérence × slideGrip, tenue slideHold s, rendue en slideFade s ; produit total
+-- borné à slideTotalMax fois l'adhérence de base d'AC ; une ligne de journal slideReport s après le début.
+for key,value in pairs({slideOnDeg=8,slideRate=40,slideRateTau=0.03,slideMinKmh=60,slideSpinDeg=60,slideGrip=1.2,slideHold=0.6,slideFade=0.6,slideTotalMax=1.5,slideReport=0.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8.1 (audit de la course de Spa app coupée du 9 décembre ; décisions du pilote du même jour) : slowRejoinHold : IA hors
+-- piste qui revient lentement (slowRejoinMinKmh à slowRejoinKmh km/h) pendant un vrai incident, trafic
+-- qui arrive : tenue au pas, à slowRejoinCrawlKmh km/h, jamais arrêtée (src/incidents.lua, src/applier.lua) ; acBackTrack : IA renvoyée à son stand par AC (déplacée dans la voie au plus
+-- acBackWindow s avant son arrivée à l'emplacement) suivie comme après un dépannage (src/pits.lua, src/engine.lua).
+for key,value in pairs({cautionKey='AdvancedIA.caution',cautionPeriod=0.25}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- Horloges du lever avant (src/director.lua M.coldInsideCap), recalées avec l'horloge du moteur.
+for _,key in ipairs({'coldInsideAt','coldInsideSince'}) do table.insert(M.optionalTimerFields,key) end
+for key,value in pairs({coldInside=true,coldInsideTime=4,coldInsideAheadMin=60,coldInsideTurnMin=0.35,coldInsideShare=0.25,coldInsideRelease=0.15,coldInsideKmh=180,coldInsideFromKmh=150,coldInsideDecel=25,coldInsideMax=8,coldInsidePeriod=0.25}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.8.1 : pneus froids au premier tour (src/applier.lua M.coldHint, src/director.lua M.coldInsideCap).
+for key,value in pairs({coldHint=true,coldHintFactor=0.85}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({dangerKeptStraightOnly=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({slowRejoinHold=true,slowRejoinMinKmh=8,slowRejoinKmh=45,slowRejoinCrawlKmh=15,acBackTrack=true,acBackWindow=2}) do assert(M.K[key]==nil,key); M.K[key]=value end
 return M

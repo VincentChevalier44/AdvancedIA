@@ -176,6 +176,8 @@ function M.summary(e)
   zl.summed=(zl.learntCount or 0)+(zl.forgotten or 0); zl.held=0; zl.lines=0
  end
  if e.pacemap and (e.pacemap.used or 0)>0 then minute=minute..string.format(' | memoire : allure d avant utilisee par %d voiture(s)',e.pacemap.used) end
+ -- 2.0.8.1 : anti-glissade des IA (src/slide.lua), dérives aidées depuis le résumé précédent.
+ if e.slide and (e.slide.count or 0)>0 then minute=minute..string.format(' | anti-glissade : derives aidees %d',e.slide.count); e.slide.count=0 end
  local wxs=e.wx and e.wx.live and e.run and e.run.weatherLive and e.wx.stats or nil
  if wxs and (wxs.count or 0)>0 then
   minute=minute..string.format(' | meteo en direct : adherence moyenne %.0f %%, arrets anticipes %d, paris %d, en mauvais pneus %d',(wxs.grip or 0)/wxs.count*100,wxs.early or 0,wxs.gamble or 0,wxs.wrong or 0)

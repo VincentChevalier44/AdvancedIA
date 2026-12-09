@@ -478,7 +478,7 @@ Beta 2.0.8 give the lock, the evidence and the behaviour, the source, the date a
 | `LOCK_AVOID_TRACK_FRAME_208` | Same race (followers of car 21, "evitement" lines: Cook at 81 m, 1.6 m aside in its heading frame, -0.3 / 3.9 m from the racing line; Bensimon at 146 m, 1.4 m, 0.0 / 4.0 m; overlap read by mistake in a curve, level cut to 46 %). The avoidance share also reads the gap in the track frame (both offsets from the racing line, as lineApart) when both are measured (the AI's from the contact judgement or the slow-car reading, never estimated from its commanded offset), and keeps the larger of the two gaps: never more avoidance than before (heading frame alone), only false overlaps removed. Witnesses: obstacle 1.6 m from the line (overlap, level cut as before), obstacle offset unknown, own offset not measured, track frame closer than the heading frame (as before), switch off. (tests/review208e.lua) | Owner, 6 Dec 2026 (request of 6 Dec: "fix everything") | 2026-12-06 | awaiting in-game validation |
 | `LOCK_TOWED_AI_REPLACED_BOX_208` | Owner's race of 6 Dec 2026, 2.0.8-test2e, Spa (four towed AI stayed in their pit box until the end despite the wake-ups: Röjsel towed at 614.1 s, woken at 634.2 s, still there at 704.2 s; Gecchele 183.4 / 203.5 / 273.5 s). Owner decision of 6 Dec (questionnaire 4, options d and a): in the race, a towed AI stopped in its box without a hold is woken at +K.towWakeAfter s, put back once at +K.towReplaceAfter s after the last hold (one translated line plus a diagnostic line: where it was towed from, offset from the line, pit entry, pedals, gear, wake-ups), never woken again, and retired and parked if still stopped K.towReplaceRetire s later; never put back twice; one diagnostic per episode. Witnesses: left after 3.9 or 13.8 s, AC pit request, switch off (`towReplaceBox=false`: 2.0.7.1, woken without end). (tests/review208e.lua) | Owner, 6 Dec 2026 (questionnaire 4) | 2026-12-06 | awaiting in-game validation |
 | `LOCK_TOWED_DIAG_208` | Same race (Kumpumäki entered the pit lane by itself at 186.9 s and never left; no line). In a started race, an AI still in the pits K.towBackLog s after entering the lane and after the last hold (app, AC repair, red flag) writes one translated diagnostic line (box or lane, speed, pedals, gear, AC pit request and repair, CSP retirement); no change of behaviour. Witnesses: left after 30 s, AC repair delays it, race not started, switch off (`towDiag=false`). (tests/review208e.lua) | Owner, 6 Dec 2026 (questionnaire 4) | 2026-12-06 | awaiting in-game validation |
-| `LOCK_FINISH_PARK_208` | Forum report of 6 Dec 2026 (after the finish, AI brought back to their pit box by the game were not kept there): in a race that has ended, an AI that jumps to its pit box within 5 s (K.finishParkWindow) is parked there until the end of the session through CSP, one log line `apres l arrivee: <car> ramenee a son stand par le jeu, garee jusqu a la fin de la session`; an AI that finished and was placed in its box too; a pause never releases it; the next session gives it back. Witness: same jump while the race is running: nothing. (integration case, tests/integration_cases.lua) | Owner, 6 Dec 2026 (questionnaire) | 2026-12-06 | awaiting in-game validation |
+| `LOCK_FINISH_PARK_208` | Owner's race of 6 Dec 2026 (after the finish, AI brought back to their pit box by the game were not kept there): in a race that has ended, an AI that jumps to its pit box within 5 s (K.finishParkWindow) is parked there until the end of the session through CSP, one log line `apres l arrivee: <car> ramenee a son stand par le jeu, garee jusqu a la fin de la session`; an AI that finished and was placed in its box too; a pause never releases it; the next session gives it back. Witness: same jump while the race is running: nothing. (integration case, tests/integration_cases.lua) | Owner, 6 Dec 2026 (questionnaire) | 2026-12-06 | awaiting in-game validation |
 | `LOCK_QUALI_EXIT_GAP_CLASS_208` | Forum report of 6 Dec 2026 (multi-class qualifying: an AI on its out-lap held back for a car of a slower class): the out-lap gap is never kept behind a car of a slower class when both cars are classified (multi-class only); same class or unknown class: as before. (tests/review208e.lua) | Owner, 6 Dec 2026 (questionnaire) | 2026-12-06 | awaiting in-game validation |
 | `LOCK_QUALI_EXIT_GAP_CLASS_ENGINE_208` | Same report, through the engine: the class rule reaches `exitGap` with the profile (multi-class flag) on a real frame. (tests/review208e.lua) | Owner, 6 Dec 2026 (questionnaire) | 2026-12-06 | awaiting in-game validation |
 | `LOCK_SC_LAPPED_WAVED_208` | Owner's race of 6 Dec 2026 (2.0.8-test2h4, log and replay: two AI a lap down stuck between the Safety Car and the leader passed it eight times at the hairpins and were told to give the place back; the queue never formed and the Safety Car stayed out 74 % of the race): as in F1, a lapped AI between the Safety Car and the leader is waved past (one line), never has a place to give back, joins the back of the queue (one line once it has passed, no second line) and is never counted in the queue; one already ahead of the Safety Car joins the tail without being held; the last car of the queue is known. Witnesses: the leader passing the Safety Car still owes the place; the leader ahead is held; a lapped player is never waved; owner decision of the same evening (questionnaire): in a multi-class race too, the lapped car (a lap down on the overall leader) is waved past. (tests/review208e.lua) | Owner, 6 Dec 2026 (questionnaire: as in F1) | 2026-12-06 | awaiting in-game validation |
@@ -551,3 +551,129 @@ Found by the full series on the final tree; owner's decisions of 7 and 8 Dec 202
 - **Integration case 1.7.0 (player disqualification)**: the crawling AI that keeps the double yellow open is held by the former first-lap wait (K.rejoinLap1Timed off for the case), since the first lap is now judged in time (owner's decision of 7 Dec 2026).
 - **Strengthened, never weakened** (mutations no longer detected after the rules of 7 Dec): LOCK_RACE_REJOIN_TIME_164 (aberrant speed 900 km/h for the 2 s gap), LOCK_LAP1_HOLD_WAIT_164 and LOCK_BROKEN_CAR_NOT_TOWED_UNSAFE_206 (car at 20 km/h, counted only in the start window), LOCK_DANGER_KEPT_START_ONLY_206 (scene without the forced first corner), LOCK_DUEL_DEFEND_208 (car 1 m behind in line), OVT_ARM_PULL_OUT_RULES (target level and laterally apart while waiting), LOCK_NEUTRAL_ON_LINE_206 (attempts still running at the VSC), LOCK_REJOIN_AFTER_DISMISS_208 (verdict kept across a frame without control), LOCK_TOWED_AI_REPLACED_BOX_208 (tow origin when the car is moved one frame later), LOCK_TRACK_CLEAR_208 (crawling car: no quick verdict), RACE_SUSPENSION_CAP_160Y (20 s in a race, 45 s elsewhere).
 - **Two fixes from the series**: the quick verdict of a car on the racing line applies only to a car really stopped (under K.redStopSpeed km/h; a crawling car was judged 4 s after its attempt); the 20 s retry applies to the race only (K.passIgnoreRace; elsewhere K.passIgnore, 45 s, as before the 7 Dec).
+
+## Locks added on 8 Dec 2026 (tests/review2081.lua, Beta 2.0.8.1)
+
+Drawn from the owner's race of 8 Dec 2026 (log and replay: rear-end contacts and spins at the first corner at every
+start; the forced careful first corner ended at the first brake release, on the start straight) and his decision of the
+same day (questionnaire: fix in 2.0.8.1).
+
+| Lock | What it protects | Source | Date | Status |
+|---|---|---|---|---|
+| `LOCK_FIRST_CORNER_ACCORDION_2081` | Forced careful first corner: a real braking on the start straight behind another car, then a brake release far from any braking zone, keeps it; passing the braking zone while braking, then releasing, ends it (one line per AI: reason, where, speed); a corner taken without braking ends it K.startT1After m after the zone; a car that never reaches the zone ends as before. | Owner's race log of 8 Dec 2026 | 2026-12-08 | to confirm in game |
+| `LOCK_FIRST_CORNER_LIGHT_POINT_2081` | A braking zone reached on a point withdrawn afterwards (light braking at the launch, not a braking point) no longer counts. | Same | 2026-12-08 | to confirm in game |
+| `LOCK_FIRST_LAP_CARE_UNCHANGED_2081` | "Careful first lap" setting on: unchanged (a braking does not end it, the pits do), no per-AI line. | Same | 2026-12-08 | to confirm in game |
+
+### Locks added on 8 Dec 2026, afternoon (tests/review2081b.lua, Beta 2.0.8.1)
+
+Drawn from the owner's races of 8 Dec 2026 (33, 33, 30 and 31 AI; logs and replays) and his decision of the same day
+(questionnaire: A, B and C, in 2.0.8.1); the accordion lock from the third race.
+
+| Lock | What it protects | Source | Date | Status |
+|---|---|---|---|---|
+| `LOCK_AVOID_BRAKING_KEEPS_LEVEL_2081` | An AI braking at 100 km/h or more that avoids a car still rolling (spinning) keeps its level: neither the share cut nor the blocked-side cut; the avoidance line ends with "niveau garde". | Owner's race log of 8 Dec 2026 (two AI cut to 47 and 75 % while braking, then spun) | 2026-12-08 | to confirm in game |
+| `LOCK_AVOID_CUT_UNCHANGED_2081` | Not braking, or a stopped car in the lane: cut as before, no "niveau garde". | Same | 2026-12-08 | to confirm in game |
+| `LOCK_REJOIN_THREAT_AVOIDED_2081` | A car off the track, much slower, heading back towards the AI's lane is avoided (both sides): AVOID state, level cut, one "retour en piste" line, counted once. | Owner's race log of 8 Dec 2026 (car back at 68 km/h in front of an AI at 186 km/h, contact at 91 km/h) | 2026-12-08 | to confirm in game |
+| `LOCK_REJOIN_THREAT_EXCLUDED_2081` | Never avoided: heading away, back on the track, the player, pit lane, pit exit, not slow enough (ratio or difference), too far to the side, almost stopped, contact more than K.rejoinThreatTime s away. | Same, and the second race of the day (car stopping off the track, avoided at 100 m) | 2026-12-08 | to confirm in game |
+| `LOCK_RADAR_EARLY_BRAKE_AHEAD_2081` | Car ahead braking hard well before a known braking point, AI still at speed: the radar brakes from K.radarAheadTTC s, beyond K.radarBrakeMax, line "(freinage tot devant)". | Owner's race log of 8 Dec 2026 (radar at 9 m only, contact at 38 km/h) | 2026-12-08 | to confirm in game |
+| `LOCK_RADAR_AHEAD_UNCHANGED_2081` | Radar as before: braking point close, none known, AI braking already, car ahead not braking, car ahead braking far from any known point (ordinary braking zone). | Second race of the day (35 false triggers out of 36 in ordinary braking zones) | 2026-12-08 | to confirm in game |
+| `LOCK_FIRST_LAP_NO_POINT_BEHIND_SLOWER_2081` | First lap: a braking behind a slower car (same file or the other one) is not learned as a braking point; nobody ahead, or a car ahead not slower: learned as before. | Third race of the day (13 AI ended their careful first corner on the start straight, then 4 rear-end contacts in a row) | 2026-12-08 | to confirm in game |
+
+Mutation anchors moved (code changed, mutations unchanged): `incident sur un pont`, `124 radar sans plafond`,
+`1.47 points de freinage jamais appris`, `206x evitement sans chevauchement coupe`, `206x evitement avec chevauchement
+jamais coupe`.
+
+### Adaptation of 8 Dec 2026 (owner's decision of the same day)
+
+- `ROLLING_T1_FORCED_160E` (not a lock name): the brake release that ends the forced first corner must now follow the
+  braking zone; the test brakes once away from any zone (still careful) and once through a braking zone (ended).
+  Strengthened: a zone passed right after the green does not end it before K.rollT1Min s.
+
+### Locks added on 8 Dec 2026, evening (tests/review2081c.lua, Beta 2.0.8.1)
+
+Drawn from the adversarial review of 8 Dec 2026 in the evening (five reviewers; each defect replayed on the test bench
+from the owner's race logs of the same day) and the owner's decisions of the same day (questionnaire: keep the level
+for the whole avoidance with a gentle end; judge a car coming back in the track frame and hold it; keep the rear
+governor's cap; accordion filter everywhere). The first-corner defects (regression, obvious) were fixed without a
+question.
+
+| Lock | What it protects | Source | Date | Status |
+|---|---|---|---|---|
+| `LOCK_FIRST_CORNER_REMOVED_POINT_ALL_2081` | A braking point withdrawn after a light brake (not a braking point) no longer counts as a passed braking zone for any AI that reached it, not only the one that set it; the jump of the next-point distance is not read as a zone. | Review of 8 Dec 2026 (car 3 ended its careful first corner on the straight, about 300 m after the start) | 2026-12-08 | to confirm in game |
+| `LOCK_FIRST_CORNER_PEDAL_DIP_2081` | A one-frame pedal dip in the braking zone does not end the careful first corner; a release held K.firstLapReleaseHold s does. | Same (AI pedal flickers at 0.1 in braking zones in the logs) | 2026-12-08 | to confirm in game |
+| `LOCK_ACCORDION_EVERYWHERE_2081` | A braking behind a slower car is never learned as a braking point: first lap, launch over, session points. | Same (session points learned at the accordion, 13 careful first corners ended about 395 m after the line) | 2026-12-08 | to confirm in game |
+| `LOCK_AVOID_KEEP_EPISODE_2081` | An AI that started avoiding a rolling car while braking keeps its level for the whole avoidance (slowing under 100 km/h, brake released, the radar's own brake read back); when the obstacle almost stops, the level is cut gently (K.modulatorTau), never at the fast rate. | Same | 2026-12-08 | to confirm in game |
+| `LOCK_AVOID_KEEP_NOT_FOR_REJOIN_2081` | A braking AI avoiding a car coming back onto the track gets its level cut, never "niveau garde". | Same | 2026-12-08 | to confirm in game |
+| `LOCK_REJOIN_TRACK_FRAME_2081` | A car coming back is judged on its lateral position on the track (rate of change), not on its heading: a car along the track or moving away, heading towards the lane, is not avoided; both sides; more than K.rejoinThreatLat m from the AI line on the track, not avoided; speed difference below K.rejoinThreatSa km/h, not avoided. | Same (most of 20 false "retour en piste" lines in curves on one track) | 2026-12-08 | to confirm in game |
+| `LOCK_REJOIN_HELD_2081` | A car coming back stays a threat for K.rejoinThreatHold s: a speed read outside the thresholds one frame in ten gives one avoidance, one line, counted once (before: six entries, six exits, six lines in a second). | Same | 2026-12-08 | to confirm in game |
+| `LOCK_RADAR_AHEAD_FOLLOWER_CAP_2081` | Early braking ahead with a car following close behind: capped at K.rearBrakeMax by the rear governor (owner's decision), logged with the follower; up to K.radarAheadBrakeMax with nobody behind. | Owner's race log of 8 Dec 2026 (follower at 29 m) | 2026-12-08 | to confirm in game |
+| `LOCK_RADAR_AHEAD_BOUNDS_2081` | Early braking ahead only when the leader is at least K.radarAheadLead m before its braking point and the AI at K.radarAheadKmh km/h or more. | Review of 8 Dec 2026 | 2026-12-08 | to confirm in game |
+| `LOCK_CORNER_NO_CROSSED_YIELD_2081` | Corner priority: a car that has just given way to another in this corner (for as long as its give-way lasts) is never given way to in return, even once its nose moves ahead; with no earlier give-way, the car without the right still concedes at heavy braking. | Owner's race log of 9 Dec 2026 (two AI gave way to each other 0.4 s apart at the end of the main straight, contact at 29 km/h, both spun); owner's decision of the same day | 2026-12-09 | to confirm in game |
+
+Mutation anchors moved (code changed, mutations unchanged): `159u priorite au virage pour la voiture juste devant`,
+`160m2 priorité au virage en bascule`, `1.47 points de freinage jamais appris`, `1.60 E premier
+virage attentif : freinage du vert compté`, `160m2 écart latéral lu sans jugement`, `2081 premier virage fini au
+premier frein relache`, `2081 point retire garde`, `2081b A niveau jamais garde`, `2081b A niveau garde sans freiner`,
+`2081b A niveau garde devant une voiture arretee`, `2081b B retour jamais vu`, `2081b B part nulle`, `2081c point
+appris derriere plus lent`; `2081b B voiture qui s eloigne` now targets `LOCK_REJOIN_TRACK_FRAME_2081` (same check,
+track frame).
+
+### Adaptations of 8 Dec 2026, evening (owner's decisions of the same day)
+
+- `LOCK_FIRST_CORNER_ACCORDION_2081`: the final brake release is now held K.firstLapReleaseHold s before the careful
+  first corner ends (pedal dip fix); the AI is placed past the braking zone, as before. Nothing weakened.
+- `ROLLING_T1_FORCED_160E` (not a lock name): same, release held K.firstLapReleaseHold s.
+- `LOCK_FIRST_LAP_NO_POINT_BEHIND_SLOWER_2081`: unchanged; the filter now also applies after the first lap and to
+  session points (owner's decision "everywhere"), locked by `LOCK_ACCORDION_EVERYWHERE_2081`.
+
+## Locks added on 9 Dec 2026 (tests/review2081d.lua, Beta 2.0.8.1)
+
+Sources: owner's race with the app off on 9 Dec 2026 (14 spins out of 1,539 slides; a spin starts with a slide of at
+least 8 degrees growing at 40 degrees/s or more, about 0.3 s from 8 to 30 degrees; owner's decisions of 9 Dec: live
+anti-slide, visible box ticked by default), and the forum report of turconik05 (qualifying, 15 Nov; app log of 8 Dec,
+lines 1872 and 1930: an AI kept in its box at 633.8 s, another sent out with a 140 s wait at 666.3 s).
+
+| Test | Behaviour locked |
+|---|---|
+| `K_2081D` | Anti-slide constants (8 degrees, 40 degrees/s, 60 km/h, 60 degrees, x1.2, 0.6 s + 0.6 s, total cap x1.5) and the global option on by default. |
+| `LOCK_SLIDE_TRIGGER_2081` | Only a fast-growing slide is helped; a steady slide at the limit, a slowly growing one or one under 8 degrees is left alone. |
+| `LOCK_SLIDE_EXCLUSIONS_2081` | Never the player, the pits, under 60 km/h, a teleport, the safety car, a finished car, an invalid or uncontrolled car, or with the box unticked; a car already spinning (60 degrees) gets its grip back at once, with nothing left over. |
+| `LOCK_SLIDE_HOLD_FADE_LOG_2081` | Grip held 0.6 s after the last sign of sliding, handed back linearly over 0.6 s; one slide counted and one log line, with the angle 0.2 s and 0.5 s later and the peak. |
+| `LOCK_SLIDE_ENGINE_SWITCH_2081` | The engine reads the global box on every frame; unticked: grip handed back at once. |
+| `LOCK_SLIDE_WRITE_2081` | The start of a slide is written in the same frame (outside the 0.2 s write cadence), the fade at the cadence; total grip capped at 1.5 x the base; base grip handed back at the end. |
+| `LOCK_RUNS_NO_RUN_AFTER_FLAG_2081` | Practice and qualifying: once a positive time left has been read in the session, a time left of 0 means the session is over: an AI back in its box stays there (one line), no new run, no fuel, still held 200 s later; a session with no known time keeps the old rule; a new session forgets it. |
+
+## Locks added on 9 Dec 2026 (tests/review2081e.lua, Beta 2.0.8.1)
+
+Sources: audit of the owner's race with the app off on 9 Dec 2026 (an AI rolling back at 35 km/h just ahead of a car at
+181 km/h after a spin, another at 17 km/h ahead of a car at 223 km/h; an AI sent back to its box by Assetto Corsa that
+never came out again) and the owner's race of the same day with the app on (an AI back on track at 26 km/h, 16 m ahead
+of a car at 90 km/h); owner's decisions of 9 Dec.
+
+| Test | Behaviour locked |
+|---|---|
+| `K_2081E` | Slow-rejoin hold (8 to 45 km/h) and tracking of AC send-backs (2 s window) on. |
+| `LOCK_SLOW_REJOIN_HOLD_2081` | An AI off track after a real incident (spin or stop) rolling back at 8-45 km/h with a car arriving is kept at walking pace (15 km/h), never stopped (owner's race of 9 Dec with the 2.0.8.1k: stopped off track, Assetto Corsa kept the brake on and the AI never moved again; owner's decision: walking pace); handed back once the track behind is clear, back on the track or after the wait limit; once per exit, one line each way; never with no traffic or above 45 km/h. |
+| `LOCK_SLOW_REJOIN_NOT_ESCAPE_ROAD_2081` | An AI cutting through an escape road (no spin, no stop) is never held. |
+| `LOCK_SLOW_REJOIN_AFTER_STOP_2081` | An AI already stopped for this exit is never kept at walking pace on top once its bounded wait ends. |
+| `LOCK_SLOW_REJOIN_CRAWL_WRITE_2081` | The walking pace is written to Assetto Corsa even off track, and handed back once at the end. |
+| `LOCK_CAUTION_KEY_2081` | The caution written for each AI is published in `AdvancedIA.caution` (`v=1;stamp=<n>;c=<AC index>:<caution>,...`), at most every 0.25 s and only when it changes, stamp + 1 on each write; a car the app no longer drives is left out; an empty list on the final hand-back (request of a companion HUD app, owner's agreement of 9 Dec 2026). |
+| `LOCK_AC_SEND_BACK_TRACKED_2081` | In a started race, an AI moved at once from the track to its box by Assetto Corsa is followed like a towed AI (one log line, protected from retirement, woken in its box); never in qualifying, never for an AI that drove into its box. |
+| `LOCK_DANGER_KEPT_STRAIGHT_ONLY_2081` | A kept danger zone caps an AI only before the corner: once the AI is turning inside the zone's extent, no cap from that zone until it leaves the extent (latch per pass, one log line), the extent stays marked as kept (no pace learnt there); the next pass is capped again on the straight; with `dangerKeptStraightOnly` off, capped mid-corner as before (owner's race of 9 Dec: kept zone inside a fast first corner, 200 km/h cap reached in the curve, 17 spins over two starts; owner's decision). |
+| `LOCK_COLD_INSIDE_LIFT_2081` | Owner's starts of 9 Dec 2026 (lateral probe): on the first lap, AI on the inside of a fast corner, on the kerb (+0.66 to +0.84 of the half-width, 210-225 km/h), spun on cold tyres; cars in the middle of the track did not. Owner's decision "lift before": first lap of a race, inside of a fast corner ahead (Snapshot.turnInfo, track position from ac.worldCoordinateToTrack): speed capped at 180 km/h, reached at 25 km/h per second at most, kept while still inside, at most 8 s, never taken again before leaving the inside; never a lateral move. |
+| `LOCK_COLD_HINT_2081` | Owner's starts of 9 Dec 2026 (cold tyres on the first lap; hint tried at 0.90, 0.95, 0.85; owner's decision: 0.85 with the lift rule, checked on the original track): race, until the first lap is completed, AI tyre hint ([TYRES] HINT of ai.ini, physics.setAITyresHint) at 0.85 x its own value (read once per car, read again for another car in the slot); given back at the line, when the app stops and at the final restore; never the player, never outside a race. |
+
+## Tests guarding player-reported defects (named before the LOCK_ prefix)
+
+Added on 9 Dec 2026 (owner's rule of the same day: every defect reported by a player must be checked again in every
+new version). These tests were written for defects reported by players on the forum, before locks were named
+`LOCK_`; they keep their names and run in every full series, and they are locks like the others: never weakened
+without the owner's agreement.
+
+| Test(s) | Player report | Fixed in | File |
+|---|---|---|---|
+| `LINE_DISTANCE_READ_159N`, `OFF_CLEAR_ANY_SESSION_159N`, `WEDGED_ON_TRACK_159N`, `PASS_AFTER_INCIDENT_159N`, `RED_BLOCKED_ANY_SESSION_159N`, `NO_BLACK_FLAG_OUTSIDE_RACE_159N` | Practice: yellow flag that never cleared, penalty for passing crashed cars, black flag in practice | 1.59.1 | tests/review159n.lua |
+| `SNAPSHOT_ONLINE_KIND_157`, `ENGINE_GUARD_KIND_157`, `OLD_CSP_SIM_FIELDS_157`, `OLD_CSP_FIELDS_LOG_157` | Offline, the app said "online session: commands suspended" and did nothing (older CSP) | 1.57 | tests/review157.lua |
+| `LANE_RELEASE_AFTER_FINISH_158`, `LANE_RELEASE_MID_RACE_158`, `LANE_RELEASE_HELD_CARS_158`, `LANE_RELEASE_ONLY_IN_LANE_158`, integration case "1.58 : après l arrivée, voiture gardée rendue à AC dans la voie des stands" | After the finish, AI going into the pit lane hit the pit wall and each other | 1.58 | tests/review158.lua, tests/integration_cases.lua |
+| `REPLAY_NO_FALSE_FINISH_163Q`, `REPLAY_SETTLE_CONSTANT_163Q` | Watching a replay during a race made the app believe the race was over | 1.63 | tests/review163q.lua |
+| Integration case "2.0.8 fenêtre de la barre des apps en jeu", `WINDOW_1` manifest checks | Settings window could not be found in game (missing from the apps bar) | 2.0.8 | tests/integration_cases.lua, tests/integration.py |

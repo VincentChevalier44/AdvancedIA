@@ -44,7 +44,7 @@ local function rescueClear(r)
 end
 local function clearCar(c)
  c.incident=false; c.dismissed=false; c.parked=false; c.since=0; c.spline=0; c.onTrack=false; c.clearedAt=-math.huge; c.wrong=0; c.spin=0; c.contact=false; c.lastSpline=-1; c.calm=0
- c.still=0; c.halt=0; c.moved=false; c.fresh=true; c.slow=0; c.counted=false; c.lastCrash=-math.huge; c.window=0; c.windowStart=-math.huge; c.crashAt=-math.huge; c.holding=false; c.holdUntil=0; c.holdMax=0; c.announced=false
+ c.still=0; c.halt=0; c.moved=false; c.fresh=true; c.slow=0; c.counted=false; c.lastCrash=-math.huge; c.window=0; c.windowStart=-math.huge; c.crashAt=-math.huge; c.holding=false; c.crawl=false; c.holdUntil=0; c.holdMax=0; c.announced=false
  c.restart=false; c.restartLast=0; c.stuckFor=0; c.anchorX=math.huge; c.anchorZ=math.huge
  -- Beta 1.63 : redémarrage d'une IA accidentée qui peut encore rouler (rejoin).
  c.zoneOpen=false; c.zoneOpenAt=0; c.zoneDouble=false; c.zoneDoubleAt=-math.huge; c.zoneSingleAt=-math.huge
@@ -1271,9 +1271,28 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
   local candidate=p.incidentStop and ready and a.valid and a.control and not a.player and not a.pit and not a.finished and not a.safetyCar
   -- Retenue hors piste seulement : en piste, l'IA repart aussitôt, jamais immobilisée sur la trajectoire.
   if candidate and not c.holding and a.offtrack and now-c.crashAt<=K.crashSettle and a.kmh<p.obstacleSpeedKmh then
+   c.slowHeld=true -- 2.0.8.1 : déjà retenue pour cette sortie, la règle du retour lent ne la retient pas une 2e fois
    c.crashes=(c.crashes+1)%K.counterMax; c.holding=true; c.crashAt=-math.huge
    c.holdUntil=now+U.lerp(p.incidentStopMin,p.incidentStopMax,U.unit(seed,i,K.crashSalt+c.crashes)); c.holdMax=c.holdUntil+(profile=='J' and K.rejoinWaitMaxJ or K.rejoinWaitMax)
    c.holdStart=now; t.held=t.held+1; note(t,'INFO',string.format('IA accidentee arretee %.1f s, %s',c.holdUntil-now,a.name),i)
+  end
+  -- 2.0.8.1 (audit de la course de Spa app coupée du 9 décembre : deux IA revenues en piste en roulant à 17 et 35 km/h
+  -- juste devant le trafic, percutées à 180-220 km/h ; décision du pilote « retour lent retenu ») : IA hors piste qui roule
+  -- lentement (de K.slowRejoinMinKmh à K.slowRejoinKmh km/h) pendant un vrai incident (tête-à-queue, arrêt : c.incident
+  -- ou c.spun ; jamais une simple coupure par l'échappatoire), avec une voiture lancée qui arrive (règle de reprise,
+  -- traffic) : tenue au pas (K.slowRejoinCrawlKmh km/h, c.crawl, src/applier.lua) jusqu'à la piste libre derrière, son
+  -- retour sur la piste ou l'attente maximale ; une fois par sortie (c.slowHeld, levé de retour en piste à
+  -- K.slowRejoinKmh km/h). Course de Spa du 9 décembre (2.0.8.1k, réglages extrêmes) : retenue à l'arrêt, AC serrait le
+  -- frein hors piste et l'IA ne repartait plus seule (reposée 25 à 40 s plus tard) ; décision du pilote : au pas, sans arrêt.
+  if not a.offtrack and a.kmh>=K.slowRejoinKmh then c.slowHeld=false end
+  if K.slowRejoinHold and candidate and not c.holding and not c.crawl and not c.slowHeld and a.offtrack and a.kmh>=K.slowRejoinMinKmh and a.kmh<K.slowRejoinKmh
+   and (c.incident or c.spun) and traffic(frame,i,p,false,t) then
+   c.slowHeld=true; c.crawl=true; c.crawlStart=now; c.crawlMax=now+(profile~='J' and K.rejoinWaitMax or K.rejoinWaitMaxJ)
+   note(t,'INFO',string.format('IA hors piste tenue au pas avant son retour en piste (%.0f km/h, trafic qui arrive), %s',a.kmh,a.name),i)
+  end
+  if c.crawl and (not candidate or c.holding or not a.offtrack or now>=c.crawlMax or not traffic(frame,i,p,false,t)) then
+   c.crawl=false
+   note(t,'INFO',string.format('IA hors piste repart apres %.1f s au pas (%s)',now-(c.crawlStart or now),not candidate and 'annule' or c.holding and 'arretee' or not a.offtrack and 'en piste' or now>=c.crawlMax and 'attente maximale' or 'piste libre'),i)
   end
   -- Beta 1.62 (règles de la journée circuit) : en journée circuit, elle attend la piste libre derrière plus longtemps
   -- (K.rejoinWaitMaxJ s au plus) avant de repartir.
@@ -1311,7 +1330,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
    end
   end
  end
- for i=frame.count+1,K.maxCars do local c=t.cars[i]; c.incident=false; c.holding=false end
+ for i=frame.count+1,K.maxCars do local c=t.cars[i]; c.incident=false; c.holding=false; c.crawl=false end
  -- 2.0.6 r (passe 15) : plusieurs voitures immobilisées en piste au délai d'incident majeur (hors grâce de redémarrage) :
  -- incident majeur, qu'elles bloquent la trajectoire ou non.
  -- 2.0.6 t (passe 17, décision du pilote du 25 novembre) : la voiture de sécurité ne compte que les voitures sur la

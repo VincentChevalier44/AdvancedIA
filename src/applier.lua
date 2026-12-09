@@ -352,6 +352,8 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
  if not a.allowed or frame.online or not final and (frame.replay or frame.paused) then for i=1,K.maxCars do if a.cars[i].owned then a.cars[i].reset=true end end; return end
  if not pendingOnly and a.flagOverride and Caps.restoreCall(a.caps,'flag',-1,K.flagNone) then a.flagOverride=false; a.flagValue=K.flagNone; a.recoveryDirty=true; M.flagReleased(a); note(a,'INFO','panneaux lumineux du circuit: rendus a AC (commandes rendues)',-1) end
  if final then M.releaseBlackFlag(a) end
+ if final then M.publishCaution(a,frame,now or 0,true) end -- 2.0.8.1 : liste de prudence vidée
+ if not pendingOnly then M.coldHintRelease(a,frame) end -- 2.0.8.1 pneus froids : indice de grip rendu (arrêt de l'app, restitution finale)
  if not pendingOnly then M.releaseDrs(a,frame) end
  -- Beta 1.64 : clignotants des IA éteints.
  if not pendingOnly then M.Signals.release(a,frame,Caps) end
@@ -630,6 +632,15 @@ local function hold(a,s,car,cmd,now)
    if not s.stop then a.recoveryDirty=true end; s.stop=true; s.stopAt=now
   end
  elseif s.stop and Caps.restoreCall(a.caps,'stop',car.index,0) then s.stop=false; s.stopAt=-math.huge; a.recoveryDirty=true end
+ -- 2.0.8.1 : IA hors piste tenue au pas devant le trafic (src/incidents.lua, c.crawl) : allure maximale écrite aussi hors
+ -- piste (la conduite n'écrit rien hors piste) ; rendue une fois à la fin (la conduite réécrit sa propre limite).
+ local crawl=U.number(cmd.crawlKmh,0,K.unlimitedSpeed,K.unlimitedSpeed)
+ if crawl<K.unlimitedSpeed and not car.pit and a.caps.speed.available then
+  claim(a,s,car,now); s.reset=false; s.crawl=true; send(a,s,'speed',car.index,crawl,K.levelEpsilon)
+ elseif s.crawl then
+  s.crawl=false
+  if s.speed~=nil and Caps.restoreCall(a.caps,'speed',car.index,K.unlimitedSpeed) then s.speed=nil; a.recoveryDirty=true end
+ end
 end
 -- Drapeau du joueur imposé (ac.FlagType) : wanted vrai ou faux (jaune natif du HUD, préférence d'origine), ou une
 -- valeur des panneaux lumineux du circuit (Beta 1.32 ; reason : sa raison au journal ; now : tenue minimale).
@@ -1408,6 +1419,71 @@ function M.reportWrite(a,lines)
  return false,tostring(err or 'ouverture impossible'):sub(1,80)
 end
 function M.storeText(key,text) if ac.store then return pcall(ac.store,key,text) end return false end
+-- 2.0.8.1 (demande de SuperHUD, accord du pilote du 9 décembre) : prudence écrite par l'app pour chaque IA (celle que
+-- CSP applique, sans lecture possible), publiée dans ac.store (K.cautionKey) au plus toutes les K.cautionPeriod s et
+-- seulement quand la liste change : « v=1;stamp=<n>;c=<index AC>:<prudence>,… », stamp + 1 à chaque écriture ; voiture
+-- non gérée (joueur, rendue à AC, stands) absente ; liste vide quand plus rien n'est écrit (aussi à la restitution finale).
+-- Lecture seule pour les autres apps ; AdvancedIA n'en dépend jamais.
+-- 2.0.8.1 (départs du pilote du 9 décembre : tête-à-queue au premier virage sur pneus froids ; décision du pilote :
+-- « au premier tour, les pneus peuvent être froids : un peu moins de vitesse de passage » ; 0,85 retenu après les essais
+-- à 0,90, 0,95 et 0,85) : en course, jusqu'au premier tour bouclé, indice de grip supposé par l'IA d'AC ([TYRES] HINT
+-- d'ai.ini, physics.setAITyresHint) écrit à K.coldHintFactor fois sa valeur d'origine (lue une fois par voiture) ; rendu
+-- dès la ligne franchie, à l'arrêt de l'app et à la restitution finale (M.coldHintRelease, appelé par M.restore).
+function M.coldHint(a,frame,eng)
+ if not K.coldHint or not a.allowed or frame.online or frame.replay or frame.paused then return end
+ local setter=physics and physics.setAITyresHint
+ if not callable(setter) then return end
+ local race=eng.profile=='C' and frame.started and not (eng.incidents and eng.incidents.formation)
+ for i=1,frame.count do
+  local car=frame.cars[i]; local s=a.cars[i]
+  -- Autre voiture à cette place : indice d'origine relu.
+  local id=car.identity or car.id
+  if s.coldHint==nil and s.coldBaseId~=id then s.coldBase=nil end
+  local lapOne=race and car.valid and car.control and not car.player and not car.pit and (car.lap or 0)<1+(eng.lapBase and eng.lapBase[i] or 0)
+   and eng.commands[i] and eng.commands[i].active
+  if lapOne and s.coldHint==nil then
+   if s.coldBase==nil then
+    local base=1
+    if ac.INIConfig~=nil and callable(ac.INIConfig.carData) then
+     local ok,ini=pcall(ac.INIConfig.carData,car.index,'ai.ini')
+     if ok and ini~=nil and callable(ini.get) then local okv,v=pcall(ini.get,ini,'TYRES','HINT',1); if okv then base=U.number(tonumber(v),0.1,5,1) end end
+    end
+    s.coldBase=base; s.coldBaseId=id
+   end
+   local v=s.coldBase*K.coldHintFactor
+   if pcall(setter,car.index,v) then s.coldHint=v; note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip %.2f -> %.2f jusqu a la ligne',car.name or '?',s.coldBase,v),i) end
+  elseif not lapOne and s.coldHint~=nil then
+   pcall(setter,car.index,s.coldBase or 1)
+   s.coldHint=nil
+   note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip rendu (%.2f)',car.name or '?',s.coldBase or 1),i)
+  end
+ end
+end
+function M.coldHintRelease(a,frame)
+ local setter=physics and physics.setAITyresHint
+ for i=1,K.maxCars do local s=a.cars[i]
+  if s and s.coldHint~=nil then
+   local car=frame and frame.cars[i]
+   if callable(setter) and car then pcall(setter,car.index,s.coldBase or 1) end
+   s.coldHint=nil
+  end
+ end
+end
+function M.publishCaution(a,frame,clock,force)
+ if not force and clock<(a.cautionAt or -math.huge) then return end
+ a.cautionAt=clock+K.cautionPeriod
+ local parts={}
+ if not force then
+  for i=1,frame.count do
+   local s=a.cars[i]; local car=frame.cars[i]
+   if s and s.owned and s.caution~=nil and car.valid and not car.player then parts[#parts+1]=string.format('%d:%.2f',car.index,s.caution) end
+  end
+ end
+ local list=table.concat(parts,',')
+ if list==(a.cautionList or '') then return end
+ a.cautionList=list; a.cautionStamp=(a.cautionStamp or 0)+1
+ M.storeText(K.cautionKey,'v=1;stamp='..a.cautionStamp..';c='..list)
+end
 function M.loadText(key) if not ac.load then return nil end local ok,text=pcall(ac.load,key); return ok and text or nil end
 -- Beta 1.52 (décision du pilote) : état de la mise à jour d'une app compagne, publié par elle-même dans la mémoire de la
 -- partie (contrat v1 avec SpotterEnginer : « v=1;installed=…;latest=…;state=…[;needs=…] », champs inconnus ignorés).
@@ -1634,8 +1710,8 @@ function M.apply(a,frame,commands,g,now)
   -- (src/engine.lua, M.towBack) : replacée une seule fois à son emplacement, même déplacement que le dépannage.
   if cmd.towReplace and car.valid and car.control and not car.player and car.pit and a.caps.teleport.available then Caps.call(a.caps,'teleport',car.index,'PIT') end
   flash(a,s,car,cmd,now)
-  local limit=math.min(cmd.speedLimit or K.unlimitedSpeed,cmd.yellowLimit or K.unlimitedSpeed)
-  local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
+  local limit=math.min(cmd.speedLimit or K.unlimitedSpeed,cmd.yellowLimit or K.unlimitedSpeed,cmd.crawlKmh or K.unlimitedSpeed)
+  local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or (cmd.crawlKmh or K.unlimitedSpeed)<K.unlimitedSpeed or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
   if not wanted and s.owned and i~=a.caps.probeIndex and i~=a.calibrationIndex then s.reset=true end
   local driven=car.valid and car.control and not car.player and not car.pit and not car.offtrack and cmd.active and wanted and i~=a.caps.probeIndex and not s.reset and not towed
   if driven then
@@ -1653,7 +1729,11 @@ function M.apply(a,frame,commands,g,now)
      end
     end
    elseif not U.finite(cmd.offset) then a.rejected=a.rejected+1 end
-   if now-s.lastWrite>=K.writePeriod then
+   -- 2.0.8.1 (anti-glissade, src/slide.lua) : une dérive qui commence (adhérence demandée en hausse) est écrite à l'image
+   -- même, sans attendre la cadence K.writePeriod (un tête-à-queue se joue en 0,3 s) ; la redescente suit la cadence.
+   local slide=U.number(cmd.slideGrip,1,K.slideGrip,1)
+   if now-s.lastWrite>=K.writePeriod or slide>(s.slideSent or 1)+K.gripEpsilon then
+    s.slideSent=slide
     if not U.finite(cmd.level) or not U.finite(cmd.aggression) or not U.finite(cmd.caution) then a.rejected=math.min(K.counterMax,a.rejected+1) end
     -- Beta 1.42 : facteur de niveau des modules (tour de sortie, panne) ; 1 = niveau du directeur inchangé.
     local scale=cmd.levelScale or 1
@@ -1673,6 +1753,9 @@ function M.apply(a,frame,commands,g,now)
     -- son sens (repli quand le niveau natif est refusé), ligne du dessus.
     if g.useGripBoost and a.caps.levelMode=='native' and cmd.levelOwned~=false then grip=grip*(1+math.max(0,level*100-100)*g.gripPerLevelPct); gripOwned=true end
     if cmd.weatherManaged and (cmd.weatherGrip or 1)>1 then grip=grip*U.number(cmd.weatherGrip,1,K.weatherGripMax,1); gripOwned=true end
+    -- 2.0.8.1 : anti-glissade par-dessus le reste (bonus du joueur, pluie), le produit borné à K.slideTotalMax fois
+    -- l'adhérence de base d'AC (jamais sous la valeur sans anti-glissade).
+    if slide>1 then grip=math.max(grip,math.min(grip*slide,K.gripBase*K.slideTotalMax)); gripOwned=true end
     if gripOwned and a.caps.grip.available then
      send(a,s,'grip',car.index,grip,K.gripEpsilon)
     elseif s.grip then if Caps.restoreCall(a.caps,'grip',car.index,K.gripBase) then s.grip=nil; a.recoveryDirty=true end end

@@ -51,7 +51,7 @@ end
 function M.rebase(t,amount)
  -- Relecture 1.52 : dépannage récent (towedAt) décalé aussi.
  for i=1,K.maxCars do local c=t.cars[i]; c.boxSince=c.boxSince-amount; c.lastStop=c.lastStop-amount; c.lapAt=c.lapAt-amount; if c.pendingUntil then c.pendingUntil=c.pendingUntil-amount end; if c.towedAt then c.towedAt=c.towedAt-amount end; if c.appTowAt then c.appTowAt=c.appTowAt-amount end end
- for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end; if c.selfLaneAt then c.selfLaneAt=c.selfLaneAt-amount end; if c.selfFree then c.selfFree=c.selfFree-amount end; if c.diagFor then c.diagFor=c.diagFor-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
+ for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.jumpAt then c.jumpAt=c.jumpAt-amount end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end; if c.selfLaneAt then c.selfLaneAt=c.selfLaneAt-amount end; if c.selfFree then c.selfFree=c.selfFree-amount end; if c.diagFor then c.diagFor=c.diagFor-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
  for i=1,K.maxCars do local c=t.cars[i]; if c.laneMoveAt then c.laneMoveAt=c.laneMoveAt-amount end; if c.laneFor then c.laneFor=c.laneFor-amount end; if c.stillAt then c.stillAt=c.stillAt-amount end; if c.replacedAt then c.replacedAt=c.replacedAt-amount end; if c.replacedFor then c.replacedFor=c.replacedFor-amount end end -- 2.0.7-test5, 2.0.7-test6 (replacement dans la voie)
  if t.playerNoticeUntil>-math.huge then t.playerNoticeUntil=t.playerNoticeUntil-amount end
  if t.openedAt>-math.huge then t.openedAt=t.openedAt-amount end
@@ -339,6 +339,9 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   -- Beta 1.59 (relecture de la 1.58) : passage servi seulement une fois la voiture vraiment arrêtée à son emplacement.
   if a.pit and a.inPitBox and (a.kmh or 0)<=K.tyreStopSpeed and c.laneVisit~=nil then c.laneStopped=true end
   local towed=c.towedAt~=nil and now>=c.towedAt and now-c.towedAt<=K.towWindow
+  -- 2.0.8.1 (audit de la course de Spa app coupée du 9 décembre : une IA renvoyée à son stand par AC, jamais ressortie) :
+  -- déplacement dans la voie des stands (téléportation relue par le snapshot), pour le suivi du retour ci-dessous.
+  if a.teleport and (a.pit or a.inPitBox) then c.jumpAt=now end
   -- Un passage à l'emplacement compte une fois, quelle qu'en soit la raison (météo comprise).
   -- Passage de pénalité d'une IA (drive-through, stop-and-go ; cmd.penaltyPass mis par sanctions.lua, Beta 1.42) : ni
   -- visite (la stratégie et les réparations la prendraient pour leur arrêt), ni arrêt compté, ni arrêt obligatoire.
@@ -370,7 +373,11 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    if rebox and not flicker and not c.reboxLogged and t.note and not a.player then c.reboxLogged=true; t.note('INFO',string.format('emplacement de nouveau sans sortie de la voie des stands: %s, aucun nouveau service',a.name),i) end
    -- 2.0.6 (passe 35) : arrivée après un dépannage de l'app, ou de nouveau à l'emplacement sans sortie de la voie : suivie
    -- jusqu'à sa sortie de la voie des stands (src/engine.lua, M.towBack) ; un suivi déjà en cours garde son début.
-   if (appTowed or rebox and not flicker) and not a.player and not a.safetyCar and c.backAt==nil then c.backAt=now; c.backFree=now; c.backNoted=false; c.backTow=appTowed; c.wakeAt=nil; c.wakeKicks=0 end
+   -- 2.0.8.1 : renvoyée à son stand par AC (déplacée à son emplacement, en course lancée, sans dépannage de l'app) : même
+   -- suivi (réveil, replacement, abandon : src/engine.lua, M.towBack) ; une ligne.
+   local acBack=K.acBackTrack and profile=='C' and frame.started and not appTowed and c.jumpAt~=nil and now-c.jumpAt<=K.acBackWindow
+   if acBack and c.backAt==nil and not a.player and not a.safetyCar and t.note then t.note('INFO',string.format('IA renvoyee a son stand par AC, suivie jusqu a sa sortie: %s',a.name),i) end
+   if (appTowed or acBack or rebox and not flicker) and not a.player and not a.safetyCar and c.backAt==nil then c.backAt=now; c.backFree=now; c.backNoted=false; c.backTow=appTowed; c.wakeAt=nil; c.wakeKicks=0 end
    -- Voiture ramenée à son stand par l'app (dépannage, Beta 1.24) ou voiture de sécurité : aucun arrêt compté ; sous
    -- drapeau rouge, toutes les voitures rentrent aux stands : compté comme avant.
    -- Beta 1.58 (course du pilote, fn_imola) : une IA dont l'arrêt est demandé, ramenée à son emplacement (déplacée par

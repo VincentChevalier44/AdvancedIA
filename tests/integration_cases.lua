@@ -362,7 +362,7 @@ return function(source)
    redraw(); assert(drawnText(L.levelModeLabels[index]),'level mode shown')
    assert(HOST.storage['humanai:g:'].levelMode==value)
   end
-  for _,key in ipairs({'useGripBoost','useBrakeAssist','overrideAwareness','debugLog'}) do
+  for _,key in ipairs({'useGripBoost','useBrakeAssist','useSlideAssist','overrideAwareness','debugLog'}) do
    for _,value in ipairs({true,false}) do
     if HUMANAI.engine.g[key]~=value then press('global_'..key) end
     H.tick(HOST,1/60); assert(HUMANAI.engine.runtimeG[key]==value and HOST.storage['humanai:g:'][key]==value,key)

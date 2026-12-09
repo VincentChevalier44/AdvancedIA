@@ -470,11 +470,14 @@ local function readCar(a,index,dt,lane)
  -- compris, quand le jugement est en service (s.blameWanted, src/engine.lua) ; relu toutes les K.blameLatPeriod s par
  -- voiture, la dernière valeur restant valable entre deux lectures.
  local trackDue=false
- if blameWanted and not a.pit and a.splineValid then
+ -- 2.0.8.1 d (B, src/director.lua rejoinThreat) : aussi toute voiture hors piste (plus de deux roues dehors), jugement des
+ -- collisions coupé ou non.
+ -- Voiture hors piste presque arrêtée : jamais relue (coût ; arrêtée : obstacle ordinaire, LINE_READ_CACHED_WHEN_STILL_160M2).
+ if (blameWanted or a.offtrack and a.kmh>=K.rejoinThreatMinKmh*0.5) and not a.pit and a.splineValid then
   -- Relecture (coût) : premières lectures décalées d'une voiture à l'autre (une image par indice, six groupes).
   if a.trackLatAge==nil or a.trackLatAge==math.huge then a.trackLatAge=K.blameLatPeriod-(index%6)*K.reachLookStagger else a.trackLatAge=a.trackLatAge+dt end
   trackDue=a.trackLatAge>=K.blameLatPeriod
- else a.trackLatValid=false; a.trackLatAge=math.huge end
+ else a.trackLatValid=false; a.trackLatAge=math.huge; a.trackLatRateValid=false end
  if (lane and a.control or slow or trackDue) and a.splineValid then
   local probe=laneProbe()
   if probe and pcall(ac.trackProgressToWorldCoordinateTo,a.spline,probe) and U.finite(probe.x) and U.finite(probe.z) then
@@ -489,9 +492,15 @@ local function readCar(a,index,dt,lane)
      if n>K.lineAheadMeters*0.5 and n<K.lineAheadMeters*2 then lat=((x-px)*tz-(z-pz)*tx)/n end
     end
     if slow and lat then a.lineLat=lat; a.lineLatValid=true end
-    if trackDue then a.trackLatValid=lat~=nil; a.trackLat=lat or 0; a.trackLatAge=0 end
+    if trackDue then
+     -- 2.0.8.1 d (B) : vitesse latérale dans le repère de la piste (m/s) entre deux lectures à moins de K.rejoinRateAge s.
+     local age=a.trackLatAge
+     a.trackLatRateValid=lat~=nil and a.trackLatValid==true and age>0 and age<=K.rejoinRateAge
+     a.trackLatRate=a.trackLatRateValid and (lat-a.trackLat)/age or 0
+     a.trackLatValid=lat~=nil; a.trackLat=lat or 0; a.trackLatAge=0
+    end
    end
-  elseif trackDue then a.trackLatValid=false end
+  elseif trackDue then a.trackLatValid=false; a.trackLatRateValid=false end
  end
  return a.valid
 end
@@ -934,6 +943,17 @@ function M.bendLat(a,length)
  local tx,tz=b3[1]-b2[1],b3[2]-b2[2]; local n=math.sqrt(tx*tx+tz*tz)
  if n>K.formWeaveProbe*0.5 and U.finite(a.x) and U.finite(a.z) then return bend,((a.x-b2[1])*tz-(a.z-b2[2])*tx)/n end
  return bend,nil
+end
+-- 2.0.8.1 (lever avant au premier tour, src/director.lua M.coldInsideCap) : position de la voiture sur la largeur de la
+-- piste (ac.worldCoordinateToTrack : -1 bord gauche, +1 bord droit) ; nil si illisible. Sonde allouée une fois.
+local acrossVec
+function M.trackAcross(a)
+ if not acrossVec then local ok,v=pcall(function() return vec3() end); if ok and v then acrossVec=v end end
+ if not acrossVec or not ac.worldCoordinateToTrack or not U.finite(a.x) or not U.finite(a.z) then return nil end
+ acrossVec.x=a.x; acrossVec.y=U.finite(a.y) and a.y or 0; acrossVec.z=a.z
+ local ok,tp=pcall(ac.worldCoordinateToTrack,acrossVec)
+ if ok and tp and U.finite(tp.x) then return tp.x end
+ return nil
 end
 function M.carLoader() return {folders={},list={},read=0,started=false,done=false,root=''} end
 local function byName(a,b) return a.sort<b.sort or a.sort==b.sort and a.id<b.id end

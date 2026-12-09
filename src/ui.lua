@@ -1083,7 +1083,7 @@ end
 -- Réinitialisation d'une section (Beta 1.24) : valeurs par défaut du profil affiché, comme le clic droit sur un réglage ;
 -- préférences du pilote, motifs de classes et réglages fixés par le jeu de règles gardés. Options globales : seulement
 -- celles de l'onglet, jamais le sens latéral mesuré, la graine, la langue ni la voiture de sécurité.
-D.globalResetKeys={'levelMode','useGripBoost','useBrakeAssist','overrideAwareness','debugLog','trackMemory','occLatMin','occLatMax','occMargin','occSpeedGain','gripPerLevelPct'}
+D.globalResetKeys={'levelMode','useGripBoost','useBrakeAssist','useSlideAssist','overrideAwareness','debugLog','trackMemory','occLatMin','occLatMax','occMargin','occSpeedGain','gripPerLevelPct'}
 local function resetSection(v,e,group,view,p)
  if group=='globals' then
   for _,key in ipairs(D.globalResetKeys) do e.g[key]=C.globalDefaults[key] end
@@ -2470,7 +2470,7 @@ local function windowSetup(v)
   v.profileTotal=v.profileTotal+v.profileWidths[profile]; v.profileCodeTotal=v.profileCodeTotal+v.profileCodeWidths[profile]
  end
  v.presetDescs=L.presetDescs
- v.globalSwitches={{'useGripBoost',L.grip},{'useBrakeAssist',L.brake},{'overrideAwareness',L.awareness},{'debugLog',L.debugLog}}
+ v.globalSwitches={{'useGripBoost',L.grip},{'useBrakeAssist',L.brake},{'useSlideAssist',L.slideAssist},{'overrideAwareness',L.awareness},{'debugLog',L.debugLog}}
  -- Beta 1.61 : mémoire des circuits (réglage global), montrée quand sa tranche est livrée (C.pendingGlobals).
  if not C.pendingGlobals.trackMemory then v.globalSwitches[#v.globalSwitches+1]={'trackMemory',L.trackMemory} end
  v.backgroundLabels={L.backgrounds.solid,L.backgrounds.ghost,L.backgrounds.transparent}

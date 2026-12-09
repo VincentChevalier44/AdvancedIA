@@ -2,6 +2,89 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.0.8.1 — December 2026
+
+Fixes for race starts and for incidents, and fewer AI spins.
+
+### New
+- **AI anti-slide** (global option, on by default). AI cars in Assetto Corsa often slide in the same corners, and a
+  slide that grows fast often ends in a spin. When an AI's slide angle grows fast, the app gives it a little more grip
+  for a moment (+20%, held 0.6 s, then handed back over 0.6 s) so it catches the car. Normal sliding at the limit is
+  left alone, and so are the player, cars in the pits, slow cars and cars already spinning. Each slide helped is
+  written to the session log with its angle 0.2 s and 0.5 s later, and the summary counts them. Untick it to keep
+  Assetto Corsa's AI exactly as they are.
+
+- **AI caution shared with other apps.** Assetto Corsa cannot report the caution it applies to an AI, so the app now
+  publishes the caution it gives each AI it manages (`AdvancedIA.caution` in the shared store, read-only for other apps).
+  Timing or HUD apps can show it next to the AI level and aggression. AdvancedIA does not need any other app.
+
+### Fixes
+- **An AI rolling back onto the track slowly lets the traffic go by.** After a spin or a stop off track, an AI coming
+  back slowly (8 to 45 km/h) right in front of a car arriving at full speed is now kept at walking pace (15 km/h) off
+  the track until the track behind is clear, for 10 s at most. It is never stopped, so it never gets stuck there.
+  Cutting through an escape road is never slowed.
+- **No more slowing down in the middle of a fast corner on the first lap.** The danger zones the app remembers for
+  each track (places where cars crashed at the start) now only slow the AI down on the straight before the corner. An
+  AI already turning there is left alone, so it no longer brakes in the middle of a fast corner and spins.
+- **Cold tyres on the first lap.** On the first lap of a race the tyres are still cold, and AI cars on the inside of a
+  fast corner, on the kerb, often spun there and caused pile-ups behind. On the first lap, the AI now expects a little
+  less grip (it carries less speed through the corners), and an AI heading for the inside of a fast corner lifts off on
+  the straight before it (down to 180 km/h at most, gently) and keeps that speed while it stays on the inside. It is
+  never moved sideways and never made to brake hard in the corner. Everything goes back to normal once the AI crosses
+  the line.
+- **An AI sent back to its box by Assetto Corsa comes out again.** In a race, Assetto Corsa sometimes moves a stuck AI
+  straight to its box, where it could stay for the rest of the race. The app now follows it like an AI it towed itself:
+  woken in its box, and retired only if it really cannot leave.
+- **No more runs after the chequered flag in practice and qualifying.** Once the session clock had run out, the time
+  left read 0 and was taken as "unknown", so an AI back in its box was sent out again: an out-lap with no timed lap,
+  then back in, again and again while you stayed in the session. Once a time left has been read in the session, 0 now
+  means the session is over and the AI stays in its box. Sessions with no known time keep the old rule.
+- **Careful first corner lasts until the first corner.** After a start, each AI stays careful (time gap to the car
+  ahead, early braking) until it has passed the first braking zone of the lap. In 2.0.8 it ended at the first release
+  of the brake anywhere, so when the field bunched up and braked on the start straight, most cars were no longer careful
+  when they reached the first corner, which led to rear-end contacts and spins there. A brake release away from any
+  known braking zone no longer ends it; a corner taken without braking ends it 100 m after the zone; the 25 s limit is
+  unchanged. A pedal flicker in the braking zone does not end it; the brake must be released for a moment. A light
+  brake at the launch that turns out not to be a braking point no longer counts for any car. The log gives one line
+  per AI when its careful first corner ends: why, where and at what speed.
+- **No false first-corner braking point on a bunched-up start.** When the back of the field caught slower cars on the
+  start straight and braked, that braking could be learned as the braking point of the first corner, and the careful
+  first corner then ended on the straight. A braking behind a slower car (in the same file or the other one) is no
+  longer learned as a braking point, on the first lap or later in the session.
+- **Avoiding a spinning car while braking no longer cuts the AI's level.** An AI that was already braking, at
+  100 km/h or more, and had to go round a car spinning in front of it had its level cut all at once (down to 47 %),
+  which could make it spin too. It now keeps its level for the whole avoidance (the game is braking already), even as
+  it slows down or eases off the brake; it still moves aside and stays cautious. If the spinning car comes to a stop,
+  the level is lowered gently. In front of a stopped car, a car coming back onto the track, or when it is not braking,
+  nothing changes.
+- **AI cars see a car coming back onto the track.** A car that had gone off was ignored until it was back on the
+  track, so an AI arriving at full speed could hit it as it cut back across. A car off the track, much slower (at
+  least 60 km/h slower, still rolling), heading back towards the AI's line and less than 3 s away is now avoided: the
+  AI lifts and moves away from it. The check uses the car's position across the track, so a car running along the
+  edge in a curve is not mistaken for one coming back, and once seen the car is followed for a second so the AI does
+  not hesitate. Never for the player, nor for a car in or leaving the pit lane. The log says "rejoining".
+- **Front radar reacts to a car braking much too early.** When the car ahead brakes hard 40 to 150 m before the usual
+  braking point while the AI behind is still at full speed, the radar now reacts from 2 s before contact (instead of
+  1.2 s) and brakes up to 70 % (instead of 45 %); with another car following closely, it stays gentle (12 %) so as not
+  to be hit from behind. Never during the careful start, never on a track with no known braking point, never for an
+  ordinary braking. The log says "early braking ahead".
+- **No more crossed give-way in a corner.** When a faster AI gave way in a corner because its nose was just behind,
+  then got its nose ahead a moment later, the other car could give way to it in turn under heavy braking: both lifted
+  at once, which could end in a contact and two spins. A car that has just given way is no longer given way to in
+  return while its give-way lasts.
+
+### Verification
+- Fixes checked over five more owner races of 22 to 33 AI on four tracks (logs and replays): the careful first corner
+  now ends at the first real corner, the front radar's first version fired in ordinary braking zones and was
+  narrowed, the rejoining check was narrowed to cars still rolling and close.
+- New locked tests drawn from a real race log: braking on the start straight keeps the careful first corner, passing
+  the braking zone ends it, a light brake that is not a braking point does not count, and the "careful first lap"
+  setting is unchanged.
+- A full adversarial review by five reviewers replayed each new behaviour on the test bench; every defect found was
+  fixed and locked: the careful first corner (withdrawn point, pedal flicker, bunched-up braking everywhere), the
+  level kept for the whole avoidance with a gentle end, cars coming back judged across the track and held, the early
+  radar with a close follower and its limits.
+
 ## Beta 2.0.8 — December 2026
 
 More overtaking between the AI, cars that get going again after an off, and a race summary in the log.

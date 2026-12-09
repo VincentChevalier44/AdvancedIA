@@ -24,6 +24,7 @@ local Grid=require('src/grid')
 local Merge=require('src/merge')
 -- Beta 1.59 : stratégies de départ variées et arrêt aux stands pour dégâts (réglages coupés par défaut).
 local StartVar=require('src/startvar')
+local Slide=require('src/slide') -- 2.0.8.1 : anti-glissade des IA
 local DamagePit=require('src/damagepit')
 -- Beta 1.60 (étape de base) : modules des tranches A à E, vides tant que leur tranche n'est pas livrée.
 local Priority=require('src/priority')
@@ -246,7 +247,7 @@ local penaltyMessages={delta='penaltyDelta',pass='penaltyPass',red='penaltyRed',
 function M.new(g,profiles)
  local initial=g.autoProfile and 'J' or g.manualProfile
  local e={g=g,profiles=profiles,profile=initial,p=profiles[initial],states={},commands={},perception=Perception.new(),
-  flash=Flash.new(),classes=Classes.new(),traffic=Traffic.new(),weather=Weather.new(),incidents=Incidents.new(),pits=Pits.new(),pitplan=Pitplan.new(),panel=Panel.new(),penalties=Penalties.new(),delta=Delta.new(),mistakes=Mistakes.new(),deltaBeep={beepId=0,volume=1,nextAt=0},drsRule={restart=false,started=false,seen=false,travel={},last={},leader=0,reason=''},drs={was=false,beepId=0,volume=1},run={},runtimeG={},zones={},frame=nil,time=0,startedAt=0,session=-1,sessionType=-1,
+  flash=Flash.new(),classes=Classes.new(),traffic=Traffic.new(),weather=Weather.new(),slide=Slide.new(),incidents=Incidents.new(),pits=Pits.new(),pitplan=Pitplan.new(),panel=Panel.new(),penalties=Penalties.new(),delta=Delta.new(),mistakes=Mistakes.new(),deltaBeep={beepId=0,volume=1,nextAt=0},drsRule={restart=false,started=false,seen=false,travel={},last={},leader=0,reason=''},drs={was=false,beepId=0,volume=1},run={},runtimeG={},zones={},frame=nil,time=0,startedAt=0,session=-1,sessionType=-1,
   configured='',seed=-1,revision=0,configuredRevision=-1,eventSalt=0,wasStarted=false,
   log=U.newLog(K.logLines,K.logRate,K.logDedup),errors=0,frames=0,activeCount=0,maxFrame=0,meanFrame=0,
   guard='init',guardKind=nil,onlineLogKind=nil,onlineLogAt=-math.huge,onlineWas=false,panic=false,returning=false,pitSpline=-1,pitEntry=-1,zoneStart=-1,
@@ -289,7 +290,7 @@ function M.new(g,profiles)
   local s=Director.newState(); s.slot=i; e.states[i]=s
   -- Relecture 1.52 : dernier saut de position (IA anormalement lente), décalé par M.rebase (C.optionalTimerFields).
   s.slowTeleportAt=-math.huge
-  e.commands[i]={active=false,offset=0,level=1,aggression=0.5,caution=1,brake=0,speedLimit=K.unlimitedSpeed,yellowLimit=K.unlimitedSpeed,stopHold=false,recover=false,towWake=false,towReplace=false,penaltyPass=false,flashEvent=0,rulePit=false,pitHold=false,pitCompound=-1,pitVisit=0,scPark=false,scSpeed=K.unlimitedSpeed,mistakeId=0,mistakeKind='',mistakeCause='',mistakeTime=0,mistakeSeverity=1,fuelTarget=-1,fuelLaps=0,fuelSet=-1,pitRepair=false,startDelay=-1,startDelayFor='',levelScale=1,throttleLimit=1,wearId=0,wearWheel=0,wearKm=0}
+  e.commands[i]={active=false,offset=0,level=1,aggression=0.5,caution=1,brake=0,speedLimit=K.unlimitedSpeed,yellowLimit=K.unlimitedSpeed,crawlKmh=K.unlimitedSpeed,stopHold=false,recover=false,towWake=false,towReplace=false,penaltyPass=false,flashEvent=0,rulePit=false,pitHold=false,pitCompound=-1,pitVisit=0,scPark=false,scSpeed=K.unlimitedSpeed,mistakeId=0,mistakeKind='',mistakeCause='',mistakeTime=0,mistakeSeverity=1,fuelTarget=-1,fuelLaps=0,fuelSet=-1,pitRepair=false,startDelay=-1,startDelayFor='',levelScale=1,throttleLimit=1,wearId=0,wearWheel=0,wearKm=0}
  end
  return e
 end
@@ -302,7 +303,7 @@ function M.reset(e,now,keepOffset)
  e.pitSpline=-1; e.eventSalt=(e.eventSalt+1)%K.counterMax; e.returning=keepOffset
 end
 function M.rebase(e,amount)
- e.time=e.time-amount; e.startedAt=e.startedAt-amount; if e.launchAt then e.launchAt=e.launchAt-amount end; if e.jumpGoAt then e.jumpGoAt=e.jumpGoAt-amount end; if e.jumpJudgeAt then e.jumpJudgeAt=e.jumpJudgeAt-amount end; e.panel.at=e.panel.at-amount; Penalties.rebase(e.penalties,amount); Delta.rebase(e.delta,amount); Mistakes.rebase(e.mistakes,amount); e.deltaBeep.nextAt=e.deltaBeep.nextAt-amount
+ e.time=e.time-amount; e.startedAt=e.startedAt-amount; if e.launchAt then e.launchAt=e.launchAt-amount end; if e.jumpGoAt then e.jumpGoAt=e.jumpGoAt-amount end; if e.jumpJudgeAt then e.jumpJudgeAt=e.jumpJudgeAt-amount end; e.panel.at=e.panel.at-amount; Penalties.rebase(e.penalties,amount); Delta.rebase(e.delta,amount); Mistakes.rebase(e.mistakes,amount); Slide.rebase(e.slide,amount); e.deltaBeep.nextAt=e.deltaBeep.nextAt-amount
  if e.panel.noticeUntil>-math.huge then e.panel.noticeUntil=e.panel.noticeUntil-amount end
  if e.panel.warnUntil>-math.huge then e.panel.warnUntil=e.panel.warnUntil-amount end
  Lights.rebase(e.lights,amount); Grid.rebase(e.grid,amount); Merge.rebase(e.merge,amount); Perception.rebaseTrack(e.perception,amount)
@@ -532,7 +533,22 @@ local function dangerCap(e,i,s,now)
     if k>0 and ((kmh or 0)>0 or Delta.pace(e.delta,e.states,i,Delta.bin(a.spline,e.delta.bins),e.run.multiClass==true)>0) then s.dangerKeptOut=true end
     k=0
    end
+   -- 2.0.8.1 (course du pilote du 9 décembre : 17 tête-à-queue au premier virage, zone gardée posée en pleine courbe
+   -- rapide, plafond à 200 km/h atteint en virage ; décision du pilote : « plafond seulement avant le virage ») : le
+   -- plafond d'une zone gardée ne s'applique qu'en ligne droite, avant le virage. Une fois la voiture en virage dans
+   -- l'étendue de la zone (a.corner sous le seuil de ligne droite), aucun plafond de cette zone jusqu'à sa sortie de
+   -- l'étendue (s.dangerKeptCurve, remis à zéro hors de l'étendue). Points difficiles en direct inchangés.
+   local keptK=k
+   if K.dangerKeptStraightOnly then
+    if k<=0 then s.dangerKeptCurve=false
+    elseif not s.dangerKeptCurve and (a.corner or 1)<(e.run.cornerMin or 0.35) then
+     s.dangerKeptCurve=true
+     U.log(e.log,now,'INFO',string.format('zone dangereuse gardee: plafond leve en virage, %s (%.0f km/h, %.0f m)',a.name,a.kmh or 0,a.spline*frame.length),i)
+    end
+    if s.dangerKeptCurve then k=0 end
+   end
    if k>cut then cut=k; fallback=at>=0 and kmh or 0 end
+   k=keptK
    -- 2.0.6 (passe 32, r1130) : dans l'étendue d'une zone gardée, point retenu : aucune allure apprise après lui
    -- (src/director.lua) : plus de queue apprise sous le plafond, rabotée de 4 % d'un endroit à l'autre.
    if k>0 and K.dangerKeptTailNoLearn then s.dangerKeptIn=true; s.dangerKeptPoint=(a.spline+at/frame.length)%1 end
@@ -607,6 +623,10 @@ local function drive(e,first,last,dt,now)
     s.dirThrottle=t1<t0 and t1 or 1
    end
    dangerCap(e,i,s,now)
+   -- 2.0.8.1 : premier tour, intérieur d'une courbe rapide : lever avant (src/director.lua M.coldInsideCap) ; plafond
+   -- rendu comme celui de la zone dangereuse (s.dangerSaved, src/director.lua trafficCap).
+   local coldCap=Director.coldInsideCap(e,i,s,now,dt)
+   if coldCap and coldCap<cmd.speedLimit then if not s.dangerLowered then s.dangerSaved=cmd.speedLimit; s.dangerLowered=true end; cmd.speedLimit=coldCap end
    s.errorCount=0
    if cmd.active then e.activeCount=e.activeCount+1 end
   end
@@ -1122,6 +1142,9 @@ function M.towBack(e,frame,now)
   end
  end
 end
+-- 2.0.8.1 : anti-glissade des IA (src/slide.lua) ; champs de M (M.step est à la limite de 60 upvalues de LuaJIT).
+function M.slideReset(e) Slide.reset(e.slide) end
+function M.slideStep(e,frame,now,dt) Slide.step(e.slide,frame,e.commands,now,dt,e.runtimeG.useSlideAssist~=false,e.log) end
 function M.step(e,frame,dt)
  e.frame=frame
  e.rebaseDelta=0
@@ -1158,7 +1181,7 @@ function M.step(e,frame,dt)
   -- Beta 1.60 : nouvelle session, modules des tranches A à E remis à zéro.
   Rear.reset(e.rear,now); Blame.reset(e.blame,now); Mood.reset(e.mood,now); Wear.reset(e.wear,now); Pitloss.reset(e.pitloss,now); Formation.reset(e.formation,now)
   ZoneLearn.reset(e.zonelearn,now); Pacemap.reset(e.pacemap,now); Nuance.reset(e.nuance,now); Antics.reset(e.antics,now); Wx.reset(e.wx,now)
-  e.weather=Weather.new(); Incidents.reset(e.incidents); Pits.reset(e.pits,now); Pitplan.reset(e.pitplan); Penalties.reset(e.penalties); Delta.reset(e.delta); Mistakes.reset(e.mistakes); Lights.reset(e.lights); Grid.reset(e.grid); e.grid.pose=nil; Grid.guardVoid=false; e.slowLogged=0; e.panel.warnPending=false; e.panel.warnUntil=-math.huge; e.drsRule={restart=false,started=false,seen=false,travel={},last={},leader=0,reason=''}
+  e.weather=Weather.new(); Incidents.reset(e.incidents); Pits.reset(e.pits,now); Pitplan.reset(e.pitplan); Penalties.reset(e.penalties); Delta.reset(e.delta); Mistakes.reset(e.mistakes); M.slideReset(e); Lights.reset(e.lights); Grid.reset(e.grid); e.grid.pose=nil; Grid.guardVoid=false; e.slowLogged=0; e.panel.warnPending=false; e.panel.warnUntil=-math.huge; e.drsRule={restart=false,started=false,seen=false,travel={},last={},leader=0,reason=''}
   -- Beta 1.56 : course commencée sans rapport (option) : rapport partiel avant l'oubli des sanctions ; pénalités d'AC
   -- relues pour la nouvelle session.
   e.reportLines=Sanctions.flushReport(e.sanctions,e,frame) or e.reportLines; e.acPenaltyWarned=false; e.acCutSeen=false; e.acPenaltyChecked=false
@@ -1677,7 +1700,7 @@ function M.step(e,frame,dt)
   end
  end
  for i=frame.count+1,K.maxCars do e.commands[i].active=false; e.states[i].state='IDLE' end
- for i=1,K.maxCars do e.commands[i].stopHold=i<=frame.count and e.incidents.cars[i].holding end
+ for i=1,K.maxCars do local c=e.incidents.cars[i]; e.commands[i].stopHold=i<=frame.count and c.holding; e.commands[i].crawlKmh=i<=frame.count and c.crawl and K.slowRejoinCrawlKmh or K.unlimitedSpeed end
  M.bestLaps(e,frame,now,dt) -- 2.0.6 (passe 34) : meilleurs tours réels des IA, après le pilotage de l'image (par M : limite des 60 upvalues de LuaJIT)
  -- Erreurs de pilotage des IA (blocage des roues, patinage) : décision, journal ; écriture par l'applicateur.
  local slips=Mistakes.update(e.mistakes,e,frame,e.run,e.profile,now)
@@ -1888,6 +1911,8 @@ function M.step(e,frame,dt)
  end
  Classes.balance(e.classes,frame.cars,e.states,frame.count,e.run,now)
  Weather.step(e.weather,frame,e.commands,e.run,now,e.states,e.runtimeG.seed)
+ -- 2.0.8.1 (demande du pilote du 9 décembre) : anti-glissade des IA (src/slide.lua, case useSlideAssist).
+ M.slideStep(e,frame,now,dt)
  -- Beta 1.59 : gomme de départ variée (course, avant le départ, réglage strategyStartVariety).
  StartVar.step(e.weather,frame,e.commands,e.run,e.runtimeG.seed,e.profile=='C',e.log,now)
  -- Journal : météo lue au lancement de chaque session et à chaque changement de profil, avec la gestion des pneus

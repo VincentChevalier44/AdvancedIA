@@ -123,15 +123,30 @@ tests.ROLLING_T1_FORCED_160E=function()
  f.cars[2].brake=0.8; F.tick(e,f,0.5); f.cars[2].brake=0; F.tick(e,f,0.2)
  assert(e.states[2].flOn,'a braking right at the green does not end it')
  F.tick(e,f,K.rollT1Min)
- f.cars[2].brake=0.8; F.tick(e,f,0.5); assert(e.states[2].flOn,'still careful while braking')
- f.cars[2].brake=0; F.tick(e,f,0.1)
+ -- 2.0.8.1 (course du pilote du 8 décembre à Silverstone ; décision du pilote du même jour : la fin attend la zone de
+ -- freinage du premier virage ; adapté avec son accord) : frein relâché loin de toute zone de freinage : ne compte plus.
+ f.cars[2].brake=0.8; F.tick(e,f,0.5); f.cars[2].brake=0; F.tick(e,f,0.2)
+ assert(e.states[2].flOn,'a braking away from any braking zone does not end it')
+ -- Zone de freinage 10 m devant : passée en freinant, puis frein relâché.
+ e.fl.count=e.fl.count+1; e.fl.points[e.fl.count]=((f.cars[2].z+10)/f.length)%1; if e.fl.quiet then e.fl.quiet[e.fl.count]=false end
+ f.cars[2].brake=0.8; F.tick(e,f,0.5,true); assert(e.states[2].flOn and e.states[2].flReached,'still careful while braking in the zone')
+ -- 2.0.8.1 d (relecture du 8 décembre au soir ; décision du pilote du même jour, adapté avec son accord) : frein relâché
+ -- depuis K.firstLapReleaseHold s (un creux de pédale d'une image ne finit plus le mode en plein freinage).
+ f.cars[2].brake=0; F.tick(e,f,0.1+K.firstLapReleaseHold)
  assert(not e.states[2].flOn and e.fl.why.virage==1 and e.states[3].flOn,'ended after its first braking zone; the others go on')
  F.tick(e,f,K.rollT1Max+K.firstLapRelease+1)
  assert(not e.fl.on and not e.fl.forced and count(e,'depart lance: fin du premier virage attentif')==1,'ended for all at K.rollT1Max s, logged once')
  assert(count(e,'premier freinage fait 1, delai 2')==1,'reasons counted')
  -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
  -- réglage coupé, départ arrêté d'AC : imposé aussi (avant : jamais).
- local o=start(4,'standing',function(e2) e2.profiles.C.firstLapCare=false end); assert(o.fl.on and o.fl.forced,'standing start: first corner forced too')
+ local o,g=start(4,'standing',function(e2) e2.profiles.C.firstLapCare=false end); assert(o.fl.on and o.fl.forced,'standing start: first corner forced too')
+ -- 2.0.8.1 : zone de freinage passée juste après le feu vert, puis K.startT1After m sans freiner : rien avant
+ -- K.rollT1Min s.
+ o.fl.count=o.fl.count+1; o.fl.points[o.fl.count]=((g.cars[2].z+5)/g.length)%1; if o.fl.quiet then o.fl.quiet[o.fl.count]=false end
+ g.cars[2].kmh=200; g.cars[2].speed=200/3.6; F.tick(o,g,2.3,true)
+ assert(o.states[2].flRun-o.states[2].flReachRun>=K.startT1After and o.states[2].flAge<K.rollT1Min,'zone passed, K.startT1After m done, before K.rollT1Min s')
+ assert(o.states[2].flOn and o.states[2].flReached,'braking zone passed right after the green: not before K.rollT1Min s')
+ F.tick(o,g,K.rollT1Min); assert(not o.states[2].flOn and o.fl.why.virage==1,'then ended')
 end
 -- Départ lancé : aucun vert avec un incident juste après la ligne ; un tour de plus, une seule fois.
 tests.ROLLING_EXTRA_LAP_160E=function()

@@ -75,6 +75,8 @@ function M.arm(e,frame,now,kind,force)
   local a=frame.cars[i]; local s=e.states[i]
   s.flOn=false; s.flW=0; s.flCare=0; s.flApproach=false; s.flBrakeWas=false; s.flT1=false
   s.flLaunch=launch; s.flPend=false; s.flPendAdded=false; s.flPendNoted=false; s.flPendOff=0
+  -- 2.0.8.1 : zone de freinage du premier virage (M.gate) : rien de vu au départ.
+  s.flRun=0; s.flLast=nil; s.flPrevD=nil; s.flPrevP=nil; s.flReached=false; s.flReachRun=0; s.flReachP=nil; s.flReachBrake=false; s.flT1Off=0
   if a.valid and a.control and not a.player and not a.safetyCar and not a.pit and not a.finished then
    s.flOn=true; s.flW=1; s.flLap=a.lap or 0; s.flAge=0; s.flSpread=0; fl.armed=fl.armed+1
   end
@@ -89,6 +91,36 @@ function M.arm(e,frame,now,kind,force)
  return true
 end
 local function finish(fl,s,why) s.flOn=false; fl.why[why]=fl.why[why]+1 end
+-- 2.0.8.1 (course du pilote du 8 décembre à Silverstone : carambolage à chaque départ au premier virage) : premier
+-- virage attentif imposé, une ligne par IA à sa fin : raison, où, à quelle vitesse.
+local endWhy={virage='zone de freinage passee',delai='delai',ligne='ligne franchie',etire='peloton etire',stands='stands'}
+local function finishLog(e,fl,s,a,why,length,now,i)
+ finish(fl,s,why)
+ U.log(e.log,now,'INFO',string.format('premier virage attentif fini: %s (%s) a %.0f m, %.0f km/h',a.name or '?',endWhy[why] or why,(a.spline or 0)*(length or 0),a.kmh or 0),i)
+end
+local function stop(e,fl,s,a,why,length,now,i) if fl.forced then finishLog(e,fl,s,a,why,length,now,i) else finish(fl,s,why) end end
+-- 2.0.8.1 (même course : le mode s'arrêtait au premier frein relâché, et le peloton freine en accordéon dans la ligne
+-- droite du départ : arrêté 300 m avant le premier virage pour 19 IA sur 22) : zone de freinage du premier virage. Une
+-- IA atteint la zone quand elle passe un point de freinage connu (M.nextPoint : points du circuit, src/zones.lua, et
+-- points appris à ce départ par les IA libres devant) : distance au prochain point à moins de K.startT1Pass m, puis
+-- d'un coup bien plus loin. Distance parcourue depuis le départ (s.flRun, m) : saut de plus de K.sessionJump tour
+-- ignoré. Un point retiré (freinage léger au lancement, pending) ne compte plus pour l'IA qui l'avait passé.
+local function gate(fl,s,a,length,braking)
+ if not a.splineValid or length<=0 then return end
+ local last=s.flLast; s.flLast=a.spline
+ if last then local d=U.spline(a.spline-last); if d>0 and d<=K.sessionJump then s.flRun=s.flRun+d*length end end
+ if s.flReached then if braking then s.flReachBrake=true end return end
+ -- 2.0.8.1 d (relecture du 8 décembre au soir : IA à moins de K.startT1Pass m d'un point au moment où il est retiré, la
+ -- distance au prochain point sautait d'un coup, lue comme une zone passée en pleine ligne droite) : un point vient d'être
+ -- retiré (fl.removed a changé) : distance précédente oubliée, rien n'est jugé à cette image.
+ if s.flRemovedSeen~=fl.removed then s.flRemovedSeen=fl.removed; s.flPrevD=nil end
+ local d=M.nextPoint(fl,a,length)
+ local prev=s.flPrevD
+ if prev and prev<=K.startT1Pass and d>prev+K.startT1Pass then
+  s.flReached=true; s.flReachRun=s.flRun; s.flReachP=s.flPrevP; s.flReachBrake=braking
+ end
+ s.flPrevD=d; s.flPrevP=d<math.huge and (a.spline+d/length)%1 or nil
+end
 -- Point de freinage du tour (fraction de tour), fusionné avec un point voisin. 2.0.6 (passe 27) : vrai si le point est
 -- ajouté (ni fusionné ni au-delà de K.firstLapPoints).
 -- 2.0.6 (passe 32) : fl.addQuiet (posé par M.update pour l'IA du moment) : point de l'apprentissage seul (fl.quiet) ;
@@ -129,9 +161,20 @@ function M.braking(a,s)
 end
 -- Beta 1.61 : début de freinage qui vaut point de freinage : depuis une vitesse de ligne droite, IA libre devant
 -- (aucune voisine devant à moins de K.firstLapPointFree s).
+-- 2.0.8.1 c (course du pilote du 8 décembre à Monza, 30 IA : accordéon du départ, peloton freiné de 120 à 65 km/h vers
+-- 250-300 m derrière des voitures plus lentes, appris comme point de freinage ; 13 IA ont fini leur premier virage
+-- attentif vers 395 m, en pleine ligne droite, puis 4 chocs par l'arrière en chaîne à la première chicane) : une voiture
+-- plus lente devant (au moins K.firstLapPointSa km/h, à moins de K.firstLapPointLat m sur le côté : les deux files du
+-- départ comptent, contact à moins de K.firstLapPointTTC s) : un freinage derrière elle, pas un virage. 2.0.8.1 d
+-- (relecture du 8 décembre au soir ; décision du pilote : partout) : aussi pour les points de la session (M.sessionLearn)
+-- et de la mémoire du circuit (src/zonelearn.lua), plus seulement au premier tour.
 function M.freePoint(a,row)
  if not (a.kmh>=K.firstLapPointKmh and (a.cornerYaw or a.corner or 1)>=K.firstLapPointCorner and a.splineValid) then return false end
- for j=1,row.count do local r=row.neighbors[j]; if r.long>0 and abs(r.lat)<=K.latPass and M.headway(r.gap,a.speed)<K.firstLapPointFree then return false end end
+ for j=1,row.count do
+  local r=row.neighbors[j]
+  if r.long>0 and abs(r.lat)<=K.latPass and M.headway(r.gap,a.speed)<K.firstLapPointFree then return false end
+  if K.firstLapPointSa and r.long>0 and abs(r.lat)<=K.firstLapPointLat and r.sa>=K.firstLapPointSa and r.gap<r.sa/3.6*K.firstLapPointTTC then return false end
+ end
  return true
 end
 -- 2.0.6 (passe 27) : vrai freinage depuis fromKmh : vitesse tombée d'au moins K.firstLapRealDrop km/h et d'au moins
@@ -160,6 +203,13 @@ local function pending(e,fl,s,a,braking,length,now,i)
  else
   s.flPend=false
   if s.flPendAdded then removePoint(fl,s.flPendSpline) end
+  -- 2.0.8.1 : zone atteinte sur ce point retiré : pas une zone de freinage. 2.0.8.1 d (relecture du 8 décembre au soir :
+  -- seule l'IA qui avait posé le point était remise à zéro ; une autre déjà passée dessus finissait son premier virage
+  -- attentif en ligne droite) : toutes les IA passées sur ce point ; retrait compté (fl.removed, M.gate).
+  if s.flPendAdded then fl.removed=(fl.removed or 0)+1 end
+  for _,st in pairs(e.states) do
+   if st.flReached and st.flReachP and abs(U.spline(st.flReachP-s.flPendSpline))*length<1 then st.flReached=false; st.flReachBrake=false end
+  end
   if s.flPendFree and not s.flPendNoted then
    s.flPendNoted=true
    U.log(e.log,now,'INFO',string.format('premier tour: freinage leger au lancement ignore, %s a %.0f m (%.0f -> %.0f km/h, frein relache) : pas un point de freinage',a.name,s.flPendSpline*length,s.flPendKmh,s.flPendMin),i)
@@ -196,17 +246,17 @@ function M.update(e,frame,now,dt)
   local a=frame.cars[i]; local s=e.states[i]
   if s.flOn then
    s.flAge=s.flAge+dt
-   if not a.valid or a.pit then finish(fl,s,'stands')
+   if not a.valid or a.pit then stop(e,fl,s,a,'stands',frame.length,now,i)
    elseif (a.lap or 0)>s.flLap then
-    if s.flAge<K.firstLapLineGrace then s.flLap=a.lap else finish(fl,s,'ligne') end
-   elseif s.flAge>=K.firstLapMax then finish(fl,s,'delai')
-   elseif fl.forced and s.flT1 then finish(fl,s,'virage')
-   elseif fl.forced and s.flAge>=K.rollT1Max then finish(fl,s,'delai')
+    if s.flAge<K.firstLapLineGrace then s.flLap=a.lap else stop(e,fl,s,a,'ligne',frame.length,now,i) end
+   elseif s.flAge>=K.firstLapMax then stop(e,fl,s,a,'delai',frame.length,now,i)
+   elseif fl.forced and s.flT1 then stop(e,fl,s,a,'virage',frame.length,now,i)
+   elseif fl.forced and s.flAge>=K.rollT1Max then stop(e,fl,s,a,'delai',frame.length,now,i)
    else
     local row=rows[i]; local spread=true
     for j=1,row.count do local r=row.neighbors[j]; if r.gap<K.firstLapSpread*max(a.speed,K.firstLapSpeedMin) then spread=false; break end end
     s.flSpread=spread and s.flSpread+dt or 0
-    if s.flSpread>=K.firstLapSpreadTime then finish(fl,s,'etire') end
+    if s.flSpread>=K.firstLapSpreadTime then stop(e,fl,s,a,'etire',frame.length,now,i) end
    end
   end
   if not s.flOn and s.flW>0 then s.flW=max(0,s.flW-dt/K.firstLapRelease); if s.flW==0 then s.flApproach=false; s.flCare=0 end end
@@ -239,7 +289,16 @@ function M.update(e,frame,now,dt)
     elseif M.freePoint(a,rows[i]) then addPoint(fl,a.spline,frame.length) end
    end
    if s.flPend then pending(e,fl,s,a,braking,frame.length,now,i) end
-   if fl.forced and s.flOn and s.flBrakeWas and not braking and s.flAge>=K.rollT1Min then s.flT1=true end
+   -- 2.0.8.1 : fin du premier virage imposé seulement une fois la zone de freinage atteinte (M.gate), frein relâché
+   -- (ou pas de freinage sur K.startT1After m après la zone : virage pris sans freiner) ; plus au premier frein relâché
+   -- n'importe où (accordéon dans la ligne droite du départ).
+   if fl.forced and s.flOn then
+    gate(fl,s,a,frame.length,braking)
+    -- 2.0.8.1 d (relecture du 8 décembre au soir : une seule image de pédale relâchée après la zone finissait le mode en
+    -- plein freinage) : frein relâché depuis K.firstLapReleaseHold s (M.brakeHeld, comme les débuts de freinage).
+    local held; held,s.flT1Off=M.brakeHeld(braking,s.flT1Off,dt)
+    if s.flReached and not held and s.flAge>=K.rollT1Min and (s.flReachBrake or s.flRun-s.flReachRun>=K.startT1After) then s.flT1=true end
+   end
    s.flBrakeWas=braking
   end
  end

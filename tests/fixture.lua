@@ -60,7 +60,10 @@ function M.sense(f)
    a.splineLatValid=f.laneWanted==true and a.control==true; a.splineLat=a.splineLatValid and a.x or 0
    local slow=not a.pit and a.kmh<slowKmh
    a.lineDistValid=slow; a.lineDist=slow and math.abs(a.x) or 0; a.lineLatValid=slow; a.lineLat=slow and a.x or 0
-   a.trackLatValid=f.blameWanted==true and not a.pit; a.trackLat=a.trackLatValid and a.x or 0
+   -- 2.0.8.1 d : aussi toute voiture hors piste ; vitesse latérale entre deux images (une image = 1/60 s).
+   local prevLat,prevValid=a.trackLat,a.trackLatValid
+   a.trackLatValid=(f.blameWanted==true or a.offtrack==true and (a.kmh or 0)>=require("src/config").K.rejoinThreatMinKmh*0.5) and not a.pit; a.trackLat=a.trackLatValid and a.x or 0
+   a.trackLatRateValid=a.trackLatValid and prevValid==true; a.trackLatRate=a.trackLatRateValid and (a.trackLat-prevLat)*60 or 0
    if not a.aheadFixed then
     local known=a.control==true and (a.leftWidth or 0)>0 and (a.rightWidth or 0)>0
     a.leftAhead=known and a.leftWidth or 0; a.rightAhead=known and a.rightWidth or 0; a.leftAhead2=a.leftAhead; a.rightAhead2=a.rightAhead
