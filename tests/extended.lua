@@ -4654,7 +4654,11 @@ tests.FRONT_RADAR=function()
   assert(q.commands[2].brake==0,'no radar brake: '..case[1]..' m, '..case[2]..' km/h, '..tostring(case[3])..', '..tostring(case[4]))
  end
  local function anticipation(assist) local w,fw=scene(20,40,0,assist); F.tick(w,fw,0.3); return w.commands[2].caution,w.commands[2].brake end
- local on,brake=anticipation(true); local off=anticipation(false)
+ -- 2.0.9 (K.raceNoLift, décision du pilote du 10 décembre : côté libre, aucune prudence d'alerte) : anticipation jugée
+ -- seule, K.raceNoLift coupé (verrou de la règle : LOCK_RACE_NO_LIFT_210).
+ local noLift=C.K.raceNoLift; C.K.raceNoLift=false
+ local okA,on,brake=pcall(anticipation,true); local okB,off=pcall(anticipation,false)
+ C.K.raceNoLift=noLift; assert(okA,on); assert(okB,off)
  assert(on>off and brake==0,'anticipation: more caution before any braking ('..on..' vs '..off..')')
 end
 -- Beta 1.24 : voiture immobile cassée (suspension, moteur ou boîte hors d'usage) évacuée bien avant le délai d'une voiture
@@ -4857,8 +4861,10 @@ tests.START_LAUNCH_FLAT_OUT=function()
  -- Affinage 1.63 w3 (Monza, session 3) : en course, aligné dans le sillage à la même allure loin du freinage, le suiveur
  -- se rapproche (LOCK_CLOSE_IN_TOW_163) ; la prudence de suivi d'après le départ est vérifiée sans cette règle.
  C.K.closeInEnabled=false
- local c2=scene(false,12,0); local c3=scene(false,60,0)
- C.K.closeInEnabled=true
+ -- 2.0.9 (K.raceNoLift : côté libre, aucune prudence de suivi) : prudence de suivi d'après le départ jugée sans la règle.
+ local noLift=C.K.raceNoLift; C.K.raceNoLift=false
+ local okC,c2=pcall(scene,false,12,0); local okD,c3=pcall(scene,false,60,0)
+ C.K.closeInEnabled=true; C.K.raceNoLift=noLift; assert(okC,c2); assert(okD,c3)
  -- (Avec point de freinage connu seulement : LOCK_CLOSE_IN_TOW_163.)
  assert(c2>c3,'after the start: follow caution back ('..c2..' vs '..c3..')')
  local _,b4=scene(true,6,20)
@@ -6552,6 +6558,8 @@ for name,test in pairs(require('tests/review2081b')) do assert(tests[name]==nil,
 for name,test in pairs(require('tests/review2081c')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8.1 d (relecture adversariale du 8 décembre au soir ; décisions du pilote du même jour)
 for name,test in pairs(require('tests/review2081d')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8.1 d (relecture adversariale du 8 décembre au soir ; décisions du pilote du même jour)
 for name,test in pairs(require('tests/review2081e')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8.1 d (relecture adversariale du 8 décembre au soir ; décisions du pilote du même jour)
+for name,test in pairs(require('tests/review210a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 a (réglages pilote par pilote, décisions du pilote du 9 décembre)
+for name,test in pairs(require('tests/review209')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.9 (relecture avant publication, aucune image figée)
 for name,test in pairs(require('tests/review202h')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 2.0.2 h (joueur hors piste ou lent : doublé)
 for name,test in pairs(require('tests/review164i1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 i1 (fenêtre ouverte en jeu)
 for name,test in pairs(require('tests/review164h1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 h1 (overlay par bureau)

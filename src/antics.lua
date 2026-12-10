@@ -48,6 +48,7 @@ local AK={cycleMin=10,cycleMax=18,dropKmh=22,dropRate=6,gapMin=14,gapMax=28,drop
 M.AK=AK
 function M.new()
  local t={session=-1,serial=0,kind='',at=-math.huge,window=0,react={},bog={},poor={},rowDelay={},list={},names={},
+  skill={},lcOn={},lcMax={},lcSum={},lcN={},lc100={},lcLogged={},lcDiff={},lcRatio={},
   form={},period={},weaving=false,synced=false,launchSeen=nil,restartSeen=0,standingSeen='none',jumper=0,poorCount=0,active=false,
   brakeAt={},brakeUntil={},dropAt={},drop={},dropCap={},dropGap={},dropLogged={},dropCount=0,
   -- Beta 2.0.4 : courbure de la piste vue par chaque IA (ici et devant), écart latéral réel mesuré (m) et mesure du zigzag.
@@ -58,7 +59,7 @@ function M.new()
 end
 local function clearStart(t)
  t.kind=''; t.at=-math.huge; t.window=0; t.poorCount=0
- for i=1,K.maxCars do t.react[i]=0; t.bog[i]=0; t.poor[i]=false; t.rowDelay[i]=0 end
+ for i=1,K.maxCars do t.react[i]=0; t.bog[i]=0; t.poor[i]=false; t.rowDelay[i]=0; t.skill[i]=nil; t.lcOn[i]=false; t.lcMax[i]=0; t.lcSum[i]=0; t.lcN[i]=0; t.lc100[i]=nil; t.lcLogged[i]=false; t.lcDiff[i]=0; t.lcRatio[i]=0 end
 end
 function M.reset(t)
  t.session=-1; t.serial=0; clearStart(t); t.synced=false; t.launchSeen=nil; t.restartSeen=0; t.standingSeen='none'; t.jumper=0
@@ -97,6 +98,7 @@ local function place(a,i) local p=a.position or 0; return p>=1 and p or i end
 -- partir de la troisième rangée ; 'form' : envol du tour de formation, rangée par rangée).
 function M.start(t,e,frame,now,kind,seed)
  clearStart(t)
+ for i=1,K.maxCars do e.states[i].launchSkill=nil end -- 2.1.0r : adresse du départ précédent oubliée
  t.serial=t.serial+1; t.kind=kind; t.at=now
  local p=e.run; local wet=U.clamp(frame.wet or 0,0,1); local base=t.serial*K.maxCars
  local lo,hi=math.huge,0; local n=0; local list=t.list
@@ -106,7 +108,8 @@ function M.start(t,e,frame,now,kind,seed)
    local row=floor((place(a,i)+1)/2)
    if kind=='form' then t.rowDelay[i]=(row-1)*K.formLaunchGap; t.window=max(t.window,t.rowDelay[i]); t.dropLogged[i]=false
    elseif kind=='ac' or kind=='grid' or row>=K.anticAccordionRow then
-    local r=U.lerp(K.anticReactMin,K.anticReactMax,U.unit(seed,base+i,K.anticSalt))
+    -- 2.1.0 : départ rapide : réaction la plus lente ramenée vers K.rushReactMax s.
+    local r=U.lerp(K.anticReactMin,K.anticReactMax+(math.max(K.anticReactMin,K.rushReactMax)-K.anticReactMax)*C.startRush(p)+K.softReactAdd*C.startSoft(p),U.unit(seed,base+i,K.anticSalt))
     t.react[i]=r; lo=min(lo,r); hi=max(hi,r); n=n+1; list[n]=i
    end
   end
@@ -116,7 +119,7 @@ function M.start(t,e,frame,now,kind,seed)
  if kind=='ac' or kind=='grid' then
   -- Envols manqués : part du plateau (plus sous la pluie, plus pour un pilote sous pression : humeur de la 1.60),
   -- dans l'ordre des tirages les plus bas ; jamais deux dans la même colonne sur deux rangées qui se suivent.
-  local share=K.anticPoorShare*(1+K.anticWetGain*wet)
+  local share=K.anticPoorShare*(1+K.anticWetGain*wet)*(1-C.startRush(p))*(1+K.softPoorGain*C.startSoft(p)) -- 2.1.0 : départ agressif sans envol manqué, doux : plus
   local mood=p.dynamicPersona and e.mood and e.mood.cars or nil
   for _=1,K.anticPoorMax do
    local best,bestU=0,math.huge
@@ -141,6 +144,24 @@ function M.start(t,e,frame,now,kind,seed)
  end
  t.poorCount=poorCount
  if n>0 then t.window=max(t.window,hi) end
+ -- 2.1.0 : départ arrêté : adresse de chaque IA au lancement (graine, reproductible), plus haute en départ agressif, plus
+ -- basse en doux ; elle règle l'adhérence de départ (src/director.lua) ; patinage mesuré pour le journal seulement.
+ -- Décision du pilote du 10 décembre : doux et agressif seulement (le départ normal n'a pas d'adhérence de départ).
+ if (kind=='ac' or kind=='grid') and n>0 and (C.startRush(p)>0 or C.startSoft(p)>0) then
+  local rush=C.startRush(p); local good,mid,poorN=0,0,0
+  for k=1,n do
+   local i=list[k]
+   local u=U.unit(seed,base+i,K.anticSalt+K.launchSalt)
+   local sk=u^(1/(1+K.launchRushSkill*rush))
+   if C.startSoft(p)>0 then sk=u^(1+K.softSkillPow) end
+   t.skill[i]=sk; t.lcOn[i]=true; e.states[i].launchSkill=sk
+   if sk>=0.67 then good=good+1 elseif sk>=0.33 then mid=mid+1 else poorN=poorN+1 end
+  end
+  t.window=max(t.window,hi+K.launchMax)
+  -- 2.1.0r : réserve de lignes du départ (deux lignes par IA : adhérence rendue, patinage), sinon perdues (limite par seconde).
+  U.logBurst(e.log,now,K.launchMax+4,2*n+4) -- 2.0.9 (relecture) : réaction lente comprise
+  U.log(e.log,now,'INFO',string.format('depart: adresse au lancement pour %d IA (adroites %d, moyennes %d, maladroites %d ; depart des IA %s)',n,good,mid,poorN,tostring(p.startStyle or 'normal')),-1)
+ end
  if kind~='form' and n>0 then
   local names=t.names; local m=0
   for i=1,frame.count do if t.poor[i] then m=m+1; names[m]=frame.cars[i].name end end
@@ -380,9 +401,38 @@ function M.launch(t,e,frame,now,dt)
      if e.states[i].rearClose then ceiling=max(ceiling,K.anticBogFloor) end
     end
    end
+   -- 2.1.0 : patinage mesuré (journal), après la réaction, jusqu'à K.launchEndKmh km/h ou K.launchMax s.
+   if t.lcOn[i] then
+    local r=t.react[i] or 0
+    if since>=r then
+     local done=a.kmh>=K.launchEndKmh or since-r>=K.launchMax
+     if not t.lc100[i] and a.kmh>=K.launchEndKmh then t.lc100[i]=since-r end
+     if done then
+      t.lcOn[i]=false
+      if not t.lcLogged[i] then
+       t.lcLogged[i]=true
+       U.log(e.log,now,'INFO',string.format('depart: patinage, %s, adresse %.2f, glissement max %.2f moyen %.2f, ecart pneu/piste max %.1f m/s, taux AC max %.2f, 100 km/h %s',
+        a.name or '?',t.skill[i] or 0,t.lcMax[i],t.lcN[i]>0 and t.lcSum[i]/t.lcN[i] or 0,t.lcDiff[i],t.lcRatio[i],t.lc100[i] and string.format('en %.1f s',t.lc100[i]) or 'non atteint'),i)
+      end
+     else
+      local diff,ratio=M.wheelSlip(a)
+      if diff then
+       local slip=diff/max(a.speed or (a.kmh or 0)/3.6,K.launchSlipSpeedMin)
+       t.lcDiff[i]=max(t.lcDiff[i],diff); t.lcRatio[i]=max(t.lcRatio[i],ratio or 0)
+       t.lcMax[i]=max(t.lcMax[i],slip); t.lcSum[i]=t.lcSum[i]+slip; t.lcN[i]=t.lcN[i]+1
+      end
+     end
+    end
+   end
    if ceiling<1 then local cmd=e.commands[i]; cmd.throttleLimit=min(cmd.throttleLimit or 1,ceiling) end
   end
  end
+end
+-- 2.1.0 : écart pneu/piste le plus fort des quatre roues (speedDifference d'AC, m/s) et taux de glissement le plus fort
+-- (slipRatio) ; nil si CSP ne les donne pas.
+function M.wheelSlip(a)
+ if a.index==nil then return nil end
+ return Snapshot.maxWheelSlip(a.index)
 end
 -- Zigzag permis pour l'IA i : ligne droite, personne à moins de K.weaveClear m (devant, derrière ou à côté, joueur
 -- compris), hors zone sans manœuvre, à plus de K.weaveStopBefore m de la ligne (la grille est juste avant elle).

@@ -6,7 +6,7 @@
 
 AdvancedIA is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). Its HumanAI engine sits on top of the game's own AI and makes the AI cars drive more like people. On a track day they move aside for faster cars and spread out around the lap. In a race they respect blue flags, overtake and defend with intent, and flash their headlights at slower cars. They make the odd mistake, slow down for yellow flags, and follow Full Course Yellows, Virtual Safety Cars, a Safety Car and red flags. They make their mandatory pit stops, refuel and repair, and fit wet tyres when it rains. The app enforces the racing rules for you as well (delta time, penalties, DRS rules), and its in-game overlay tells you what is happening. It works in **offline sessions only**.
 
-- **Current version:** Beta 2.0.8.1. See [CHANGELOG.md](CHANGELOG.md).
+- **Current version:** Beta 2.0.9. See [CHANGELOG.md](CHANGELOG.md).
 - **Interactive guide:** chapter-by-chapter videos and the full manual: https://vincentchevalier44.github.io/AdvancedIA/
 - **Interface:** English by default, French available (**FR** | **EN** buttons in the settings window).
 - **Author:** VincentChevalier44. MIT License.
@@ -319,10 +319,15 @@ Section **General** (sidebar **DRIVING**).
   - With the **grip bonus** allowed, the AI also get extra grip on top of the native level (Beta 2.0.6; before, the bonus did nothing while the native level was in use): `1.2 × (1 + 0.004 × points above 100)` of the level actually written, so 1.248 at 110% and nothing extra at 100% or below (a warm-up lap, for example). With the rain grip assist the two multiply. Only when the read-back proves a cap does Automatic use the grip bonus in place of the native level. Switching it off restores the base exactly.
   - **Native if confirmed** uses the native level only after a 1.05 read-back, and caps at 100% otherwise; **Cap at 100%** always caps.
   - With a level of 95% and a spread of 8%, the AI range from about 89% to 105% (the setting lifted by 2%, plus the slow pace variation of 2%), so only some of them go above 100%, by a few points.
-- **Aggression (%)**: later braking and more determined attacks, with more contact. 100% equals 95% of the maximum native aggression, never more. Defaults: 55% / 45% / 80% (Track day / Practice and Qualifying / Race).
+- **Aggression (%)**: later braking and more determined attacks, with more contact. 0 to 105%: 100% equals 95% of the maximum native aggression, and 105% gives the native maximum (Beta 2.0.9). Defaults: 55% / 45% / 80% (Track day / Practice and Qualifying / Race).
 - **Caution**: the safety and braking margin behind another car (1 = native). The app then adjusts it to the situation: following, yielding, rain, start, incident. Defaults: 1.6 / 2.2 / 1.2.
 - **Emulated braking zone (%)**: CSP exposes no AI braking distance, so the app emulates one through caution when an AI brakes or closes in on a car. 100% = native.
 - **Level spread**, **Aggression spread**, **Caution spread (%)**: each AI gets a fixed, random offset around the base values. The result is a field of faster and slower, calmer and more aggressive, more and less careful drivers.
+- **Drivers table** (Beta 2.0.9, bottom of this section, and in the compact in-race view): one line per AI of the session with its mode, level, aggression, caution, state, offset and gap; the car followed by the camera is highlighted.
+  - **Automatic** (default): the AI gets the profile settings above, spread included, as before.
+  - **By hand**: the AI gets its own level, aggression and caution, with no spread. The values are remembered by driver name for every profile and come back in later sessions (400 names at most; a message tells you when the memory is full).
+  - Click a name to follow that car with the camera; hover it to see why the AI is in its current state.
+  - **Take the levels from Content Manager** sets each AI of this computer by hand with its Content Manager level; **All automatic** puts every AI of the session back to automatic.
 - The same section holds the session-start settings: **AI distribution at session start**, **Spread from (AI)**, **AI left in the pits at the start (%)**, **Start gap variation (%)**, **CSP AI flood range** and **Staggered pit exits**. See [AI distribution at session start and CSP AI flood](#ai-distribution-at-session-start-and-csp-ai-flood).
 
 ### Personality, focus and driving mistakes
@@ -484,6 +489,8 @@ Section **Overtaking** (sidebar **TRAFFIC**).
 
 - **Overtaking** (app-driven).
   - The AI prepares, pulls out, runs side by side, then moves back across with a margin: two car lengths plus **Clearance after overtaking (m)** (18 / 20 / 10). An occupied side is always respected.
+  - Beta 2.0.9: the overtaking AI goes fully beside the car it passes, up to 1 m from the edge of the track (side counted 6 m at most, never on the kerb), and never past the pit lane limit.
+- **No lifting for an opponent when a side is free** (Beta 2.0.9, race, outside yellow flags, neutralisations and red flags): an AI catching a slower car keeps its foot down and moves out while a side is free up to the edge, with no following caution. Only when both sides are taken does it keep its distance, and its radar then lifts at 1.5 s from contact (2.5 s before). Under braking, and in the 2 s before a braking point, it keeps its usual distance behind the car ahead. Dirty air in corners is unchanged.
   - With the section off, the AI only overtake their native way.
 - **Overtaking side.**
   - **Opposite to yield side** (consistent on a track day), **Automatic**, **Left** or **Right**. The free side always has priority.
@@ -570,6 +577,11 @@ Section **Start** (sidebar **DRIVING**). Race only; ticked by **Realistic race**
   - On the straight there is no start caution and no following caution, so the AI stay close to the car ahead.
   - **Caution at the start** (×1.3) and **Aggression at the start** (×0.8) apply only under braking and in corners, so at the first corner. They relax gradually over **Settling time after the start (s)** (25 s).
   - No overtaking or yielding is commanded during that settling time.
+- **AI start** (Beta 2.0.9; standing start only, from the green light to each AI's first braking; Start section unticked: nothing applies):
+  - **Normal** (default): an AI behind a slower car keeps its foot down and pulls out while a side is free, with a little more aggression (×1.15) and a little less caution (×0.9). Never during the careful first lap.
+  - **Aggressive**: on top of that, the whole field runs at the level of the best AI (+2%), with the lowest caution and the highest aggression, quick reactions with no missed start, and extra grip off the line by each AI's skill (+10% to +25%) up to 100 km/h, the first braking point or 8 s. Each AI gets its own settings back at its first braking.
+  - **Soft**: more caution (×1.15), an earlier radar, no pull-out, slower reactions and a little less grip off the line (down to -5%).
+  - **Pull-out at the start** (Normal and Aggressive): an AI with a good launch stuck behind a slow one pulls out at once on the widest free side, up to the usable edge of the track (never on the kerb), after checking that nobody is beside it, passing on that side or in its path. It gives up if the path closes or a flag comes out, and stops at its first braking (25 s at most).
 - **Careful first lap (start and restarts)** (off by default; Beta 2.0.6: starts are more natural without it, and the
   braking points of the first lap are learnt either way, without changing how the AI drive that lap, then used from
   each AI's second lap): when it is on, at the start and at every restart,
@@ -1595,7 +1607,7 @@ Each entry except **In-game overlay** has its own on/off pill for the profile sh
 | Setting | Range | Track day | Practice / Qualifying | Race |
 |---|---|---|---|---|
 | **Level (%)** | 40 – 110 | 95 | 100 | 100 |
-| **Aggression (%)** | 0 – 100 | 55 | 45 | 80 |
+| **Aggression (%)** | 0 – 105 | 55 | 45 | 80 |
 | **Caution** | 0.5 – 8 | 1.6 | 2.2 | 1.2 |
 | **Emulated braking zone (%)** | 50 – 150 | 100 | 100 | 100 |
 | **Level spread (%)** | 0 – 20 | 8 | 3 | 2 |
@@ -1659,6 +1671,7 @@ Each entry except **In-game overlay** has its own on/off pill for the profile sh
 | **Careful first lap (start and restarts)** | on / off | off | off | off |
 | **Race start** | Standing / Formation, standing / Formation, rolling | n/a | n/a | Standing |
 | **Realistic starts (reactions, formation lap, graded jump starts)** | on / off | n/a | n/a | off |
+| **AI start** | Soft / Normal / Aggressive | n/a | n/a | Normal |
 
 #### Yielding (sidebar: **Yielding**)
 

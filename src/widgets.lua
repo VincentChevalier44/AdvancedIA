@@ -381,11 +381,12 @@ function W.switchShape(x,y,on,hover,disabled)
  W.circle(x+(on and 22 or 8),y+8,5,disabled and c.knobDisabled or on and c.ink or c.knobOff)
 end
 function W.switch(id,x,y,on,tip,disabled)
- local clicked,hover=W.hit(id,x-4,y-4,38,24)
+ local clicked,hover,_,right=W.hit(id,x-4,y-4,38,24)
  f.active[id]=on==true
  W.switchShape(x,y,on and not disabled,hover,disabled)
  W.help(tip,x-4,y-4,38,24,5)
- return clicked and not disabled
+ -- 2.1.0 (demande du pilote) : clic droit renvoyé, pour remettre par défaut.
+ return clicked and not disabled,right==true and not disabled
 end
 -- Ligne de réglage à interrupteur (.r, 28 px) : libellé à gauche, interrupteur à droite ; toute la ligne est cliquable.
 -- Ligne d'interrupteur ; opts (facultatif, Beta 1.37) : swatch (couleur d'une pastille de 14 px devant le libellé),

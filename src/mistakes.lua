@@ -32,7 +32,9 @@ end
 -- Risque du pilote : niveau (réglé, écart du pilote, grade Pro-Am), fatigue, perte de concentration, pluie. Cause
 -- principale retenue pour le journal.
 local function risk(s,p,frame,now)
- local skill=p.levelPct/100*(1+s.persona.levelSpread)*(s.persona.gradeLevel or 1)
+ -- 2.1.0 : IA réglée à la main (src/drivers.lua) : son niveau, sans dispersion ni Pro-Am.
+ local m=s.manual
+ local skill=m and m.lv/100 or p.levelPct/100*(1+s.persona.levelSpread)*(s.persona.gradeLevel or 1)
  local r=U.clamp(1+(1-skill)*K.mistakeSkill,K.mistakeSkillMin,K.mistakeSkillMax)
  local fatigue=s.fatigue or 1
  local lapse=s.lapseUntil>now
@@ -42,6 +44,7 @@ local function risk(s,p,frame,now)
  local cause=lapse and 'inattention' or fatigue>1 and 'fatigue' or wet>=K.mistakeWetCause and 'pluie' or skill<K.mistakeWeak and 'pilote moins fort' or 'erreur isolee'
  return r,cause
 end
+M.riskTest=risk -- 2.1.0 : tests (tests/review210a.lua)
 -- Beta 1.42 (blocages liés à l'usure) : facteur de fréquence selon l'usure des pneus avant (comptée au-delà de
 -- K.lockWearStart) et leur asymétrie gauche-droite ; usure avant la plus forte et asymétrie (0 à 1) pour le journal.
 local function lockFactor(a,p)

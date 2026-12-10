@@ -19,7 +19,7 @@ M.sections={
   {'lateralLimits',{'maxSideOffset','cornerMin','cornerYawRef','lateralCooldown','emergencyReleaseFactor'}},
   {'lateralRear',{'rearAwareness'}},
   {'lateralSignals',{'aiTurnSignals'}}},
- start={{'startStanding',{'startDelay','startCautionMult','startAggrMult','startRelax','startLaneHold','firstLapCare'}},
+ start={{'startStanding',{'startStyle','startDelay','startCautionMult','startAggrMult','startRelax','startLaneHold','firstLapCare'}},
   {'startProcedure',{'raceStart','startRealism'}}},
  yield={{'yieldOrdinary',{'yieldEnabled','yieldSide','yieldOffset','yieldDetectBehind','yieldBehindMargin','yieldHorizon','confirmTime'}},
   {'yieldHold',{'yieldHoldMin','yieldHoldAfterMin','yieldHoldAfterMax','yieldMaxHold'}},

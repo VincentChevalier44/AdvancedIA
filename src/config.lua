@@ -1,5 +1,5 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.0.8.1',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local M={version=3,release='Beta 2.0.9',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
 M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','useSlideAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
@@ -111,7 +111,7 @@ local function n(g,k,l,a,b,j,q,c) add(g,k,l,a,b,j,q,c) end
 local function b(g,k,l,j,q,c) add(g,k,l,nil,nil,j,q,c) end
 local function e(g,k,l,j,q,c,opts) add(g,k,l,nil,nil,j,q,c,opts) end
 n('general','levelPct','Niveau (%)',40,110,95,100,100)
-n('general','aggressionPct','Agressivité (%)',0,100,55,45,80)
+n('general','aggressionPct','Agressivité (%)',0,105,55,45,80)
 n('general','caution','Prudence',0.5,8,1.6,2.2,1.2)
 n('general','brakeZonePct','Zone de freinage émulée (%)',50,150,100,100,100)
 n('general','paceSpreadPct','Dispersion du niveau (%)',0,20,8,3,2)
@@ -399,6 +399,12 @@ b('overtake','passAid','Aide au dépassement (le défenseur tient sa ligne)',fal
 b('weather','wearPace','Rythme selon l’usure, la gomme et le carburant',false,false,false)
 b('strategy','strategySmart','Stratégie avancée (temps perdu aux stands, piste libre, voiture de sécurité)',false,false,false)
 e('start','raceStart','Départ de la course','standing','standing','standing',{'standing','formation','rolling'})
+-- 2.1.0 (demande et décisions du pilote du 10 décembre) : départ des IA doux, normal (défaut) ou agressif, du feu vert au
+-- premier freinage, départ arrêté seulement (src/config.lua M.startRush, M.startNormal, M.startSoft ; src/antics.lua ;
+-- src/director.lua) ; section Départ décochée : rien (2.0.9, décision du pilote).
+-- 2.0.9 (tests complets : l'ancienne paire open/nil ici fermait le bloc ouvert plus haut, sanctions et classes ne
+-- comptaient plus comme nouvelles pour les préréglages 1.2.0) : déjà dans le bloc des clés nouvelles.
+e('start','startStyle','Départ des IA','normal','normal','normal',{'soft','normal','aggressive'})
 b('sanctions','sanContact','Collisions et drapeaux bleus : sanctions des IA',false,false,false)
 b('sanctions','sanPlayerContact','Collisions : vous êtes jugé aussi',false,false,false)
 -- Beta 1.61 (étape de base) : trois réglages de profil, coupés dans tous les profils et tous les préréglages intégrés ;
@@ -854,6 +860,7 @@ function M.validateGlobals(input,out)
   if k=='floodBackup' then valid=type(v)=='string' and #v<=M.K.floodBackupBytes and not v:find('%c') end
   if k=='loadedPreset' then valid=type(v)=='string' and #v<=M.K.presetNameBytes+M.K.loadedPresetPrefix and not v:find('%c') end
   if k=='builtinMarks' then valid=type(v)=='string' and #v<=M.K.builtinMarksBytes and v:match('^[%w=,]*$')~=nil end
+  if k=='retouched' then valid=type(v)=='string' and #v<=M.K.retouchedBytes and v:match('^[%w_=,;]*$')~=nil end
   if k=='overlayLayout' then valid=type(v)=='string' and #v<=160 and v:match('^[%d,;%-]*$')~=nil end
   if k=='overlayParts' then valid=type(v)=='string' and #v<=160 and v:match('^[%d,;%-]*$')~=nil end
   if k=='safetyCarModel' then valid=type(v)=='string' and #v<=M.K.metadataLength and v:match('^[%w_%-%.]*$')~=nil end
@@ -936,7 +943,7 @@ function M.effective(profile,p,out)
  if not M.on(p,'overtake') then out.passAid=false end
  if not M.on(p,'weather') then out.wearPace=false end
  if not M.on(p,'strategy') then out.strategySmart=false end
- if not M.on(p,'start') then out.raceStart='standing' end
+ if not M.on(p,'start') then out.raceStart='standing'; out.startStyle='normal' end
  return out
 end
 function M.effectiveGlobals(g,p,out)
@@ -1533,13 +1540,13 @@ for key,value in pairs(k160y) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- course seulement. Réglages en attente de leur tranche, comme en 1.60 : jamais montrés, tenus à leur défaut ; chaque
 -- tranche supprime SA ligne ci-dessous, et seulement elle (trackMemory : la première des tranches A et B livrée).
 M.globalDefaults.trackMemory=false
-M.raceKeys.startRealism=true
+M.raceKeys.startRealism=true; M.raceKeys.startStyle=true
 -- Relecture d'ensemble 1.62 : réglages affichés là où ils n'ont aucun effet. Départ arrêté et premier tour attentif : course
 -- seulement (lus avec profile=='C') ; espacement : journée circuit seulement (src/traffic.lua) ; cession ordinaire et
 -- pression : hors course seulement (les drapeaux bleus gardent leurs propres réglages). Masqués dans l'interface seulement
 -- (M.uiHidden) : jamais remis à leur défaut par M.validate, pour ne rien changer aux valeurs enregistrées ni à la
 -- reconnaissance des anciens préréglages.
-M.startUiKeys={startDelay=true,startCautionMult=true,startAggrMult=true,startRelax=true,startLaneHold=true,firstLapCare=true}
+M.startUiKeys={startStyle=true,startDelay=true,startCautionMult=true,startAggrMult=true,startRelax=true,startLaneHold=true,firstLapCare=true}
 M.trackDayOnlyKeys={trafficGapSeconds=true,trafficDensityGain=true,trafficVariation=true,trafficMaxReduction=true}
 M.notRaceKeys={yieldEnabled=true,pressureEnabled=true,pressureGap=true,pressureTime=true}
 function M.uiHidden(profile,key) return M.hidden(profile,key) or profile~='C' and M.startUiKeys[key] or profile~='J' and M.trackDayOnlyKeys[key] or profile=='C' and M.notRaceKeys[key] or false end
@@ -2332,6 +2339,8 @@ for key,value in pairs({raceReach=true,dropPitGrace=10,dropBrakeFree=1}) do asse
 for key,value in pairs({towReplace=true,towReplaceAfter=40,towReplaceRetire=20,towStillKmh=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Instants de dropPitGrace et dropBrakeFree (src/engine.lua), recalés avec l'horloge comme les autres.
 for _,key in ipairs({'dropPitAt','dropBrakeAt'}) do table.insert(M.optionalTimerFields,key) end
+-- 2.0.9 (relecture) : horloges du déboîtement au départ recalées aussi.
+for _,key in ipairs({'sdArmAt','sdAt','npAt'}) do table.insert(M.optionalTimerFields,key) end
 for key,value in pairs({ailsSupport=true,ailsFolder='AILineStudio',ailsReloadKey='AILineStudio.reload',ailsChannel='VC_SUITE_SYNC_V1',ailsTag='[AILS]',ailsPoll=1,ailsAckGap=1,ailsHelloQueue=4,ailsTextMax=256,ailsLinesKey='AILineStudio.lines',ailsLinesGap=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.8 (chantier des attaques, décision du pilote du 5 décembre : aspiration faite par l'app, entre IA, modérée ;
 -- étude scratchpad ana1205b/etude_aspiration_app.md) : towPushAccel m/s² vers l'avant (≈ +5 km/h de pointe dans le
@@ -2515,4 +2524,145 @@ for key,value in pairs({coldInside=true,coldInsideTime=4,coldInsideAheadMin=60,c
 for key,value in pairs({coldHint=true,coldHintFactor=0.85}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({dangerKeptStraightOnly=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({slowRejoinHold=true,slowRejoinMinKmh=8,slowRejoinKmh=45,slowRejoinCrawlKmh=15,acBackTrack=true,acBackWindow=2}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (décisions du pilote du 9 décembre) : réglages de base pilote par pilote (src/drivers.lua) : nom de pilote au
+-- plus driverNameMax octets, au plus driverMax pilotes gardés.
+for key,value in pairs({driverNameMax=64,driverMax=400}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (essais du pilote du 10 décembre : niveau 110 %, bonus de grip et départ réglé au plus agressif sans effet au premier
+-- tour ; décisions du pilote, questionnaire du même jour) : les freins du premier tour suivent l'agressivité du départ.
+--  startBoldFrom : agressivité du départ (startAggrMult) à partir de laquelle le premier tour s'enhardit ; de là à 1
+--   (le plus agressif), audace de 0 à 1 ; en dessous (défaut 0,8 compris), comportement d'avant inchangé.
+--  coldHintBold : indice de pneus froids au plus audacieux (K.coldHintFactor au plus prudent) ; coupé avec « Premier tour
+--   attentif ».
+--  coldInsideBoldKmh : vitesse de la levée à l'intérieur d'une courbe rapide au tour 1, au plus audacieux (aucune levée à 1).
+--  firstLapBrakeCautionBold, firstLapFollowCautionBold : prudence d'anticipation des freinages et de suivi du premier tour
+--   attentif au plus audacieux (K.firstLapBrakeCaution, K.firstLapFollowCaution au plus prudent).
+--  settingsLogMax : réglages modifiés écrits ligne par ligne au plus ; au-delà (préréglage chargé), relevé complet ;
+--   settingsLogChunk : longueur des lignes du relevé complet des réglages.
+for key,value in pairs({startBoldFrom=0.8,coldHintBold=0.95,coldInsideBoldKmh=240,firstLapBrakeCautionBold=1.05,firstLapFollowCautionBold=1.1,settingsLogMax=40,settingsLogChunk=220}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- Audace du premier tour, de 0 (défaut et plus prudent) à 1 (agressivité du départ au maximum).
+-- 2.1.0 (demande et décisions du pilote du 10 décembre, audit du départ) : départ agressif (M.startRush, 0 ou 1). Agit
+-- sur les pneus froids (vers 1,00), les prudences du premier virage imposé (vers ×1,00), la prudence de suivi du tour 1
+-- après ce virage (réduite de rushFollowCut), l'aspiration et l'agressivité du tour 1 (borne relevée à rushAggrMax), la
+-- fenêtre sans dépassement (raccourcie de rushWindowCut, jamais avant le premier freinage) et les réactions au feu (au
+-- plus rushReactMax s, aucun envol manqué). Protections inchangées.
+-- 2.1.0 (demande du pilote du 10 décembre) : agressivité au-delà de 100 % (jusqu'à 105 %, soit 1,00 natif, le maximum
+-- d'AC) : aggrCeil, plafond absolu ; à 100 % et en dessous, plafond maxAggression (0,95) inchangé.
+-- 2.1.0 (demande du pilote du 10 décembre : toutes les IA patinent pareil au départ) : départ arrêté, doux ou agressif :
+-- adresse de chaque IA tirée par départ (graine, src/antics.lua), qui règle l'adhérence de départ (src/director.lua) ;
+-- patinage mesuré pour le journal (écart pneu/piste speedDifference, divisé par la vitesse, au moins launchSlipSpeedMin
+-- m/s), jusqu'à launchEndKmh km/h ou launchMax s après la réaction. Agressif : adresse u^(1/(1+launchRushSkill))
+-- (médiane 0,71) ; doux : u^(1+softSkillPow). 2.1.0r : le dosage de l'accélérateur, essayé, a été retiré (il ralentissait).
+for key,value in pairs({launchEndKmh=100,launchMax=6,launchRushSkill=1,launchSalt=4,launchSlipSpeedMin=4}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({aggrCeil=1,rushFollowCut=0.5,rushWindowCut=0.5,rushReactMax=0.15,rushAggrMax=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (décision du pilote du 10 décembre après son essai : « Départ des IA » doux / normal / agressif ; « Agressivité
+-- au départ » revenu à ×1,00 au plus) : 1 en « agressif », 0 sinon.
+function M.startRush(run)
+ return run and run.section_start~=false and run.startStyle=='aggressive' and 1 or 0
+end
+-- 2.1.0v (décision du pilote du 10 décembre : Normal « à mi-chemin vers Agressif ») : 1 en « normal », 0 sinon (section
+-- Départ décochée : 0, comme toutes les sections coupées ; décision du pilote du 10 décembre).
+function M.startNormal(run)
+ return run and run.section_start~=false and (run.startStyle or 'normal')=='normal' and 1 or 0
+end
+-- Départ doux : 1 en « doux », 0 sinon (src/antics.lua).
+function M.startSoft(run)
+ return run and run.section_start~=false and run.startStyle=='soft' and 1 or 0
+end
+-- Départ agressif ou doux : adhérence de départ (voir plus bas) jusqu'à launchEndKmh km/h, au premier freinage ou au
+-- plus launchGripMax s, rendue en launchGripFade s. Départ doux :
+-- réaction la plus lente plus longue de softReactAdd s, envols manqués ×(1+softPoorGain), adresse u^(1+softSkillPow).
+-- 2.1.0r (essai du pilote du 10 décembre, départ agressif sans effet : adhérence rendue dès le feu vert, frein tenu sur la
+-- grille pris pour un freinage ; dosage de l'accélérateur qui ralentit sans réduire le patinage, 100 km/h en 3,5 à 5,3 s
+-- contre 3,2 à 3,6 s) : plus aucun plafond d'accélérateur du dosage (patinage seulement mesuré, pour le journal) ;
+-- l'adresse de chaque IA règle son adhérence de départ : agressif, +launchGripPct × (launchGripMinShare à 1) ; doux,
+-- −softGripCut × (1 − adresse) ; freinage compté seulement au-dessus de launchBrakeKmh km/h.
+-- 2.1.0s (demande du pilote du 10 décembre, trois modes de départ) : déboîtement au départ (src/director.lua
+-- startDodge) : une IA qui rattrape la voiture de devant de sa file (écart sdGapMin à sdGap m, rapprochement d'au moins
+-- sdSa km/h, au moins sdKmh km/h, sdArm s de suite) se décale du côté le plus large et libre, à côté d'elle (largeurs
+-- des deux voitures / 2 + sdClear m), jusqu'au bord utilisable (largeur réelle ici et plus loin, moins une demi-voiture
+-- et sdEdge m) ; trajet vérifié sur les voisines de sdBack m (+ sdBackTime s de rapprochement) derrière à sdAhead m
+-- devant, marge sdMargin m ; abandon si le trajet se ferme ; fin une fois passée, au premier freinage lancé, ou à sdMax s ;
+-- aucun nouveau déboîtement à moins de sdBrakeLead s du premier point de freinage ; au plus sdEpisodes par IA et par
+-- départ ; sdLogMax lignes au journal par départ.
+-- 2.1.0s (demande du pilote du 10 décembre : « pour les dépassements, jusqu'aux bords du circuit, pas sur le vibreur ») :
+-- passToEdge : dans un dépassement, borne = place réelle du côté (ici et plus loin, côté annoncé compté au plus
+-- reachSideMax m) moins une demi-voiture et passEdge m (avant : 0,8 de la demi-largeur, 4 m, décalage maximal) ;
+-- amplitude au moins à côté de la voiture visée (largeurs / 2 + passClear m). Même marge au bord pour le déboîtement.
+-- 2.1.0s (demande du pilote du 10 décembre : « au départ jusqu'au premier virage, pleine balle à 100 % ; ils ne relâchent
+-- que s'ils ne peuvent pas se décaler, pas doubler, ou s'ils risquent un accident ») : départ agressif, du feu vert
+-- jusqu'à rushBrakeLead s du premier point de freinage (ou la porte du premier virage imposé, ou sdMax s) : prudence au
+-- plus rushCaution (sauf radar : freinage en cours ou contact à moins de flGuardTTC s), agressivité au plafond du tour 1.
+-- 2.1.0s (décisions du pilote du 10 décembre : « en course, ne jamais lâcher l'accélérateur à cause d'un adversaire ;
+-- se déboîter rapidement ») : raceNoLift : en course (tous modes de départ), hors drapeau jaune, neutralisation et drapeau
+-- rouge, la prudence de suivi ne joue que si aucun côté n'est libre (voisine à côté, ou moins d'une voiture et passClear m
+-- de place jusqu'au bord) ; bloquée, le radar lève le pied à raceWarnTTC s du contact (au lieu de radarWarnTTC),
+-- freinage d'urgence inchangé ; air sale gardé.
+for key,value in pairs({raceNoLift=true,raceWarnTTC=1.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0v (décisions du pilote du 10 décembre) : Normal : radar sans lever de pied côté libre (comme Agressif), rien
+-- d'autre ; Doux, du feu vert au premier freinage : prudence ×(1+softCautionAdd), radar qui réagit plus tôt (temps au
+-- contact divisé par 1+softRadarLead), aucun déboîtement.
+-- 2.1.0w (demande du pilote du 10 décembre : « les trois un peu plus agressifs ») : Doux : prudence ×1,25 → ×1,15, radar
+-- 1,5 → 1,3 fois plus tôt, adhérence -8 → -5 % au plus, réaction la plus lente +0,15 → +0,10 s, envols manqués ×1,5 → ×1,3 ;
+-- Normal (même fenêtre) : agressivité ×(1+normalAggrAdd), prudence ×(1-normalCautionCut) ; Agressif : adhérence
+-- +20 → +25 % au plus, peloton au niveau du meilleur ×(1+rushLevelAdd).
+for key,value in pairs({normalAggrAdd=0.15,normalCautionCut=0.1,rushLevelAdd=0.02}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({softCautionAdd=0.15,softRadarLead=0.3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({rushCaution=0.5,rushBrakeLead=1.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({passToEdge=true,passEdge=1,passClear=0.8}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({sdGap=22,sdGapMin=2,sdSa=12,sdKmh=20,sdArm=0.2,sdClear=0.8,sdEdge=1,sdAhead=40,sdBack=6,sdBackTime=1,sdMargin=0.4,sdMax=25,sdBrakeLead=3,sdEpisodes=2,sdLogMax=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({launchGripMinShare=0.4,softGripCut=0.05,launchBrakeKmh=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({launchGripPct=0.25,launchGripMax=8,launchGripFade=1.5,softReactAdd=0.1,softPoorGain=0.3,softSkillPow=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- Section Départ décochée (startAggrMult forcé à 1 = neutre) : aucune audace, premier tour comme en 2.0.8.1.
+function M.startBoldness(run)
+ local v=run and run.section_start~=false and tonumber(run.startAggrMult)
+ if not v or v<=M.K.startBoldFrom then return 0 end
+ return math.min(1,(v-M.K.startBoldFrom)/math.max(1e-6,1-M.K.startBoldFrom))
+end
+-- 2.1.0 (décision du pilote du 10 décembre : le préréglage de session réappliqué à chaque session effaçait ses réglages,
+-- « Options globales » comprise) : retouches du pilote, par profil, gardées par-dessus le préréglage de session.
+-- g.retouched : « C=cle1,cle2;P=cle3 » (clés du schéma ou section_<groupe>), au plus K.retouchedBytes octets ; effacées
+-- quand le pilote charge un préréglage ou remet une section par défaut.
+M.K.retouchedBytes=8000 -- 2.0.9 (relecture) : 2000 pouvait manquer avec plusieurs profils très retouchés
+assert(M.globalDefaults.retouched==nil); M.globalDefaults.retouched=''
+local retouchable={}; for _,s in ipairs(M.schema) do retouchable[s.key]=true end; for _,group in ipairs(M.sections) do retouchable['section_'..group]=true end
+function M.retouches(g,profile)
+ local set={}
+ for x,list in ((g and g.retouched) or ''):gmatch('(%u)=([%w_,]*)') do
+  if x==profile then for key in list:gmatch('[%w_]+') do if retouchable[key] then set[key]=true end end end
+ end
+ return set
+end
+local function writeRetouches(g,profile,set)
+ local parts={}
+ for x,list in (g.retouched or ''):gmatch('(%u)=([%w_,]*)') do if x~=profile and list~='' then parts[#parts+1]=x..'='..list end end
+ local keys={}; for k in pairs(set) do keys[#keys+1]=k end; table.sort(keys)
+ if #keys>0 then parts[#parts+1]=profile..'='..table.concat(keys,',') end
+ table.sort(parts)
+ local text=table.concat(parts,';')
+ if #text>M.K.retouchedBytes then return false end
+ g.retouched=text; return true
+end
+function M.retouch(g,profile,key)
+ if not g or not profile or not retouchable[key] then return false end
+ local set=M.retouches(g,profile); if set[key] then return false end
+ set[key]=true; return writeRetouches(g,profile,set)
+end
+-- Retouches effacées : toutes (keys nil) ou celles de la liste.
+function M.clearRetouches(g,profile,keys)
+ if not g or not profile then return end
+ local set=M.retouches(g,profile)
+ local before=g.retouched or ''
+ if keys then for _,k in ipairs(keys) do set[k]=nil end else set={} end
+ writeRetouches(g,profile,set)
+ return (g.retouched or '')~=before
+end
+-- 2.1.0 (décision du pilote du 10 décembre) : valeurs « comme si le pilote n'y avait jamais touché » : préréglage intégré
+-- de la session (ou chargé) du profil ; nil sans préréglage intégré (préréglage personnel, Hotlap) : valeurs d'usine.
+function M.presetBaseline(g,profile,track,length)
+ -- Préréglage par session coupé et aucun préréglage intégré chargé dans ce profil : valeurs d'usine.
+ if not g.presetBySession and not builtinProfiles[M.mark(g,profile)] then return nil end
+ local name=M.sessionPreset(g,profile,track,length)
+ if not name then return nil end
+ return M.preset(name,profile,{},track,length),name
+end
 return M

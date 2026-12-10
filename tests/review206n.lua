@@ -130,7 +130,10 @@ tests.LOCK_FIRSTLAP_LEARNS_WITHOUT_CARE_206=function()
  -- accord) : ce verrou juge l'apprentissage seul, sans aucun effet de pilotage : scènes sans le premier virage imposé
  -- (K.startT1Care coupé le temps du test) ; tous les contrôles inchangés. Le premier virage imposé au départ arrêté est
  -- jugé par LOCK_FIRSTLAP_DEFAULT_OFF_206 et ROLLING_T1_FORCED_160E.
+ -- 2.1.0v (adaptation, décision du pilote du 10 décembre « en course, jamais lâcher pour un adversaire, côté libre ») :
+ -- K.raceNoLift coupé le temps du test : la prudence de suivi y juge l'apprentissage (C2), pas le côté libre.
  local t1=K.startT1Care; K.startT1Care=false
+ local nl=K.raceNoLift; K.raceNoLift=false
  local okAll,errAll=pcall(function()
  local on=scene(true,true); local off=scene(false,true); local before=scene(false,false)
  -- Mêmes points qu'avec le mode attentif, dans la même scène (le frein léger du lancement retiré, une ligne).
@@ -169,7 +172,7 @@ tests.LOCK_FIRSTLAP_LEARNS_WITHOUT_CARE_206=function()
  -- Relance, réglage coupé : points oubliés et appris de nouveau, mode attentif jamais armé.
  FirstLap.arm(g,h,g.time,'relance'); assert(g.fl.learn and not g.fl.on and g.fl.count==0,'restart: learning again, careful mode off')
  end)
- K.startT1Care=t1; assert(okAll,errAll)
+ K.startT1Care=t1; K.raceNoLift=nl; assert(okAll,errAll)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------

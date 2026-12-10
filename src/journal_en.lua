@@ -71,6 +71,7 @@ M.rules={
  {'zone dangereuse gardee: {} m, vitesse de repli {} km/h (mediane de {} passages libres)','kept danger zone: {1} m, fallback speed {2} km/h (median of {3} free passes)'},
  {'zone dangereuse gardee ignoree: {} m, IA a fond a cet endroit (ni virage ni freinage de {} m avant a {} m apres)','kept danger zone ignored: {1} m, AI flat out there (no corner and no braking from {2} m before to {3} m after)'},
  {'zone dangereuse refusee: {} m, IA a fond a cet endroit (ni virage ni freinage de {} m avant a {} m apres), aucun point difficile','danger zone refused: {1} m, AI flat out there (no corner and no braking from {2} m before to {3} m after), no difficult spot'},
+ {'premier tour: pneus froids, {n}, indice de grip {} -> {} jusqu a la ligne (audace du depart {}, depart rapide {})','first lap: cold tyres, {1}, grip hint {2} -> {3} until the line (start boldness {4}, fast start {5})'},
  {'premier tour: pneus froids, {n}, indice de grip {} -> {} jusqu a la ligne','first lap: cold tyres, {1}, grip hint {2} -> {3} until the line'},
  {'premier tour: pneus froids, {n}, indice de grip rendu ({})','first lap: cold tyres, {1}, grip hint given back ({2})'},
  {'premier tour: {n} a l interieur d un virage rapide ({}), leve le pied ({} -> {} km/h, virage a {} m)','first lap: {1} on the inside of a fast corner ({2}), lifting ({3} -> {4} km/h, corner in {5} m)'},
@@ -367,6 +368,12 @@ M.rules={
  {'jaune anticipe: {n} freine tot derriere {n} ({} m, {} km/h)','early yellow: {1} brakes early behind {2} ({3} m, {4} km/h)'},
  {'jaune: {n} peut doubler {n}, voiture en cause ({} m, {} km/h)','yellow: {1} may pass {2}, the car involved ({3} m, {4} km/h)'},
 {'invitation du joueur non suivie: {n} derriere a {} m (ecart lateral {} m, {} km/h, lacet IA {}, joueur {} rad/s) : {p}','player invitation not taken: {1} behind at {2} m (lateral gap {3} m, {4} km/h, AI yaw {5}, player {6} rad/s): {7}'},
+ {'depart: bilan apres {} s, {} deboitement(s) ({} fini(s), {} abandonne(s), {} sans place), pied garde {} s (cote libre), depart {p}, niveau du peloton {} %','start: summary after {1} s, {2} pull-out(s) ({3} ended, {4} aborted, {5} without room), throttle kept {6} s (side free), {7} start, field level {8} %'},
+ {'depart: bilan apres {} s, {} deboitement(s) ({} fini(s), {} abandonne(s), {} sans place), pied garde {} s (cote libre), depart {p}','start: summary after {1} s, {2} pull-out(s) ({3} ended, {4} aborted, {5} without room), throttle kept {6} s (side free), {7} start'},
+ {'depart: {n} deboite (droite) pour passer {n}, {} km/h de plus a {} m, vers {} m (place {} m)','start: {1} pulls out (right) to pass {2}, {3} km/h faster at {4} m, towards {5} m (room {6} m)'},
+ {'depart: {n} deboite (gauche) pour passer {n}, {} km/h de plus a {} m, vers {} m (place {} m)','start: {1} pulls out (left) to pass {2}, {3} km/h faster at {4} m, towards {5} m (room {6} m)'},
+ {'depart: deboitement de {n} abandonne (trajet ferme) a {} m','start: {1} pull-out aborted (path closed) at {2} m'},
+ {'depart: deboitement de {n} fini ({p}) apres {} s, a {} m de la trajectoire','start: {1} pull-out ended ({2}) after {3} s, {4} m from the line'},
  {'radar avant: {n} leve le pied derriere {n} ({} m, {} km/h plus vite){p}','front radar: {1} lifts off behind {2} ({3} m, {4} km/h faster){5}'},
  {'anti-glissade: {n} derive {} deg a {} deg/s ({} km/h), {} deg 0,2 s apres, {} deg 0,5 s apres, max {} deg','anti-slide: {1} sliding {2} deg at {3} deg/s ({4} km/h), {5} deg 0.2 s later, {6} deg 0.5 s later, max {7} deg'}, -- 2.0.8.1
  {'IA hors piste tenue au pas avant son retour en piste ({} km/h, trafic qui arrive), {n}','AI off track kept at walking pace before rejoining ({1} km/h, traffic coming), {2}'}, -- 2.0.8.1
@@ -405,7 +412,11 @@ M.rules={
  {'voiture de securite: retenue derriere {n} qui l a doublee, place laissee','Safety Car: held up behind {1} which passed it, place left'},
  {'drapeau bleu: {n} devant le joueur depuis {} s sans le laisser passer ({p}, {} m, {} km/h)','blue flag: {1} ahead of the player for {2} s without letting them through ({3}, {4} m, {5} km/h)'},
  -- Moteur (engine).
- {'depart: maintien de ligne {p}, {} IA, trajectoire mesuree {}, decalees {}, maintenues {}, largeur connue {}, signe {} ; prudence x{}, agressivite x{} ; drapeaux bleus {p} ({} m) ; radar avant {p}','start: lane hold {1}, {2} AI, line measured {3}, offset {4}, held {5}, width known {6}, sign {7}; caution x{8}, aggression x{9}; blue flags {10} ({11} m); front radar {12}'},
+ {'depart: adresse au lancement pour {} IA (adroites {}, moyennes {}, maladroites {} ; depart des IA {})','start: launch skill for {1} AI (skilled {2}, average {3}, clumsy {4}; AI start {5})'},
+ {'depart: patinage, {n}, adresse {}, glissement max {} moyen {}, ecart pneu/piste max {} m/s, taux AC max {}, 100 km/h en {} s','start: wheelspin, {1}, skill {2}, slip max {3} mean {4}, tyre/road gap max {5} m/s, AC ratio max {6}, 100 km/h in {7} s'},
+ {'depart {p}: {n}, adresse {}, adherence {} % rendue a {} km/h apres {} s','{1} start: {2}, skill {3}, grip {4}% released at {5} km/h after {6} s'},
+ {'depart: patinage, {n}, adresse {}, glissement max {} moyen {}, ecart pneu/piste max {} m/s, taux AC max {}, 100 km/h non atteint','start: wheelspin, {1}, skill {2}, slip max {3} mean {4}, tyre/road gap max {5} m/s, AC ratio max {6}, 100 km/h not reached'},
+ {'depart: maintien de ligne {p}, {} IA, trajectoire mesuree {}, decalees {}, maintenues {}, largeur connue {}, signe {} ; prudence x{}, agressivite x{} (depart rapide {}) ; drapeaux bleus {p} ({} m) ; radar avant {p}','start: lane hold {1}, {2} AI, line measured {3}, offset {4}, held {5}, width known {6}, sign {7}; caution x{8}, aggression x{9} (fast start {10}); blue flags {11} ({12} m); front radar {13}'},
  {'depart: peloton a {} km/h en moyenne apres {} s, {} freinage(s) du radar au lancement, {} lever(s) de pied, {} pied(s) tenu(s) en ligne droite','start: field at {1} km/h on average after {2} s, {3} radar braking(s) at launch, {4} lift-off(s), {5} foot held flat on the straight'},
  {'pneus au depart: inconnus','tyres at the start: unknown'},
  {'pneus au depart: {}','tyres at the start: {1}'},
@@ -488,7 +499,17 @@ M.rules={
  {'meteo: piste seche','weather: dry track'},
  {'faux depart du joueur: sans sanction (penalites du joueur desactivees)','player jump start: no penalty (player penalties switched off)'},
  -- Premier tour, grille, départ.
+ {'premier tour: mode attentif pour {} IA ({p}) : ecart en temps, anticipation des freinages, radar en levee de pied, ni defense (audace du depart {})','first lap: careful mode for {1} AI ({2}): time gaps, braking anticipated, radar lifts off, no defending (start boldness {3})'},
  {'premier tour: mode attentif pour {} IA ({p}) : ecart en temps, anticipation des freinages, radar en levee de pied, ni defense','first lap: careful mode for {1} AI ({2}): time gaps, braking anticipated, radar lifts off, no defending'},
+ {'reglages effectifs ({}) {}: {}','effective settings ({1}) {2}: {3}'},
+ {'joueur: place {} au depart ({} voitures)','player: place {1} at the start ({2} cars)'},
+ {'joueur: tour {} termine, place {} ({} places depuis le depart)','player: lap {1} done, place {2} ({3} places since the start)'},
+ {'profil {} remis par defaut (preset {}, retouches oubliees)','profile {1} reset to defaults (preset {2}, owner changes forgotten)'},
+ {'preset_session: retouches du pilote gardees (profil {}): {}','session preset: owner changes kept (profile {1}): {2}'},
+ {'section {} cochee automatiquement (reglage modifie dans la section decochee, profil {})','section {1} ticked automatically (setting changed in the unticked section, profile {2})'},
+ {'reglage modifie (profil {}): {} {} -> {}','setting changed (profile {1}): {2} {3} -> {4}'},
+ {'pilote a la main: {n} niveau {} %, agressivite {} %, prudence {}','manual driver: {1} level {2} %, aggression {3} %, caution {4}'},
+ {'pilote en automatique: {n}','automatic driver: {1}'},
  -- 2.0.6 q (étude 14) : refus d'évitement du premier tour, une ligne par voiture refusée et par suiveur
  {'premier tour: evitement refuse, {n} ({} km/h) devant {n}','first lap: avoidance refused, {1} ({2} km/h) ahead of {3}'},
  -- 2.0.6 (passe 27) : frein léger au lancement d'un départ arrêté, pas un point de freinage (une fois par IA)
@@ -897,6 +918,8 @@ M.exact={
  ['freinage proche']='braking zone ahead',treve='truce',['zone d attaque proche']='attack zone ahead',annonce='advise',ordre='order',classe='class',
  ['trop de changements de trajectoire']='too many line changes',
  ['retour a la ligne']='back to the line',freinage='braking',
+ -- 2.0.9 : fins du déboîtement au départ et style du départ des IA.
+ passee='passed',duree='time limit',drapeau='flag',agressif='aggressive',doux='soft',normal='normal',
  ['blocage des roues au freinage']='wheels locked under braking',['patinage en sortie de virage']='wheelspin out of the corner',
  ['erreur isolee']='isolated mistake',fatigue='fatigue',inattention='lapse in focus',['pilote moins fort']='weaker driver',['pneus uses']='worn tyres',
  ['a la limite']='at the limit',
@@ -1004,7 +1027,7 @@ M.generic={
  'recuperation','recovery','sous jaune','under yellow','IA','AI','gerees','managed','neutralisation aucune','neutralisation none',
  'hors piste','off track','arrivee','finished','disqualifiee','disqualified','abandonnee','retired','ecartee','excluded','erreur','error','attente','waiting',
  'secs','dry','pluie','rain','meteo sec','weather dry','meteo pluie','weather rain','meteo','weather','sec','dry','stands','pits',
- 'file','queue','jaune','yellow','dont','of which','aucune','none','aucun','none',
+ 'file','queue','jaune','yellow','agressif','aggressive','doux','soft','dont','of which','aucune','none','aucun','none',
  'refuse','refused','voulu','wanted','suiveur a','follower at','anticipation du freinage','braking anticipated','courbe','curve',
  'freinage tot devant','early braking ahead', -- 2.0.8.1 b
  'allure retrouvee','pace recovered','version installee','installed version','repere illisible','unreadable marker',

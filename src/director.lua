@@ -21,6 +21,14 @@ local abs,min,max=math.abs,math.min,math.max
 local M={}
 local yieldStates={YIELD_IN=true,YIELD_HOLD=true,YIELD_OUT=true}
 local passStates={OVT_ARM=true,OVT_IN=true,OVT_HOLD=true,OVT_OUT=true}
+-- 2.0.9 (relecture) : agressivité réglée (%) vers la valeur native : jusqu'à 100 % : pct/100 × K.maxAggression ; de 100 à
+-- 105 % : linéaire jusqu'à K.aggrCeil (105 % = maximum d'AC).
+local function aggrNative(pct)
+ pct=tonumber(pct) or 0
+ if pct<=100 then return pct/100*K.maxAggression end
+ return K.maxAggression+(K.aggrCeil-K.maxAggression)*math.min(1,(pct-100)/5)
+end
+M.aggrNative=aggrNative
 function M.newState()
  local s={state='IDLE',reason='init',since=0,target=0,targetSide=0,offset=0,velocity=0,filtered=0,base=0,
   persona={},zone={noYield=false,noOvertake=false,maxOffset=1},pace={},paceCount=0,paceMean=0,paceRatio=0,paceRatioCount=0,freePace=0,class=2,classified=false,classCandidate=0,classCycles=0,
@@ -440,11 +448,15 @@ local function baseModifiers(s,p,now,a)
  local drift=p.paceDriftPct/100*(math.sin(now/persona.period*math.pi*2+persona.phase)+math.sin(now/persona.period2*math.pi*2-persona.phase))*0.5
  -- 2.0.6 q (étude 14, décision du pilote du 25 novembre : « +2 % tout de suite ») : niveau réglé relevé de
  -- K.levelLift ; onglet Général décoché : niveau natif de chaque IA, inchangé.
- local level=(p.section_general and p.levelPct/100*K.levelLift or a.baseLevel or a.aiLevel)*(1+persona.levelSpread+drift)
- local aggression=(p.section_general and p.aggressionPct/100*K.maxAggression or a.baseAggression or a.aiAggression)*(1+persona.aggrSpread)
- local caution=(p.section_general and p.caution or K.defaultCaution)*(1+persona.cautSpread)
+ -- 2.1.0 (décisions du pilote du 9 décembre, src/drivers.lua) : IA réglée à la main (s.manual, posé par src/engine.lua) :
+ -- ses valeurs au lieu de celles du profil, sans dispersion ni Pro-Am ; BoP émulée et variations de course gardées.
+ local m=s.manual
+ -- 2.0.9 (relecture) : agressivité réglée au-delà de 100 % : 105 % = maximum d'AC (avant : 105 × 0,95 = 0,9975).
+ local level=(m and m.lv/100*K.levelLift or p.section_general and p.levelPct/100*K.levelLift or a.baseLevel or a.aiLevel)*(1+(m and 0 or persona.levelSpread)+drift)
+ local aggression=(m and aggrNative(m.ag) or p.section_general and aggrNative(p.aggressionPct) or a.baseAggression or a.aiAggression)*(1+(m and 0 or persona.aggrSpread))
+ local caution=(m and m.ca or p.section_general and p.caution or K.defaultCaution)*(1+(m and 0 or persona.cautSpread))
  -- Grades Pro-Am et BoP émulée : multiplicateurs neutres lorsque les règles correspondantes sont inactives.
- level=level*(persona.gradeLevel or 1)*(1+(p.bopEnabled and s.bop or 0)); caution=caution*(persona.gradeCaution or 1)
+ level=level*(m and 1 or persona.gradeLevel or 1)*(1+(p.bopEnabled and s.bop or 0)); caution=caution*(m and 1 or persona.gradeCaution or 1)
  if p.enduranceOverlay then
   level=level*(1+persona.stintSwing)*(1-p.stintDegradationPct/100*U.clamp((now-s.stintStart)/K.stintDuration,0,1))
   if now<s.pitCautionUntil then caution=caution*K.stintExitCaution end
@@ -452,6 +464,7 @@ local function baseModifiers(s,p,now,a)
  if p.weatherAdaptation then level=level*(1-K.wetLevel*a.wet); caution=caution*(1+K.wetCaution*a.wet); aggression=aggression*(1-K.wetAggression*a.wet) end
  return level,aggression,caution
 end
+M.baseModifiersTest=baseModifiers -- 2.1.0 : tests (tests/review210a.lua)
 -- Changement de direction (PDR §7.5) = changement du côté visé : gauche, ligne, droite. Suivre un but qui varie du
 -- même côté (écart réduit en virage, demande urgente) n'en est pas un : ni compté, ni retenu par le délai.
 -- Changements de côté retenus dans la fenêtre du plafond (K.directionWindow s).
@@ -550,10 +563,42 @@ local function weaveBound(a,toRight)
  return min(K.formWeaveMax,weaveSide(a.leftWidth,a.rightWidth,toRight,half),weaveSide(a.leftAhead,a.rightAhead,toRight,half),weaveSide(a.leftAhead2,a.rightAhead2,toRight,half))
 end
 M.weaveBound=weaveBound
+-- 2.1.0s : borne d'un dépassement jusqu'au bord (K.passToEdge) : place réelle du côté, ici et plus loin (côté annoncé
+-- compté au plus K.reachSideMax m), moins une demi-voiture et K.passEdge m, dans l'échelle de ce côté.
+local function passEdgeBound(a,toRight)
+ local own=toRight and a.rightWidth or a.leftWidth
+ if not own or own<=0 then return 0 end
+ local w=min(own,K.reachSideMax)
+ local w1,w2=toRight and a.rightAhead or a.leftAhead,toRight and a.rightAhead2 or a.leftAhead2
+ if (w1 or 0)>0 then w=min(w,w1) end
+ if (w2 or 0)>0 then w=min(w,w2) end
+ return U.clamp((w-a.width*0.5-K.passEdge)/own,0,1)
+end
+M.passEdgeBound=passEdgeBound
+-- 2.1.0s (K.raceNoLift) : un côté libre (aucune voisine à côté) avec au moins une voiture et K.passClear m de place
+-- jusqu'au bord utilisable (côté du décalage +1 : droite réelle quand g.offsetSign > 0). 2.0.9 (relecture) : place
+-- comptée depuis la position de l'IA (s.offset, déjà décalée d'un côté), bornée par le décalage de la zone.
+function M.sideOpen(row,a,g,s)
+ if not g or g.offsetSign==0 or not ((a.leftWidth or 0)>0 and (a.rightWidth or 0)>0) then return false end
+ local off=s and s.offset or 0
+ local zone=s and s.zone and s.zone.maxOffset or 1
+ for k=1,2 do
+  local d=k==1 and 1 or -1
+  if sideFree(row,d) then
+   local toRight=d*g.offsetSign>0
+   local wd=toRight and a.rightWidth or a.leftWidth
+   local pos=off*d>=0 and abs(off)*wd or -abs(off)*(toRight and a.leftWidth or a.rightWidth)
+   local room=min(passEdgeBound(a,toRight),zone)*wd-pos
+   if room>=a.width+K.passClear then return true end
+  end
+ end
+ return false
+end
 function M.reachable(s,a,p,g,desired)
  if g.offsetSign==0 or not a.splineValid or not (a.leftWidth>0 and a.rightWidth>0) then return 0 end
  local toRight=desired*g.offsetSign>0
  local bound=widthBound(s,a,p,toRight,(s.state=='DRIVE' or s.state=='IDLE') and not s.edgePin)
+ if K.passToEdge and passStates[s.state] then bound=max(bound,min(passEdgeBound(a,toRight),s.zone and s.zone.maxOffset or 1)) end
  -- Affinage 2.0.4 : zigzag et files du tour de formation bornés par le bord (weaveBound), jamais par le décalage maximal
  -- des manœuvres (0,8 en course : le zigzag centré sur le milieu de la piste était coupé du côté large).
  if (s.formWeave or s.formFiles) and (s.state=='DRIVE' or s.state=='IDLE') then local w=weaveBound(a,toRight); if w and w>bound then bound=min(w,s.zone.maxOffset) end end
@@ -706,6 +751,128 @@ local function laneHold(e,s,a,row,g,frame,now,i)
  s.lane=0
  return 0
 end
+-- 2.1.0s (demande du pilote du 10 décembre) : déboîtement au départ arrêté (course), voir src/config.lua (sd…). Positions
+-- en mètres dans le sens du décalage (comme laneTarget : décalage = mètres / largeur du côté) ; voisine à y = -lat
+-- (sideFree : côté +1 = lat < 0). Rend le décalage voulu (s.lane, s.laneActive : chemin du maintien de ligne, qui passe
+-- l'attente sur la grille et la remise à zéro du départ, sans la borne ordinaire) ou nil.
+local function dodgeWidth(a,m,g,which)
+ local right=m*g.offsetSign>0
+ if which==1 then return right and a.rightAhead or a.leftAhead end
+ if which==2 then return right and a.rightAhead2 or a.leftAhead2 end
+ return right and a.rightWidth or a.leftWidth
+end
+M.dodgeWidth=dodgeWidth -- 2.0.9 : par M dans la boucle de pilotage (limite des upvalues)
+local function dodgeEdge(a,m,g)
+ local w=min(dodgeWidth(a,m,g,0) or 0,K.reachSideMax)
+ local w1,w2=dodgeWidth(a,m,g,1),dodgeWidth(a,m,g,2)
+ if (w1 or 0)>0 then w=min(w,w1) end
+ if (w2 or 0)>0 then w=min(w,w2) end
+ return w-a.width*0.5-K.sdEdge,dodgeWidth(a,m,g,0) or 0
+end
+-- 2.0.9 (relecture) : seules les voisines du côté visé, au-delà du flanc de l'IA, ferment le trajet (avant : la
+-- suiveuse de la même file et la voiture devant la cible bloquaient presque tout déboîtement).
+local function dodgeClear(frame,row,a,dy,skip)
+ local lo,hi=min(0,dy),max(0,dy)
+ local sg=dy>=0 and 1 or -1
+ for j=1,row.count do
+  local n=row.neighbors[j]
+  if n.index~=skip and -n.lat*sg>a.width*0.5 then
+   local b=frame.cars[n.index]
+   local back=a.length+K.sdBack+max(0,n.long<0 and n.sa or 0)/3.6*K.sdBackTime
+   if n.long>=-back and n.long<=K.sdAhead then
+    local y=-n.lat; local half=((b and b.width) or a.width)*0.5+a.width*0.5+K.sdMargin
+    if y+half>lo and y-half<hi then return false end
+   end
+  end
+ end
+ return true
+end
+local function dodgeLog(e,now,text,i)
+ local key=(e.startedAt or 0)+(e.launchAt or 0)
+ if e.sdLogKey~=key then e.sdLogKey=key; e.sdLogCount=0 end
+ if e.sdLogCount<K.sdLogMax then e.sdLogCount=e.sdLogCount+1; U.log(e.log,now,'INFO',text,i) end
+end
+-- 2.0.9 (relecture, coût) : distance au prochain point de freinage appris, une fois par image et par IA ; proche =
+-- à moins de lead s à la vitesse actuelle.
+local function nextPointNear(e,s,a,frame,now,lead)
+ if not e.fl then return false end
+ if s.npAt~=now then s.npAt=now; s.np=FirstLap.nextPoint(e.fl,a,frame.length) end
+ return s.np<math.huge and s.np<=max(a.speed,1)*lead
+end
+M.nextPointNear=nextPointNear
+-- 2.0.9 (relecture, coût) : fin d'un déboîtement hors de startDodge (pas de fermeture créée à chaque appel).
+local function dodgeStop(e,s,a,now,i,yMe,reason)
+ s.sdOn=false; s.lane=0; s.laneActive=false
+ e.stats.startDodgeEnd=(e.stats.startDodgeEnd or 0)+1
+ dodgeLog(e,now,string.format('depart: deboitement de %s fini (%s) apres %.1f s, a %+.1f m de la trajectoire',a.name or '?',reason,now-(s.sdAt or now),yMe),i)
+ return nil
+end
+local SIDES={1,-1}
+local function startDodge(e,s,a,row,g,frame,now,i,elapsed,ownBrake)
+ local key=(e.startedAt or 0)+(e.launchAt or 0)
+ if s.sdKey~=key then s.sdKey=key; s.sdOn=false; s.sdCount=0; s.sdArmAt=nil; s.sdPast=nil; s.sdNoted=nil end
+ if g.offsetSign==0 or (a.leftWidth or 0)<=0 or (a.rightWidth or 0)<=0 then s.sdOn=false; return nil end
+ local yMe=a.splineLatValid and a.splineLat or s.offset*dodgeWidth(a,s.offset,g,0)
+ -- 2.0.9 (relecture) : jamais sous drapeau jaune, neutralisation ou drapeau rouge.
+ local flag=s.yellow or e.incidents.neutral or e.incidents.red
+ if s.sdOn then
+  if flag then return dodgeStop(e,s,a,now,i,yMe,'drapeau') end
+  if elapsed>=K.sdMax then return dodgeStop(e,s,a,now,i,yMe,'duree') end
+  if a.kmh>=K.launchBrakeKmh and ownBrake>K.ruleBrake then s.sdPast=true; return dodgeStop(e,s,a,now,i,yMe,'freinage') end
+  local n=nil
+  for j=1,row.count do if row.neighbors[j].index==s.sdFront then n=row.neighbors[j] end end
+  if not n or n.long<-(a.length) then return dodgeStop(e,s,a,now,i,yMe,'passee') end
+  local b=frame.cars[s.sdFront]
+  local target=(yMe-n.lat)+s.sdSide*(((b and b.width) or a.width)*0.5+a.width*0.5+K.sdClear)
+  local edge=dodgeEdge(a,target,g)
+  if target*s.sdSide>0 and abs(target)>edge then target=s.sdSide*max(0,edge) end
+  if not sideFree(row,s.sdSide) and abs(target-yMe)>0.3 or not dodgeClear(frame,row,a,target-yMe,s.sdFront) then
+   -- Trajet fermé : ligne tenue là où elle est, épisode fini (jamais de retour à travers une voisine : M.lateral).
+   e.stats.startDodgeAbort=(e.stats.startDodgeAbort or 0)+1
+   s.sdOn=false; s.laneActive=false; s.lane=0
+   dodgeLog(e,now,string.format('depart: deboitement de %s abandonne (trajet ferme) a %+.1f m',a.name or '?',yMe),i)
+   return s.offset
+  end
+  local w=dodgeWidth(a,target,g,0)
+  local off=w>0 and U.clamp(target/w,-1,1) or 0
+  if s.zone and s.zone.maxOffset then off=U.clamp(off,-s.zone.maxOffset,s.zone.maxOffset) end
+  s.lane=off; s.laneActive=true
+  return off
+ end
+ -- Déclencheur. 2.0.9 (relecture) : fini pour le départ au premier freinage lancé ou près du premier point de freinage,
+ -- quel que soit le trafic (avant : seulement si une voiture à rattraper était là au même moment).
+ if elapsed>=K.sdArm and (a.kmh>=K.launchBrakeKmh and ownBrake>K.ruleBrake or e.fl and nextPointNear(e,s,a,frame,now,K.sdBrakeLead)) then s.sdPast=true end
+ if s.sdPast or flag or s.softStyle then s.sdArmAt=nil; return nil end -- 2.1.0v : départ doux, aucun déboîtement
+ local f=row.front>0 and row.neighbors[row.front] or nil
+ local ok=f and frame.started and (s.sdCount or 0)<K.sdEpisodes and elapsed>=0 and elapsed<K.sdMax and a.kmh>=K.sdKmh and ownBrake<=K.ruleBrake
+  and f.gap>=K.sdGapMin and f.gap<=K.sdGap and f.sa>=K.sdSa and abs(f.lat)<a.width
+ if not ok then s.sdArmAt=nil; return nil end
+ s.sdArmAt=s.sdArmAt or now
+ if now-s.sdArmAt<K.sdArm then return nil end
+ local b=frame.cars[f.index]
+ local yFront=yMe-f.lat
+ local half=((b and b.width) or a.width)*0.5+a.width*0.5+K.sdClear
+ local best,bestRoom,bestTarget=nil,-math.huge,0
+ for _,d in ipairs(SIDES) do
+  local target=yFront+d*half
+  local edge=dodgeEdge(a,target,g)
+  local room=target*d>0 and edge-abs(target) or edge
+  if room>=0 and sideFree(row,d) and dodgeClear(frame,row,a,target-yMe,f.index) and room>bestRoom then best,bestRoom,bestTarget=d,room,target end
+ end
+ if not best then
+  if not s.sdNoted then s.sdNoted=true; e.stats.startDodgeNone=(e.stats.startDodgeNone or 0)+1 end
+  return nil
+ end
+ s.sdOn=true; s.sdSide=best; s.sdFront=f.index; s.sdAt=now; s.sdCount=(s.sdCount or 0)+1; s.sdArmAt=nil; s.sdNoted=nil
+ e.stats.startDodge=(e.stats.startDodge or 0)+1
+ dodgeLog(e,now,string.format('depart: %s deboite (%s) pour passer %s, %.0f km/h de plus a %.0f m, vers %+.1f m (place %.1f m)',a.name or '?',best>0 and 'droite' or 'gauche',b and b.name or '?',f.sa,f.gap,bestTarget,bestRoom),i)
+ local w=dodgeWidth(a,bestTarget,g,0)
+ local off=w>0 and U.clamp(bestTarget/w,-1,1) or 0
+ if s.zone and s.zone.maxOffset then off=U.clamp(off,-s.zone.maxOffset,s.zone.maxOffset) end
+ s.lane=off; s.laneActive=true
+ return off
+end
+M.startDodge=startDodge
 function M.lateral(s,desired,row,a,p,g,dt,now)
  local intended,frozen=desired,desired==s.offset
  if not s.laneActive then desired=M.reachable(s,a,p,g,desired) end
@@ -1531,7 +1698,9 @@ M.insideSideTest=insideSide
 -- (km/h) ou nil.
 function M.coldInsideCap(e,i,s,now,dt)
  local frame=e.frame; local a=frame.cars[i]; local g=e.runtimeG or e.g
- local lapOne=K.coldInside and e.profile=='C' and frame.started and frame.length>0 and a.valid and a.control and not a.player and not a.pit
+ -- 2.1.0 (décision du pilote du 10 décembre) : levée selon l'agressivité du départ, aucune au plus agressif.
+ local bold=C.startBoldness(e.run)
+ local lapOne=K.coldInside and bold<1 and e.profile=='C' and frame.started and frame.length>0 and a.valid and a.control and not a.player and not a.pit
   and a.splineValid and (a.lap or 0)<1+(e.lapBase and e.lapBase[i] or 0) and g and g.offsetSign~=0
  if not lapOne then
   if s.coldInside then s.coldInside=false; U.log(e.log,now,'INFO',string.format('premier tour: %s rendu apres %.1f s (fin du tour ou voiture rendue)',a.name,now-(s.coldInsideSince or now)),i) end
@@ -1551,9 +1720,10 @@ function M.coldInsideCap(e,i,s,now,dt)
   if s.coldInsideSpent and not (share and share>=K.coldInsideRelease) then s.coldInsideSpent=false end
   if not s.coldInside then
    if not s.coldInsideSpent and share and share>=K.coldInsideShare and total>=K.coldInsideTurnMin and (dist or 0)<=max(K.coldInsideAheadMin,a.speed*K.coldInsideTime) and a.kmh>=K.coldInsideFromKmh then
-    s.coldInside=true; s.coldInsideSince=now; s.coldInsideLimit=max(a.kmh,K.coldInsideKmh)
+    local limitKmh=K.coldInsideKmh+(K.coldInsideBoldKmh-K.coldInsideKmh)*bold
+    s.coldInside=true; s.coldInsideSince=now; s.coldInsideLimit=max(a.kmh,limitKmh)
     e.stats.coldInside=(e.stats.coldInside or 0)+1
-    U.log(e.log,now,'INFO',string.format('premier tour: %s a l interieur d un virage rapide (%+.2f), leve le pied (%.0f -> %.0f km/h, virage a %.0f m)',a.name,share,a.kmh,K.coldInsideKmh,dist or 0),i)
+    U.log(e.log,now,'INFO',string.format('premier tour: %s a l interieur d un virage rapide (%+.2f), leve le pied (%.0f -> %.0f km/h, virage a %.0f m)',a.name,share,a.kmh,limitKmh,dist or 0),i)
    end
   elseif not (share and share>=K.coldInsideRelease) or now-s.coldInsideSince>=K.coldInsideMax then
    s.coldInside=false; s.coldInsideLimit=nil; s.coldInsideSpent=share~=nil and share>=K.coldInsideRelease
@@ -1561,7 +1731,8 @@ function M.coldInsideCap(e,i,s,now,dt)
   end
  end
  if not s.coldInside then return nil end
- s.coldInsideLimit=U.approach(max(s.coldInsideLimit or a.kmh,K.coldInsideKmh),K.coldInsideKmh,K.coldInsideDecel*(dt or 0))
+ local target=K.coldInsideKmh+(K.coldInsideBoldKmh-K.coldInsideKmh)*bold -- 2.1.0 : selon l'audace du départ
+ s.coldInsideLimit=U.approach(max(s.coldInsideLimit or a.kmh,target),target,K.coldInsideDecel*(dt or 0))
  return s.coldInsideLimit
 end
 -- Beta 1.62 : fonctions rarement appelées par M.step, regroupées pour rester loin de la limite de 60 upvalues de LuaJIT.
@@ -1692,7 +1863,7 @@ local H={lineApart=lineApart,launchMapFresh=launchMapFresh,towTooEarly=towTooEar
 function M.step(e,i,dt,now)
  local frame=e.frame; local a=frame.cars[i]; local s=e.states[i]; local cmd=e.commands[i]
  local p,g,profile=e.run,e.runtimeG,e.profile; local row=e.perception.rows[i]
- cmd.active=false; cmd.towPush=0; a.wet=s.wxWet or frame.wet -- Beta 1.61 : s.wxWet (src/wx.lua), champ absent : humidité de la piste
+ cmd.active=false; cmd.towPush=0; cmd.launchGrip=1; a.wet=s.wxWet or frame.wet -- Beta 1.61 : s.wxWet (src/wx.lua), champ absent : humidité de la piste
  if a.player then return end -- État du joueur tenu par le moteur pour sa carte d'allure.
  if not a.valid or not a.control or a.pit or a.offtrack or a.finished or a.safetyCar or s.excluded or s.disqualified or s.retired or now<s.errorUntil then
   if a.pit then s.pitBefore=true end
@@ -1989,6 +2160,12 @@ function M.step(e,i,dt,now)
  for j=1,row.count do local r=row.neighbors[j]; if r.alongside and abs(r.lat)>=K.nearLine and abs(r.lat)<=g.occLatMax then s.alongside=true; break end end
  local level,aggression,caution=baseModifiers(s,p,now,a)
  s.baseCaution=caution; s.baseAggression=aggression
+ -- 2.1.0u (décision du pilote du 10 décembre : « peloton au niveau du meilleur ») : niveau de base le plus haut du
+ -- plateau, relevé image par image (image précédente), pour le départ agressif (s.rushFree, plus bas).
+ if profile=='C' then
+  if e.rushTopAt~=now then e.rushTop=e.rushTopAcc or 0; e.rushTopAcc=0; e.rushTopAt=now end
+  e.rushTopAcc=max(e.rushTopAcc,level); s.rushBase=level
+ end
  -- Beta 1.60 (bus des modificateurs) : humeur de l'IA (src/mood.lua), après la base : les protections existantes la
  -- bornent toujours. Champ absent : neutre (x*1 est exact).
  aggression=aggression*(s.moodAggr or 1); caution=caution*(s.moodCaution or 1)
@@ -1999,12 +2176,48 @@ function M.step(e,i,dt,now)
  cmd.active=true; cmd.brake=0
  -- Premier tour 1.63 (Spa du 13 novembre, « prudents mais très rapides, aucun ralentissement ») : la phase de départ
  -- (dépassements, défense, prudence de départ) ne dure que le lancement, K.startWindowMax s au plus après l'attente.
- local startWin=p.startDelay+min(p.startRelax,K.startWindowMax)
+ -- 2.1.0 : départ rapide : fenêtre sans dépassement raccourcie (src/config.lua M.startRush).
+ local rush=profile=='C' and C.startRush(p) or 0
+ local startWin=p.startDelay+min(p.startRelax,K.startWindowMax*(1-K.rushWindowCut*rush))
  -- 2.0.4 (pilote, Monza, 18 novembre 09:45 : sur le chemin de la grille après le tour de formation, dépassements,
  -- défenses et « voiture lente devant » : une IA arrêtée 2 m à côté de sa place, encore décalée par son dépassement) :
  -- formation de la grille et feux d'un départ arrêté comptés dans la phase de départ (rien de tout cela avant l'extinction).
  local gridPhase=e.incidents.standing=='grid' or e.incidents.standing=='lights'
- local startPhase=profile=='C' and (elapsed<startWin or gridPhase)
+ -- 2.1.0 (décisions du pilote du 10 décembre) : départ agressif, arrêté : adhérence en plus de la ligne jusqu'à
+ -- K.launchEndKmh km/h, au premier freinage ou au plus K.launchGripMax s, rendue en K.launchGripFade s (src/applier.lua).
+ -- 2.1.0r : adresse de l'IA (s.launchSkill, tirée par src/antics.lua ; sans « Départs réalistes » : pleine en agressif,
+ -- moyenne en doux) ; freinage compté seulement lancé (frein tenu sur la grille : avant, adhérence rendue à 0 km/h).
+ local soft=profile=='C' and C.startSoft(p) or 0
+ s.softStyle=soft>0
+ -- 2.0.9 (relecture) : départ arrêté seulement (feu vert sans tour de formation, ou extinction des feux après lui) ;
+ -- avant, le tour de formation et un départ lancé de repli recevaient l'adhérence, le niveau et le déboîtement.
+ local standing=frame.started and e.launchStanding==true
+ if (rush>0 or soft>0) and standing and elapsed>=0 and elapsed<K.launchGripMax+K.launchGripFade then
+  -- 2.1.0s (essai du pilote : adhérence rendue à 55 km/h, freinage dans le trafic) : rendue à 100 km/h, près du premier
+  -- point de freinage (K.rushBrakeLead s) ou à K.launchGripMax s ; jamais pour un freinage dans le trafic.
+  if not s.lgEnd and (a.kmh>=K.launchEndKmh or M.nextPointNear(e,s,a,frame,now,K.rushBrakeLead) or elapsed>=K.launchGripMax) then s.lgEnd=elapsed; s.lgKmh=a.kmh end
+  local lg=s.lgEnd and U.clamp(1-(elapsed-s.lgEnd)/K.launchGripFade,0,1) or 1
+  local skill=s.launchSkill or (rush>0 and 1 or 0.5)
+  local grip=rush>0 and K.launchGripPct*(K.launchGripMinShare+(1-K.launchGripMinShare)*skill) or -K.softGripCut*(1-skill)
+  cmd.launchGrip=1+grip*lg
+  if not s.lgLogged and s.lgEnd then s.lgLogged=true; U.log(e.log,now,'INFO',string.format('depart %s: %s, adresse %.2f, adherence %+.0f %% rendue a %.0f km/h apres %.1f s',rush>0 and 'agressif' or 'doux',a.name or '?',skill,grip*100,s.lgKmh or a.kmh,s.lgEnd),i) end
+ else s.lgEnd=nil; s.lgLogged=nil end
+ -- 2.1.0r (audit du départ) : premier freinage gardé pour tout le départ (s.launchBraked) ; avant, s.startBraked remis à
+ -- false à la fin de la fenêtre raccourcie rouvrait l'interdiction jusqu'à la fenêtre entière.
+ -- 2.1.0s : départ agressif, pleine accélération jusqu'au premier virage (s.rushFree ; voir src/config.lua rushCaution).
+ -- 2.0.9 (relecture) : remis à zéro aussi à chaque nouveau départ (clé), même si aucune image ne tombe sous 0,05 s.
+ local startKey=(e.startedAt or 0)+(e.launchAt or 0)
+ if not frame.started or elapsed<0.05 or s.startKey~=startKey then s.startKey=startKey; s.launchBraked=nil; s.rushDone=nil; s.rushSawFl=nil end
+ -- 2.1.0v : même fenêtre pour les trois départs : s.startFree (agressif et normal : radar sans lever côté libre),
+ -- s.rushFree (agressif : niveau, prudence, agressivité), s.softFree (doux : prudence, radar plus tôt, sans déboîtement).
+ s.rushFree=false; s.startFree=false; s.softFree=false
+ local normal=profile=='C' and C.startNormal(p) or 0
+ if (rush>0 or normal>0 or soft>0) and standing and not s.rushDone and elapsed>=0 then
+  if (s.flW or 0)>0 then s.rushSawFl=true end
+  if elapsed>=K.sdMax or M.nextPointNear(e,s,a,frame,now,K.rushBrakeLead) or s.rushSawFl and (s.flW or 0)==0 then s.rushDone=true
+  else s.startFree=soft==0; s.rushFree=rush>0; s.softFree=soft>0 end
+ end
+ local startPhase=profile=='C' and (elapsed<startWin or gridPhase or rush>0 and frame.started and not s.launchBraked and elapsed<p.startDelay+min(p.startRelax,K.startWindowMax))
  -- Beta 1.42 AERO : air sale (sillage en virage) et urgence des derniers tours (agressivité, défense).
  -- Beta 1.47 : premier tour attentif (src/firstlap.lua, poids s.flW) : ni air sale, ni urgence, ni aspiration cassée,
  -- ni défense ; dépassement en vraie ligne droite seulement, évitement d'une voiture arrêtée ou très lente seulement.
@@ -2409,6 +2622,17 @@ function M.step(e,i,dt,now)
     elseif passStates[s.state] then
      if s.yellow and not s.alongside and s.state~='OVT_OUT' and not yellowPassOk(e,s,frame,s.target,p,now) then transition(e,s,'OVT_OUT','abort_yellow',now) end
      desired=s.targetSide*p.overtakeOffset*(K.cornerAmpMin+(1-K.cornerAmpMin)*a.corner)
+     -- 2.1.0s (K.passToEdge) : au moins à côté de la voiture visée (sa place mesurée + largeurs / 2 + K.passClear m),
+     -- jusqu'au bord (M.reachable) ; jamais moins qu'avant.
+     if K.passToEdge and target and s.targetSide~=0 and (a.leftWidth or 0)>0 and (a.rightWidth or 0)>0 and g.offsetSign~=0 then
+      local yMe=a.splineLatValid and a.splineLat or s.offset*M.dodgeWidth(a,s.offset,g,0)
+      local b=frame.cars[s.target]
+      local need=(yMe-target.lat)+s.targetSide*(((b and b.width) or a.width)*0.5+a.width*0.5+K.passClear)
+      if need*s.targetSide>0 then
+       local w=M.dodgeWidth(a,need,g,0)
+       if w and w>0 and abs(need/w)>abs(desired) then desired=U.clamp(need/w,-1,1) end
+      end
+     end
      -- Affinage 1.63 w2 (Monza, session 2 : un « reussi » compté alors que la cible entrait dans la voie des stands) : cible
      -- entrée aux stands : fin « cible aux stands », jamais une réussite.
      if target and s.state~='OVT_OUT' and frame.cars[s.target] and frame.cars[s.target].pit then transition(e,s,'OVT_OUT','target_pit',now) end
@@ -3361,7 +3585,7 @@ function M.step(e,i,dt,now)
   -- en attente d'un vrai freinage de l'IA qui l'a posé (H.startPackJudge) ; s.startOwn : freinage libre de la voiture
   -- elle-même ; s.startPackFrom : lancement fini par ce seul premier freinage du peloton (numéro e.startPackGen).
   if freeBrake and a.kmh>=K.startBrakeKmh then
-   s.startBraked=true; s.startOwn=true
+   s.startBraked=true; s.startOwn=true; s.launchBraked=true
    if e.startPackKey~=key and a.splineValid then
     e.startPackKey=key; e.startPackSpline=a.spline; e.startPackGen=(e.startPackGen or 0)+1
     e.startPackPend=K.startPackReal==true and e.launchStanding==true; e.startPackOwner=i; e.startPackKmh=a.kmh; e.startPackMin=a.kmh; e.startPackOff=0
@@ -3370,7 +3594,7 @@ function M.step(e,i,dt,now)
   if e.startPackPend and e.startPackOwner==i and e.startPackKey==key then H.startPackJudge(e,s,a,ownBrake,frame,now,i,dt) end
   local ahead=e.startPackKey==key and e.startPackSpline~=nil and a.splineValid and frame.length>0
    and ((e.startPackSpline-a.spline)%1)*frame.length<=a.speed*K.startAnticipate
-  if ahead then s.startBraked=true end
+  if ahead then s.startBraked=true; s.launchBraked=true end
   if ahead and not s.startOwn then s.startPackFrom=e.startPackGen end
   s.startAhead=ahead
   local wanted=(s.startBraked or freeBrake or s.startYawTime>=K.startYawHold) and 1 or 0
@@ -3416,9 +3640,19 @@ function M.step(e,i,dt,now)
    local np=FirstLap.nextPoint(e.fl,a,frame.length); straightFree=np<math.huge and np>=max(a.speed,K.firstLapSpeedMin)*K.overlapYieldBrakeLead
   end
   -- Beta 1.50 : en ligne droite du départ et du premier tour, ni prudence de suivi (aspiration, voiture collée).
-  if not launch and not straightRun and not passFree and not straightFree then
-   caution=caution*U.lerp(K.followCaution,1,(front.gap-K.followMinGap)/K.followGapRange)*s.persona.brakeMargin
-   if front.ttc<K.followTTC then caution=caution*K.followTTCMult end
+  -- 2.1.0s (K.raceNoLift) : un côté libre jusqu'au bord : pas de prudence de suivi (l'IA garde 100 % et déboîte).
+  -- 2.0.9 (tests complets : verrous LOCK_BRAKING_DIVE_163 et LOCK_PUSH_BRAKE_IN_FILE_208, tirés de vrais contacts) : jamais
+  -- en freinage ni à moins de K.overlapYieldBrakeLead s du point de freinage (garder le pied concerne l'accélérateur ; en
+  -- freinage, la prudence règle la distance de freinage derrière la voiture de devant).
+  local sideOpen=K.raceNoLift and profile=='C' and frame.started and not s.yellow and not e.incidents.neutral and not e.incidents.red
+   and ownBrake<=K.ruleBrake and not M.nextPointNear(e,s,a,frame,now,K.overlapYieldBrakeLead) and M.sideOpen(row,a,g,s)
+  if not launch and not straightRun and not passFree and not straightFree and not sideOpen then
+   -- 2.1.0 : départ rapide : au tour 1, premier virage imposé passé, part de la prudence de suivi retirée.
+   local keep=1
+   if rush>0 and not firstLap and (a.lap or 0)<1+(e.lapBase and e.lapBase[i] or 0) then keep=1-K.rushFollowCut*rush end
+   local fc=U.lerp(K.followCaution,1,(front.gap-K.followMinGap)/K.followGapRange)*s.persona.brakeMargin
+   caution=caution*(1+(fc-1)*keep)
+   if front.ttc<K.followTTC then caution=caution*(1+(K.followTTCMult-1)*keep) end
   end
   if p.slipstreamEnabled and (a.cornerYaw or a.corner)>=K.slipCorner and a.kmh>K.slipSpeed then s.slipTime=s.slipTime+dt; if s.slipTime>K.slipTime then caution=min(caution,max(K.slipCautionMin,caution*K.slipCaution)) end else s.slipTime=0 end
   if profile=='C' and front.index==frame.player and front.gap<K.playerFollowGap then caution=caution*K.playerCaution end
@@ -3459,8 +3693,9 @@ function M.step(e,i,dt,now)
   -- tour bouclé (compteur d'AC des tours terminés).
   if K.towPushAccel and K.towPushAccel>0 and profile=='C' and not starting and not firstLap and not s.yellow and not e.incidents.neutral and not e.incidents.red
    and not yieldStates[s.state] and s.state~='AVOID' and s.state~='CALM' -- 2.0.8 (relecture G)
-   and a.lapValid and (a.lap or 0)>=1
-   and (e.lapBase==nil or (a.lap or 0)>=1+(e.lapBase[i] or 0)) -- 2.0.8 (relecture B) : tour de formation de l'app compté par AC
+   -- 2.1.0 : départ rapide : aussi au tour 1, premier virage imposé passé (poussée à proportion).
+   and (rush>0 and not firstLap or a.lapValid and (a.lap or 0)>=1
+   and (e.lapBase==nil or (a.lap or 0)>=1+(e.lapBase[i] or 0))) -- 2.0.8 (relecture B) : tour de formation de l'app compté par AC
    and a.corner>=K.passCornerC and a.kmh>K.towBoostSpeed and tbAhead and ownBrake<=K.ruleBrake and a.brake<=K.ruleBrake
    and front.gap>=(K.towPushMin or K.towBoostMin) and front.gap<=(K.towPushRange or K.towBoostRange) and abs(front.lat)<=K.towLat and (front.long or 1)>0 then
    local fc=frame.cars[front.index]
@@ -3468,6 +3703,7 @@ function M.step(e,i,dt,now)
     -- 2.0.8-test2h15 (décision du pilote du 7 décembre) : portée propre K.towPushRange m (avant : K.towBoostRange).
     local range=K.towPushRange or K.towBoostRange
     towPush=K.towPushAccel*U.clamp((range-front.gap)/(range-K.towPushFull),0,1)
+    if rush>0 and (a.lap or 0)<1+(e.lapBase and e.lapBase[i] or 0) then towPush=towPush*rush end
     if towPush>0 then s.towPushAt=now; s.towPushLast=towPush; s.towPushFront=front.index end
    end
   end
@@ -3521,9 +3757,16 @@ function M.step(e,i,dt,now)
   s.flApproach=approach
   s.flCare=U.approach(s.flCare or 0,approach and 1 or 0,(approach and K.firstLapCareRise or K.firstLapCareFall)*dt)
   -- Montée douce (K.firstLapCareRise par seconde) : jamais un saut de prudence qui ferait freiner tout le peloton.
+  -- 2.1.0 (décision du pilote du 10 décembre) : prudences de suivi et d'anticipation selon l'agressivité du départ
+  -- (valeurs d'avant au départ prudent et par défaut).
+  local bold=C.startBoldness(e.run)
+  local followCaution=K.firstLapFollowCaution+(K.firstLapFollowCautionBold-K.firstLapFollowCaution)*bold
+  local brakeCaution=K.firstLapBrakeCaution+(K.firstLapBrakeCautionBold-K.firstLapBrakeCaution)*bold
+  -- Départ rapide : de là vers ×1,00 (premier virage imposé et radar gardés).
+  followCaution=followCaution+(1-followCaution)*rush; brakeCaution=brakeCaution+(1-brakeCaution)*rush
   local timeFactor=1
-  if close and not launch and not straightRun then timeFactor=U.lerp(K.firstLapFollowCaution,1,U.clamp((FirstLap.headway(front.gap,a.speed)-K.firstLapGapMin)/(K.firstLapGapTime-K.firstLapGapMin),0,1)) end
-  local wantedFactor=max(timeFactor,U.lerp(1,K.firstLapBrakeCaution,s.flCare))
+  if close and not launch and not straightRun then timeFactor=U.lerp(followCaution,1,U.clamp((FirstLap.headway(front.gap,a.speed)-K.firstLapGapMin)/(K.firstLapGapTime-K.firstLapGapMin),0,1)) end
+  local wantedFactor=max(timeFactor,U.lerp(1,brakeCaution,s.flCare))
   s.flFactor=U.approach(s.flFactor or 1,wantedFactor,(wantedFactor>(s.flFactor or 1) and K.firstLapCareRise or K.firstLapCareFall)*dt)
   caution=caution*U.lerp(1,s.flFactor,s.flW)
  end
@@ -3575,13 +3818,18 @@ function M.step(e,i,dt,now)
    end
   end
   s.radarLatFrame=now
+  if close and s.softFree then closeTTC=closeTTC/(1+K.softRadarLead) end -- 2.1.0v : départ doux, radar plus tôt
   if close then s.radarTTC=closeTTC; s.radarSa=close.sa; s.radarIndex=close.index end
   if close then
    -- Relecture 1.62 (S1) : avertissement visant la cible déjà écartée de l'attaquant : couvert par son plafond ; toute
    -- autre voiture garde l'avertissement.
  -- Premier tour 1.63 : au départ et au premier tour, jamais de prudence d'avertissement (l'IA d'AC freine déjà pour la
    -- voiture devant ; ajoutée à tout le peloton, elle créait l'accordéon du premier virage).
-   if closeTTC<K.radarWarnTTC and not launch and not straightRun and not starting and not firstLap and not (passFree and close.index==s.target) and not (s.closeIn and front and close.index==front.index) and not (now<(s.exitPassUntil or -math.huge) and close.index==s.target) then caution=caution*U.lerp(K.radarCaution,1,closeTTC/K.radarWarnTTC) end
+   local noLift=K.raceNoLift and profile=='C' and not s.yellow and not e.incidents.neutral and not e.incidents.red
+    and ownBrake<=K.ruleBrake and not M.nextPointNear(e,s,a,frame,now,K.overlapYieldBrakeLead) -- 2.0.9 : jamais en freinage
+   local warnTTC=noLift and K.raceWarnTTC or K.radarWarnTTC
+   -- 2.0.9 (relecture) : côté libre jusqu'au bord : aucune prudence d'alerte (avant : appliquée à 1,5 s même côté libre).
+   if closeTTC<warnTTC and not (noLift and M.sideOpen(row,a,g,s)) and not launch and not straightRun and not starting and not firstLap and not (passFree and close.index==s.target) and not (s.closeIn and front and close.index==front.index) and not (now<(s.exitPassUntil or -math.huge) and close.index==s.target) then caution=caution*U.lerp(K.radarCaution,1,closeTTC/warnTTC) end
    -- Affinage 1.62 : envol manqué devant : réaction au seuil ordinaire (K.radarTTC), pas à celui du lancement.
    -- Premier tour 1.63 : au départ et au premier tour, le radar n'agit qu'en vrai garde-fou (contact à moins de
    -- K.flGuardTTC s), sauf voiture collée devant (moins de K.flZoneGap m : frein dosé de la zone de freinage, lot 3) et
@@ -3618,6 +3866,7 @@ function M.step(e,i,dt,now)
    if now<(s.exitPassUntil or -math.huge) and close.index==s.target then radarThr=min(radarThr,K.exitPassRadarTTC) end
    if closeTTC<radarThr then
     radarTarget=U.clamp(close.sa/3.6/K.brakeGain,K.radarMinBrake,aheadEarly and K.radarAheadBrakeMax or K.radarBrakeMax)
+    local rushThrottle=cmd.throttleLimit -- 2.1.0u : rendu si le départ agressif garde le pied (plus bas)
     -- Beta 1.47 : départ, avant le premier freinage : freinage plafonné à K.radarStartBrakeMax ; voiture collée derrière
     -- (voir K.radarStartFollowTime et K.radarStartFollowMin ci-dessous) : lever de pied seulement, sans frein (un coup de frein en pleine ligne droite
     -- lançait la chaîne de chocs par l'arrière : 51 freinages radar dans les 10 premières secondes à Monza).
@@ -3661,10 +3910,18 @@ function M.step(e,i,dt,now)
      elseif closeTTC>=K.firstLapLastTTC then radarTarget=min(radarTarget,K.radarStartBrakeMax) end
      if not lift and s.radarBrake==0 then e.stats.flBrake=(e.stats.flBrake or 0)+1 end
     end
-    if launch and s.radarBrake==0 and not lift and not straightHold then e.startRadar=(e.startRadar or 0)+1 end
+    -- 2.1.0u (pilote : « ils ne relâchent que s'ils ne peuvent pas se décaler ou s'ils risquent un accident ») : départ
+    -- agressif (s.rushFree) : un côté libre jusqu'au bord et contact à plus de K.flGuardTTC s : ni levée ni frein du
+    -- radar, l'IA garde 100 % et déboîte (startDodge).
+    -- 2.0.9 (relecture) : jamais derrière un envol manqué, devant un vrai obstacle (rapprochement d'au moins
+    -- K.radarStraightObstacleKmh km/h) ni derrière une voiture à moins de K.flZoneGap m ; jamais sous drapeau ni en évitement.
+    local rushKeep=s.startFree and (lift or radarTarget>0) and closeTTC>=K.flGuardTTC and close.sa<K.radarStraightObstacleKmh and close.gap>=K.flZoneGap
+     and not H.bogging(e,close.index,now) and not s.yellow and not e.incidents.neutral and not e.incidents.red and s.state~='AVOID' and M.sideOpen(row,a,g,s)
+    if rushKeep then lift=false; radarTarget=0; cmd.throttleLimit=rushThrottle; e.stats.rushKeep=(e.stats.rushKeep or 0)+dt end
+    if launch and s.radarBrake==0 and not lift and not straightHold and not rushKeep then e.startRadar=(e.startRadar or 0)+1 end
     -- Levers de pied du départ comptés (au plus un par voiture et par seconde) pour le bilan du journal.
     if lift and (now>=(s.startLiftAt or -math.huge) or s.startLiftAt-now>1) then s.startLiftAt=now+1; e.startLift=(e.startLift or 0)+1; if firstLap then e.stats.flLift=(e.stats.flLift or 0)+1 end end
-    if not straightHold and s.radarBrake==0 and (now>=s.radarLogAt or s.radarLogAt-now>K.radarLogPeriod) then
+    if not straightHold and not rushKeep and s.radarBrake==0 and (now>=s.radarLogAt or s.radarLogAt-now>K.radarLogPeriod) then
      s.radarLogAt=now+K.radarLogPeriod
      -- Raison d'une levée de pied ou d'un frein du départ et du premier tour, dite au journal (audit des départs réels).
      -- Beta 1.52 : calculée seulement quand la ligne est écrite.
@@ -3690,10 +3947,19 @@ function M.step(e,i,dt,now)
   s.laneActive=false
   s.filesOn=K.startFiles and p.firstLapCare==true and (not frame.started or elapsed<K.startFilesMax)
   if s.state~='AVOID' then desired=(p.startLaneHold or s.filesOn) and H.laneHold(e,s,a,row,g,frame,now,i) or 0 end
+  -- 2.1.0s : déboîtement au départ arrêté (startDodge), par-dessus le maintien de ligne.
+  if s.state~='AVOID' and frame.started and e.launchStanding==true then local dodge=M.startDodge(e,s,a,row,g,frame,now,i,elapsed,ownBrake); if dodge then desired=dodge end end
  -- Affinage 2.0.2 : deux files tenues au-delà de la fenêtre de départ, jusqu'au premier freinage (au plus
  -- K.startFilesMax s), seulement en conduite ordinaire (jamais pendant un dépassement, une cession ou un évitement).
- elseif profile=='C' and K.startFiles and s.laneActive and s.filesOn and elapsed<K.startFilesMax and (s.state=='DRIVE' or s.state=='IDLE' or s.state=='CALM') then
+ elseif profile=='C' and K.startFiles and s.laneActive and s.filesOn and not s.sdOn and elapsed<K.startFilesMax and (s.state=='DRIVE' or s.state=='IDLE' or s.state=='CALM') then
   desired=H.laneHold(e,s,a,row,g,frame,now,i)
+ elseif profile=='C' and s.sdOn and s.state~='AVOID' then
+  local dodge=M.startDodge(e,s,a,row,g,frame,now,i,elapsed,ownBrake); desired=dodge or (s.laneActive and s.lane) or desired
+ -- 2.1.0u (journal du pilote : aucun déboîtement, cherché seulement dans la fenêtre de départ) : cherché aussi après,
+ -- jusqu'au premier point de freinage (s.sdPast) ou K.sdMax s, en conduite ordinaire seulement.
+ elseif profile=='C' and frame.started and e.launchStanding==true and elapsed<K.sdMax and not s.sdPast and (s.state=='DRIVE' or s.state=='IDLE' or s.state=='CALM') then
+  local dodge=M.startDodge(e,s,a,row,g,frame,now,i,elapsed,ownBrake)
+  if dodge then desired=dodge elseif not s.sdOn and (s.lane~=0 or s.laneActive) then s.lane=0; s.laneActive=false end
  elseif s.lane~=0 or s.laneActive then s.lane=0; s.laneActive=false
  end
  -- Beta 1.47 : premier tour attentif : agressivité au plus K.firstLapAggr de la base.
@@ -3722,7 +3988,8 @@ function M.step(e,i,dt,now)
  -- Beta 1.62 (« sans freiner sur la trajectoire ») : drapeau bleu en attente : léger lever de pied en ligne droite
  -- seulement, jamais dans le virage ni au freinage.
  if s.bluePending and a.corner>=p.cornerMin and ownBrake<=K.ruleBrake then level=level*K.lapCornerLevel end
- if s.alongside and s.state~='AVOID' then aggression=p.section_general and p.aggressionPct/100*K.maxAggression or a.baseAggression or a.aiAggression; desired=s.offset; if passStates[s.state] then caution=caution*K.alongsideCaution end end
+ -- 2.1.0s : déboîtement au départ : une voisine à hauteur ne fige pas la ligne si le côté visé est libre.
+ if s.alongside and s.state~='AVOID' and not (s.sdOn and sideFree(row,s.sdSide)) then aggression=s.manual and M.aggrNative(s.manual.ag) or p.section_general and M.aggrNative(p.aggressionPct) or a.baseAggression or a.aiAggression; desired=s.offset; if passStates[s.state] then caution=caution*K.alongsideCaution end end
  -- Beta 1.62 (journée circuit : « ne jamais coller ») : IA qui ne double pas, à moins de K.jFollowTime s derrière la
  -- voiture de devant : prudence × K.jFollowCaution, l'écart se rouvre au lieu de rester au pare-chocs.
  if profile=='J' and front and front.long>0 and front.gap>=0 and not passStates[s.state] and front.gap<max(a.speed,1)*K.jFollowTime then caution=caution*K.jFollowCaution end
@@ -4083,8 +4350,27 @@ function M.step(e,i,dt,now)
   local rb=row.back>0 and row.neighbors[row.back] or nil
   if rb and rb.gap>=0 and rb.gap<K.yellowRearWatch and rb.sa>=K.yellowRearSa and not frame.cars[rb.index].player then levelTau=K.modulatorTau end
  end
+ -- 2.1.0u : départ agressif : peloton au niveau du meilleur (rapport niveau le plus haut / niveau de base de l'IA).
+ -- 2.0.9 (relecture) : départs agressif et normal jamais sous drapeau jaune, neutralisation, drapeau rouge ni évitement.
+ local startOk=not s.yellow and not e.incidents.neutral and not e.incidents.red and s.state~='AVOID'
+ if s.rushFree and startOk and (s.rushBase or 0)>0 and (e.rushTop or 0)>0 then level=level*max(1,e.rushTop/s.rushBase)*(1+K.rushLevelAdd) end
+ if s.rushFree then e.rushTopMax=max(e.rushTopMax or 0,e.rushTop or 0) end
  cmd.level=U.ema(cmd.level,U.clamp(level,K.minNativeLevel,K.nativeLevelMax),dt,levelTau)
- cmd.aggression=U.ema(cmd.aggression,U.clamp(aggression,0,K.maxAggression),dt,aggression<cmd.aggression and protect and K.fastModulatorTau or tau)
+ -- 2.1.0 : réglage au-delà de 100 % (jusqu'à 105 %) : plafond relevé jusqu'à K.aggrCeil ; 100 % et moins : inchangé.
+ -- Départ agressif : borne relevée à K.rushAggrMax au tour 1 (2.0.9 : jamais plus bas que celle du réglage).
+ local pct=s.manual and s.manual.ag or p.section_general and p.aggressionPct or 0
+ local aggrMax=max(K.maxAggression,M.aggrNative(pct))
+ if rush>0 and (frame.cars[i].lap or 0)<1+(e.lapBase and e.lapBase[i] or 0) then aggrMax=max(aggrMax,K.rushAggrMax) end
+ if s.softFree then caution=caution*(1+K.softCautionAdd) end
+ -- 2.1.0w : départ normal, un peu plus franc dans la même fenêtre (sauf danger au radar, comme l'agressif). 2.0.9 (tests
+ -- complets, FIRST_LAP_LAP2_UNCHANGED_147) : jamais pendant le premier tour attentif (réglage coché : son plafond gagne).
+ if s.startFree and startOk and not s.rushFree and not ((s.radarBrake or 0)>0) and not firstLap then caution=caution*(1-K.normalCautionCut); aggression=aggression*(1+K.normalAggrAdd) end
+ if s.rushFree and startOk then
+  local front=row.front>0 and row.neighbors[row.front] or nil
+  local danger=(s.radarBrake or 0)>0 or front and front.ttc<K.flGuardTTC
+  if not danger then caution=min(caution,K.rushCaution); aggression=max(aggression,aggrMax) end
+ end
+ cmd.aggression=U.ema(cmd.aggression,U.clamp(aggression,0,aggrMax),dt,aggression<cmd.aggression and protect and K.fastModulatorTau or tau)
  cmd.caution=U.ema(cmd.caution,U.clamp(caution,K.minCaution,K.maxCaution),dt,caution>cmd.caution and (protect or now-(s.closeInOffAt or -math.huge)<=K.closeInReleaseTime) and K.fastModulatorTau or tau)
  -- Affinage 1.63 w3 (session 4) : fin du rapprochement : prudence de suivi rendue d'un coup (pas de remontée lissée).
  if s.closeInOffAt==now and caution>cmd.caution then cmd.caution=U.clamp(caution,K.minCaution,K.maxCaution) end

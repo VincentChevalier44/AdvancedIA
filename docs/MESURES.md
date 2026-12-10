@@ -2,13 +2,13 @@
 
 Released version: Beta 2.0.8.1. All strict PDR criteria accepted: **no**, open points below. These results are not a guarantee of in-game FPS.
 
-- Catalogue and checks: **1880/1880**, including the 78 PDR situations and the 10,000-step fuzz.
+- Catalogue and checks: **1844/1844**, including the 78 PDR situations and the 10,000-step fuzz.
 - Integration: **255 cases**, status True.
-- Linter: 78 files, status True.
+- Linter: 77 files, status True.
 - Soak: 1,728,000 frames, 8 simulated hours, 40 AI, 0 errors.
-- Memory after collection: 13410.3 to 15725.3 KiB; drift 2315.0 KiB after the bench warm-up phase.
-- Strict bench memory criterion (<256 KiB over the whole window): **False**. Drift during the last hour: **69.1 KiB**. The total variation is kept even when the last hour is more stable.
-- Core at 30 AI: mean **0.490 ms**, P99 **0.858 ms**, raw maximum **6.493 ms** over 30,000 frames.
+- Memory after collection: 9803.3 to 21047.0 KiB; drift 11243.7 KiB after the bench warm-up phase.
+- Strict bench memory criterion (<256 KiB over the whole window): **False**. Drift during the last hour: **176.6 KiB**. The total variation is kept even when the last hour is more stable.
+- Core at 30 AI: mean **0.586 ms**, P99 **0.810 ms**, raw maximum **1.443 ms** over 30,000 frames.
 - Mean <0.3 ms: **False**. Maximum <1 ms: **False**.
 
 The maximum is not filtered. This benchmark includes neither the real SDK nor the UI. The kinematic tests do not certify the physical driving.
@@ -17,9 +17,9 @@ Comparison with Beta 2.0.8: same load (track day, multi-class, weather), 30,000 
 
 | AI | Mean Beta 2.0.8 / Beta 2.0.8.1 (ms) | P99 Beta 2.0.8 / Beta 2.0.8.1 (ms) | Raw peak Beta 2.0.8 / Beta 2.0.8.1 (ms) |
 |---|---|---|---|
-| 9 | 0.123 / 0.133 | 0.503 / 0.432 | 2.599 / 6.012 |
-| 30 | 0.510 / 0.638 | 1.062 / 1.274 | 4.298 / 6.812 |
-| 60 | 1.580 / 1.634 | 2.796 / 3.173 | 6.818 / 9.795 |
+| 9 | 0.123 / 0.120 | 0.503 / 0.647 | 2.599 / 2.458 |
+| 30 | 0.510 / 0.520 | 1.062 / 0.863 | 4.298 / 1.699 |
+| 60 | 1.580 / 1.652 | 2.796 / 2.605 | 6.818 / 11.083 |
 
 Run-to-run variability (10 to 40%) forbids turning these figures into a guaranteed FPS gain. The separate benchmark and the one after the soak have different VM histories and are shown separately.
 

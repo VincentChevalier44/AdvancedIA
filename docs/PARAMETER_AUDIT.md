@@ -85,7 +85,7 @@ Defaults per profile: J / P / Q / C / H (Track day, Practice, Qualifying, Race, 
 | lateral | `rampAccel` — Lateral acceleration | 0.5 to 4 | 1.5 / 1.5 / 1.5 / 2 / 1.5 | src/director.lua |
 | lateral | `lowPassTau` — Lateral smoothing (s) | 0.05 to 1 | 0.25 / 0.25 / 0.25 / 0.2 / 0.25 | src/director.lua |
 | lateral | `maxSideOffset` — Maximum offset | 0.3 to 0.95 | 0.85 / 0.85 / 0.85 / 0.8 / 0.85 | src/director.lua |
-| lateral | `cornerMin` — Straight threshold | 0 to 1 | 0.35 / 0.35 / 0.35 / 0.5 / 0.35 | src/blame.lua, src/director.lua, src/engine.lua, src/mood.lua, src/priority.lua, src/rear.lua, src/traffic.lua |
+| lateral | `cornerMin` — Straight threshold | 0 to 1 | 0.35 / 0.35 / 0.35 / 0.5 / 0.35 | src/blame.lua, src/director.lua, src/mood.lua, src/priority.lua, src/rear.lua, src/traffic.lua |
 | lateral | `cornerYawRef` — Yaw rate reference (rad/s) | 0.2 to 1.2 | 0.5 / 0.5 / 0.5 / 0.5 / 0.5 | src/blame.lua, src/director.lua, src/engine.lua |
 | lateral | `lateralCooldown` — Pause between direction changes (s) | 0.3 to 5 | 1.2 / 1.2 / 1.2 / 1 / 1.2 | src/director.lua |
 | lateral | `emergencyReleaseFactor` — Release factor | 1 to 4 | 2 / 2 / 2 / 2 / 2 | src/director.lua |
@@ -320,7 +320,6 @@ Shared by every profile (sidebar **Global options** and **Overlay**, header, pre
 | `updateCheck` | true | boolean | AdvancedIA.lua, src/ui.lua |
 | `useBrakeAssist` | true | boolean | src/applier.lua, src/director.lua, src/engine.lua |
 | `useGripBoost` | false | boolean | src/applier.lua, src/caps.lua |
-| `useSlideAssist` | true | boolean | src/engine.lua |
 | `windowCompacted` | false | boolean | AdvancedIA.lua |
 | `windowScale` | 1 | 1 to 1.5 | AdvancedIA.lua, src/ui.lua |
 

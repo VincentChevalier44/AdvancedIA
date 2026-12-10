@@ -86,6 +86,12 @@ return function(source)
   local g=HUMANAI.engine.g; local before=g.overlayEnabled~=false
   press('ingame_overlay'); assert((g.overlayEnabled~=false)~=before,'overlay switch'); press('ingame_overlay')
   assert((g.overlayEnabled~=false)==before)
+  -- 2.1.0 (décision du pilote du 10 décembre) : tableau des pilotes dans la vue compacte ; changer de langue la garde.
+  HOST.space={x=1000,y=4000}; redraw()
+  -- (aucune voiture à ce moment du banc : bloc du tableau seul ; ses lignes : LOCK_DRIVERS_TABLE_UI_210)
+  assert(drawn('drv_auto_all') and drawn('drv_cm'),'drivers table in the compact view')
+  press('lang_en'); redraw(); assert(drawnText(L.ingameTitle) and drawn('ingame_full'),'language changed: still the compact view')
+  press('lang_fr'); redraw(); assert(drawnText(L.ingameTitle),'back to French: still the compact view')
   press('ingame_full'); redraw(); assert(not drawnText(L.ingameTitle),'full view')
   pause(true); redraw(); pause(false); assert(HOST.windowOpen.main,'opened by the player: kept open after the menu')
   redraw(); assert(drawnText(L.ingameTitle),'compact view again after the menu')
@@ -3469,8 +3475,21 @@ return function(source)
   assert(caps.levelMode=='none','native if confirmed: capped')
   pause(true); redraw()
   -- 2.0.6 q (étude 14) : 105 % relevé de 2 % (K.levelLift) : 1,071 demandé.
-  local pair=false; for _,t in ipairs(HOST.drawnTexts) do if t:find('^1%.07>1%.00 / ') then pair=true end end
+  -- 2.1.0 (liste des IA retirée de Diagnostics, décision du pilote du 9 décembre) : la paire passe dans l'infobulle du nom
+  -- du tableau des pilotes (Réglages > Général) : niveau écrit puis niveau demandé.
+  section('general'); redraw()
+  local pair=false
+  for k=2,C.K.maxCars do local hit=HOST.hits['##aai_drv_name_'..k]
+   if hit and e.commands[k] and e.commands[k].active then
+    HOST.mouse={x=hit.x+2,y=hit.y+2}; redraw(); local tip=W.frame().tip or ''
+    -- 2.0.9 (relecture) : tableau des pilotes sur l'échelle du réglage (sans le relèvement de 2 %) : 1,00 écrit = 98 %,
+    -- 1,071 demandé = 105 % (le réglage).
+    if tip:find('98 % written (105 % asked)',1,true) then pair=true; break end
+   end
+  end
+  HOST.mouse={x=-1e6,y=-1e6}
   assert(pair,'requested > applied level shown')
+  go('diagnostic'); redraw()
   require('src/locale').set('fr'); redraw()
   local french=false; for _,t in ipairs(HOST.drawnTexts) do if t:find('niveau au-dessus de 100 %: sonde 1.05',1,true) then french=true end end
   assert(french,'French journal line again after the language change')
@@ -6550,6 +6569,103 @@ return function(source)
    assert(drawn('whk_patreon') and drawnText('AdvancedIA') and drawnText('SpotterEngineer'),'default window: block reached by scrolling')
   end)
   os.openURL=saved; HUMANAI.release()
+  assert(ok,err)
+ end)
+ -- 2.1.0 (décisions du pilote du 9 décembre) : tableau des pilotes de Réglages > Général : interrupteur AUTO/MAIN tenu
+ -- (clignotement signalé le 9 décembre), curseurs, infobulle d'état au survol, voiture de sécurité cachée, tout en
+ -- automatique ; défaut : aucune IA à la main.
+ check('LOCK_DRIVERS_TABLE_UI_210',function()
+  -- 2.0.9 (série complète) : le cas précédent (section WHK Racing) se termine sur une app libérée : app neuve ici, comme
+  -- les autres cas (seul, le cas passait ; à la suite, le moteur ne tournait plus).
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local Drivers=require('src/drivers')
+  local e=HUMANAI.engine
+  assert(e.drivers.count==0,'default: every AI automatic')
+  H.tick(HOST,2); pause(true); HOST.space={x=1000,y=4000}; section('general'); redraw()
+  local names={}; for hid in pairs(HOST.hits) do if hid:find('drv_',1,true) then names[#names+1]=hid end end
+  local id; for k=2,C.K.maxCars do if drawn('drv_mode_'..k) then id=k; break end end
+  assert(id and drawn('drv_name_1') and not drawn('drv_mode_1'),'AI rows with a switch, player row without: '..table.concat(names,' ')..' count '..tostring(e.frame.count))
+  local a=e.frame.cars[id]; local key=Drivers.key(Drivers.nameOf(a))
+  press('drv_mode_'..id); assert(e.drivers.map[key] and e.drivers.count==1,'manual')
+  redraw(); assert(drawn('drv_lv_'..id) and drawn('drv_ag_'..id) and drawn('drv_ca_'..id),'sliders shown')
+  -- Nom affiché réécrit par l'app (niveau appliqué) : la ligne reste à la main.
+  a.cmSuffix=true; a.baseName=a.baseName or a.name; a.name=a.baseName..' (100%, 100%)'
+  local general=e.p.section_general; e.p.section_general=true -- scène : section Général cochée (sinon niveaux d'AC)
+  pause(false); for _=1,4 do H.tick(HOST,1); assert(e.drivers.map[key] and e.states[id].manual==e.drivers.map[key],'held while the shown name changes') end
+  e.p.section_general=general
+  pause(true); section('general'); redraw(); assert(drawn('drv_lv_'..id),'still manual in the table')
+  press('drv_lv_p_'..id); assert(e.drivers.map[key].lv==e.profiles[e.profile].levelPct+1 or e.drivers.map[key].lv>0,'plus button')
+  -- Infobulle au survol du nom.
+  local hit=HOST.hits['##aai_drv_name_'..id]; HOST.mouse={x=hit.x+2,y=hit.y+2}; redraw()
+  local tip=W.frame().tip; HOST.mouse={x=-1e6,y=-1e6}
+  assert(type(tip)=='string' and tip:find(L.drivers.tipName:sub(1,6),1,true)==1,'hover tip')
+  -- Voiture de sécurité de l'app : jamais dans le tableau.
+  a.safetyCar=true; redraw(); assert(not drawn('drv_mode_'..id),'safety car hidden'); a.safetyCar=false
+  press('drv_auto_all'); assert(e.drivers.count==0,'all automatic')
+  a.name=a.baseName; a.cmSuffix=nil
+  assert(HOST.dwriteDepth==0 and HOST.clipDepth==0,'fonts and clips balanced')
+  HOST.space={x=1000,y=780}; pause(false)
+ end)
+ -- 2.1.0 (essai du pilote du 10 décembre : bonus de grip réglé, section « Options globales » décochée ; décision du
+ -- pilote) : toucher un réglage d'une section décochée la coche pour ce profil, message et journal ; une option globale
+ -- s'applique aussitôt (avant : seulement sauvegardée, relue au changement suivant).
+ check('LOCK_SECTION_AUTO_ON_210',function()
+  local e=HUMANAI.engine
+  H.tick(HOST,1); pause(true)
+  local p=e.p; p.section_globals=false; e.g.useGripBoost=false; E.changed(e); pause(false); H.tick(HOST,0.5); pause(true)
+  assert(not e.runtimeG.useGripBoost,'scene: grip bonus off')
+  section('globals'); redraw(); assert(begins(L.sectionOff),'section shown unticked')
+  press('global_useGripBoost')
+  assert(e.g.useGripBoost==true and p.section_globals==true,'grip bonus on and section ticked')
+  assert(C.retouches(e.g,e.profile).section_globals,'section noted as an owner change, kept over the session preset')
+  e.g.retouched=''
+  redraw(); assert(begins(string.format(L.sectionAutoOn,L.categories.globals)),'message shown')
+  pause(false); H.tick(HOST,0.2)
+  assert(e.runtimeG.useGripBoost==true,'applied at once')
+  local logged=false; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find('section globals cochee automatiquement',1,true) then logged=true end end
+  assert(logged,'written to the log')
+  e.g.useGripBoost=false; E.changed(e); H.tick(HOST,0.2)
+ end)
+ -- 2.1.0 (demande et décisions du pilote du 10 décembre) : clic droit = valeur du préréglage de la session, retouche
+ -- oubliée, section jamais cochée ; interrupteurs de section et mode d'un pilote aussi ; bouton « Remettre ce profil par
+ -- défaut » : préréglage réappliqué, toutes les retouches oubliées.
+ check('LOCK_RIGHT_CLICK_DEFAULTS_210',function()
+  local e=HUMANAI.engine; local view=e.profile; local p=e.profiles[view]
+  H.tick(HOST,1); pause(true)
+  local saved={}; for k,x in pairs(p) do saved[k]=x end
+  local wasBy,wasMarks,wasRet=e.g.presetBySession,e.g.builtinMarks,e.g.retouched
+  local function rclick(id) local r=HOST.hits['##aai_'..id]; assert(r,'not drawn: '..id); HOST.mouse={x=r.x+2,y=r.y+2}; HOST.rightClick='##aai_'..id; main(); HOST.mouse={x=-1e6,y=-1e6}; HOST.rightClick=nil end
+  local ok,err=pcall(function()
+   e.g.presetBySession=true; e.g.retouched=''
+   local base,name=C.presetBaseline(e.g,view,e.frame.track,e.frame.length)
+   assert(base and name,'session preset known for profile '..view)
+   -- Réglage : valeur du préréglage, retouche oubliée, section décochée laissée telle quelle.
+   p.section_general=false; p.levelPct=base.levelPct==80 and 81 or 80; C.retouch(e.g,view,'levelPct'); E.changed(e)
+   HOST.space={x=1000,y=4000}; section('general'); redraw()
+   rclick('set_levelPct')
+   assert(p.levelPct==base.levelPct,'right click: preset value '..tostring(base.levelPct)..' ('..tostring(p.levelPct)..')')
+   assert(not C.retouches(e.g,view).levelPct,'right click: owner change forgotten')
+   assert(p.section_general==false,'right click: section not ticked')
+   -- Interrupteur de section.
+   p.section_human=not base.section_human; C.retouch(e.g,view,'section_human'); redraw()
+   rclick('section_human')
+   assert(p.section_human==(base.section_human==true) and not C.retouches(e.g,view).section_human,'section switch: preset state, change forgotten')
+   -- Mode d'un pilote : clic droit = automatique.
+   p.section_general=true; E.changed(e); redraw()
+   local id; for k=2,C.K.maxCars do if drawn('drv_mode_'..k) then id=k; break end end
+   assert(id,'driver row shown')
+   press('drv_mode_'..id); assert(e.drivers.count==1,'manual'); redraw()
+   rclick('drv_mode_'..id); assert(e.drivers.count==0,'driver mode: right click = automatic')
+   -- Tout le profil.
+   p.levelPct=base.levelPct==80 and 81 or 80; C.retouch(e.g,view,'levelPct'); C.retouch(e.g,view,'section_general'); redraw()
+   press('profile_reset')
+   assert(p.levelPct==base.levelPct and p.section_general==(base.section_general==true),'profile reset: preset values')
+   assert(next(C.retouches(e.g,view))==nil,'profile reset: every owner change forgotten')
+   local logged=false; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find('profil '..view..' remis par defaut',1,true) then logged=true end end
+   assert(logged,'profile reset written to the log')
+  end)
+  for k in pairs(p) do p[k]=nil end; for k,x in pairs(saved) do p[k]=x end
+  e.g.presetBySession=wasBy; e.g.builtinMarks=wasMarks; e.g.retouched=wasRet; E.changed(e)
   assert(ok,err)
  end)
  C.globalDefaults.presetBySession=presetDefault; C.K.signConfirm=signConfirm

@@ -120,7 +120,7 @@ local host=Applier.new()
 local globals,profiles=Applier.openStore(host)
 -- Langue de l'interface choisie avant de préparer les textes de la fenêtre de réglages.
 Locale.set(globals.language)
-local engine=Engine.new(globals,profiles)
+local engine=Engine.new(globals,profiles,host.drivers) -- 2.1.0 : réglages pilote par pilote (src/drivers.lua)
 -- 2.0.8 (relecture) : journal de l'aspiration faite par l'app, fonction créée une fois (avant : une neuve à chaque image).
 host.towLog=function(level,text) U.log(engine.log,engine.time,level,text,-1) end
 -- Voitures pilotées en un seul appel protégé seulement avec le cache agrandi (avec le cache par défaut, le code compilé
@@ -460,6 +460,9 @@ local function release()
  if bridgePort then bridgeShut() end
  -- Aucune image ne suivra : restitution complète, y compris en pause ou en replay.
  -- Beta 1.52 : instantané protégé (released est déjà posé : une erreur ici empêchait toute la restitution).
+ -- Relecture 2.1.0 (A) : réglage du tableau des pilotes pas encore écrit (pause, en ligne, replay : la sauvegarde
+ -- périodique ne passe pas) : écrit avant le déchargement.
+ if host.drivers and host.drivers.dirty then pcall(Applier.save,host,globals,profiles,engine.time,false,true) end
  released=true; pcall(Snapshot.read,frame,K.dtMax,engine.time); pcall(Engine.statsFlush,engine); pcall(writeStats); pcall(saveRace,true); Applier.access(host); stop(true); Applier.unregister(host)
  pcall(Applier.towStop,host) -- 2.0.8 : tâche physique arrêtée, forces à 0
  pcall(Applier.reportCaps,host)
@@ -474,7 +477,7 @@ local function release()
  pcall(Cspgui.release,csp,cspPort,cspClock,force); Applier.dispose(cspWatch); cspWatch=nil; cspLog()
  -- Beta 1.56 : course commencée sans rapport (option) : rapport partiel avant la fin du journal.
  pcall(function() writeReport(engine.reportLines or Sanctions.flushReport(engine.sanctions,engine,frame)); engine.reportLines=nil end)
- pcall(writeJournal,true); Applier.journalWrite(host,'=== fin : '..Applier.clockText()..' ===\n')
+ pcall(writeJournal,true); Applier.journalWrite(host,'=== fin : '..Applier.clockText()..' ===\n'); Applier.journalClose(host)
 end
 -- Mise à jour depuis GitHub (Beta 1.33) : vérification une fois par lancement, installation d'un clic à l'arrêt. Avant
 -- le redémarrage de l'app : événements versés au journal, puis restitution complète (commandes des IA rendues à AC).
@@ -548,14 +551,22 @@ local function session()
 end
 -- Beta 1.32 : panneaux lumineux du circuit cherchés dans sa configuration (et drapeaux d'AC masqués relus), une fois
 -- par circuit.
+-- 2.0.9 (audit des saccades : 52 à 229 ms dans la première image) : panneaux, places de grille et entrée des stands
+-- lus chacun dans sa propre image (trois images de suite, une fois par circuit) ; ligne du journal à la fin. Appelé à
+-- chaque image (une comparaison une fois fini).
 local function lightsCheck()
- if host.trackLightsFor==frame.track then return end
- local lights=Applier.trackLights(host,frame.track)
- -- Beta 1.34 : places de grille du circuit (départ arrêté), lues en même temps.
- engine.grid.nodes=Applier.gridNodes(host,frame.track)
+ local track=frame.track
+ if host.trackCheckedFor==track then return end
+ if host.trackCheckTrack~=track then host.trackCheckTrack=track; host.trackCheckStep=0 end
+ if host.trackCheckStep==0 then Applier.trackLights(host,track); host.trackCheckStep=1; return end
+ if host.trackCheckStep==1 then
+  -- Beta 1.34 : places de grille du circuit (départ arrêté).
+  engine.grid.nodes=Applier.gridNodes(host,track); host.trackCheckStep=2; return
+ end
  -- Beta 2.0.4 (pilote, 17 novembre) : entrée des stands du circuit (zone sans décalage du tour de formation).
  -- Noté dans la ligne du tour de formation (src/formation.lua) : aucune ligne de plus au lancement.
- engine.pitEntry=Applier.pitEntry(host,frame.track)
+ engine.pitEntry=Applier.pitEntry(host,track); host.trackCheckedFor=track
+ local lights=host.trackLights
  U.log(engine.log,engine.time,'INFO',lights==true and 'panneaux lumineux du circuit: detectes ('..host.trackLightsSource..')' or lights==false and 'panneaux lumineux du circuit: non detectes'..(host.trackLightsDetail or '') or 'panneaux lumineux du circuit: configuration illisible',-1)
 end
 local capsReported,menuClock=0,0
@@ -587,6 +598,8 @@ local function update(dt)
  end
  -- Beta 1.52 : horloge des images pour la fenêtre ouverte hors des menus (le temps du moteur est figé en replay).
  if U.finite(dt) and dt>0 then menuClock=menuClock+math.min(dt,1) end
+ -- 2.1.0 : partie en ligne (pas une erreur de lecture) : fenêtre jamais ouverte seule dans les menus (src/applier.lua M.menu).
+ if read then host.onlineSession=frame.online==true and (frame.onlineKind=='online' or frame.onlineKind=='alt') end
  if read then Applier.menu(host,frame.menu,menuClock) else Applier.menu(host,Snapshot.menu(),menuClock) end
  -- Beta 1.52 : état de la mise à jour de SpotterEnginer (publié par lui), relu toutes les K.companionUpdatePeriod s.
  if companionPresent and menuClock>=companionAt then companionAt=menuClock+K.companionUpdatePeriod; host.companionUpdate=Applier.companionUpdate(companionKey) end
@@ -662,8 +675,11 @@ local function update(dt)
  end
  if memory.ioWrite then
   local text,key=memory.ioWrite,memory.ioKey; memory.ioWrite=nil; memory.ioKey=nil
-  local place,ms=Applier.trackFileWrite(K.paceFolder,key,text)
-  Pacemap.written(memory,engine,place,ms,#text)
+  -- 2.0.9 (audit des saccades) : écriture sur un autre fil ; au déchargement, directe (aucune image ne suit).
+  local bytes=#text
+  if released then local place,ms=Applier.trackFileWrite(K.paceFolder,key,text); Pacemap.written(memory,engine,place,ms,bytes)
+  -- Durée sur un autre fil : jamais une image figée, jamais « écriture lente » (0 ms).
+  else Applier.trackFileWriteAsync(K.paceFolder,key,text,function(place) pcall(Pacemap.written,memory,engine,place,0,bytes) end) end
  end
  if engine.reportLines then local lines=engine.reportLines; engine.reportLines=nil; writeReport(lines) end
  if engine.presetSessionDirty then engine.presetSessionDirty=false; Applier.storeText('humanai:presetsession',engine.presetSession) end
@@ -685,7 +701,8 @@ local function update(dt)
  if host.session~=frame.session then Applier.nextSession(host,frame) end
  if not valid or frame.online or frame.replay or frame.paused then return end
  -- Beta 1.34 : configuration du circuit lue aussi quand le moteur ne tourne pas (aucun onglet coché, app coupée).
- if not ready then lightsCheck() end
+ -- 2.0.9 : à chaque image, moteur prêt ou non (lecture étalée sur trois images).
+ lightsCheck()
  if not ready and not engine.recalibrateRequested and calibration.index==0 and host.caps.probeIndex==0 then
   -- Drapeau natif imposé rendu à AC même sans voiture suivie (app désactivée, onglets décochés, rechargement).
   if not anyOwned() then
@@ -731,7 +748,6 @@ local function update(dt)
  end
  if loadedTrack~=frame.track then
   loadedTrack=frame.track; engine.zones={}; engine.zoneStart=-1; local data=Snapshot.zones(frame.track)
-  lightsCheck()
   if data then
    local zones,err=Zones.parse(data)
    if zones then engine.zones=zones; U.log(engine.log,engine.time,'INFO','zones_loaded',-1)
@@ -783,7 +799,11 @@ local function update(dt)
   local key=frame.trackKey or ''
   if key~='' and frame.length>0 then
    local text=Dangerfile.encode(engine.danger,{track=frame.track,layout=frame.layout,length=frame.length})
-   if #text<=Dangerfile.DF.maxBytes and Applier.trackFileWrite(Dangerfile.DF.folder,key,text) then engine.danger.dirty=false
+   -- 2.0.9 (audit des saccades : seule écriture disque provoquée par un incident) : sur un autre fil ; échec : de nouveau
+   -- à enregistrer.
+   if #text<=Dangerfile.DF.maxBytes then
+    local danger=engine.danger; danger.dirty=false
+    Applier.trackFileWriteAsync(Dangerfile.DF.folder,key,text,function(place) if not place then danger.dirty=true; U.log(engine.log,engine.time,'WARN','zones dangereuses: enregistrement impossible',-1) end end)
    else U.log(engine.log,engine.time,'WARN','zones dangereuses: enregistrement impossible',-1) end
   end
  end

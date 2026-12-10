@@ -592,6 +592,31 @@ local function wearRead(a)
  end
  a.waterTemp=U.number(raw.waterTemperature,-50,300,-1); a.kers=U.number(raw.kersCharge,0,1,-1); a.wearKnown=true
 end
+-- 2.1.0 (patinage au départ, journal, src/antics.lua) : écart de vitesse pneu/piste le plus fort des quatre roues
+-- (speedDifference d'AC, m/s ; au départ, ce sont les roues motrices, quelle que soit la transmission), et le taux de
+-- glissement (slipRatio) le plus fort. nil si AC ne donne pas l'écart. 2.0.9 (relecture) : lecture protégée ; champ
+-- absent sur un ancien CSP : plus jamais essayée de tout le lancement.
+local wheelSlipOff=false
+local function wheelSlipRead(index)
+ local raw=carGet(index)
+ local wheels=raw and raw.wheels
+ if not wheels then return nil end
+ local diff,ratio=nil,nil
+ for w=0,3 do
+  local wheel=wheels[w]
+  local d=wheel and tonumber(wheel.speedDifference)
+  if d and d==d and math.abs(d)<1000 then diff=math.max(diff or 0,math.abs(d)) end
+  local r=wheel and tonumber(wheel.slipRatio)
+  if r and r==r and math.abs(r)<1000 then ratio=math.max(ratio or 0,math.abs(r)) end
+ end
+ return diff,ratio
+end
+function M.maxWheelSlip(index)
+ if wheelSlipOff then return nil end
+ local ok,diff,ratio=pcall(wheelSlipRead,index)
+ if not ok then wheelSlipOff=true; return nil end
+ return diff,ratio
+end
 local function tyres(a)
  a.tyresID=a.identity or ''; a.tyresKnown=false; a.dryCompound=-1; a.wetCompound=-1; a.interCompound=-1; a.dryCompounds={}; a.dryList={}; a.tyreNames={}; a.tyreLongNames={}; a.dryPrimary={}; a.tyreClass={}
  if not ac.getTyresName then return end

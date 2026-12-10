@@ -22,6 +22,7 @@ local W=require('src/widgets')
 local Locale=require('src/locale')
 local Update=require('src/update')
 local Groups=require('src/groups')
+local Drivers=require('src/drivers') -- 2.1.0 : réglages pilote par pilote
 local Cspgui=require('src/cspgui')
 local Journal=require('src/journal')
 local K=C.K
@@ -188,6 +189,48 @@ local function loadedHere(v,e,view)
 end
 -- Un profil modifié à la main est réglé : aucun préréglage automatique ne le remplacera.
 local function touch(v,p) p.configured=true; mark(v) end
+-- 2.1.0 (décision du pilote du 10 décembre : bonus de grip réglé dans une section décochée, sans effet) : un réglage touché
+-- dans une section décochée coche cette section pour le profil réglé ; message dans le volet et ligne au journal.
+local function enableSection(v,p,group)
+ if not p or not group or group=='overlay' or C.on(p,group) then return end
+ p['section_'..group]=true; C.retouch(v.e.g,v.view,'section_'..group)
+ v.presetMessage=string.format(L.sectionAutoOn,L.categories[group] or group); v.resetGroup=group; v.resetText=v.presetMessage
+ if v.e and v.e.note then v.e.note('INFO',string.format('section %s cochee automatiquement (reglage modifie dans la section decochee, profil %s)',group,tostring(v.view)),-1) end
+end
+-- Réglage global modifié : options globales (section du profil réglé cochée au besoin, moteur reconfiguré tout de suite ;
+-- 2.1.0 : avant, seulement sauvegardé, relu au changement suivant) ou overlay et interface (sauvegarde seule).
+local function globalEdit(v) if v.globalP then enableSection(v,v.globalP,'globals'); touch(v,v.globalP) else v.dirty() end end
+-- 2.1.0 (décision du pilote du 10 décembre) : clic droit = remis par défaut, section jamais cochée pour autant.
+local function globalReset(v) if v.globalP then touch(v,v.globalP) else v.dirty() end end
+-- Valeurs du préréglage de la session du profil (mémorisées tant que préréglages, profil et circuit ne changent pas).
+-- 2.0.9 (relecture : appelé pour chaque réglage affiché, à chaque image) : mémoire par profil, comparée champ par champ
+-- (avant : clé texte refaite à chaque appel).
+local function baseline(v,view)
+ local e=v.e; local fr=e.frame
+ local marks,by,track,length=e.g.builtinMarks or '',e.g.presetBySession,fr and fr.track,fr and fr.length
+ v.baselines=v.baselines or {}
+ local b=v.baselines[view]
+ if not b or b.marks~=marks or b.by~=by or b.track~=track or b.length~=length then
+  b={marks=marks,by=by,track=track,length=length,values=C.presetBaseline(e.g,view,track,length) or false}
+  v.baselines[view]=b
+ end
+ return b.values or nil
+end
+-- Valeur par défaut d'un réglage : celle du préréglage de la session, sinon l'usine ; règles de championnat et préférences
+-- gardées par les préréglages : l'usine.
+local function resetValue(v,view,key,factory)
+ if C.ruleKeySet[key] or C.kept(view,key) then return factory end
+ local b=baseline(v,view)
+ if b and b[key]~=nil then return b[key] end
+ return factory
+end
+D.resetValue=resetValue
+-- Section remise par défaut au clic droit sur son interrupteur : état du préréglage de la session, retouche oubliée.
+local function resetSwitch(v,view,p,group)
+ local key='section_'..group
+ p[key]=resetValue(v,view,key,C.defaults(view)[key]==true)==true
+ C.clearRetouches(v.e.g,view,{key}); touch(v,p)
+end
 D.globalSliders={'occLatMin','occLatMax','occMargin','occSpeedGain','gripPerLevelPct'}
 -- Profil automatique conservé : le préréglage règle son profil, la détection choisit toujours la session.
 local function presetTarget(v,profile)
@@ -203,6 +246,7 @@ local function loadBuiltin(v,name,profile)
  local e=v.e
  local fr=e.frame
  C.applyBuiltin(e.g,e.profiles,name,profile,false,v.keptRules,fr and fr.track,fr and fr.length)
+ C.clearRetouches(e.g,profile) -- 2.1.0 : préréglage chargé par le pilote : ses retouches sont oubliées
  -- Beta 1.38 (demande du pilote) : préréglage visant un autre profil (Endurance depuis les essais, Course depuis les
  -- qualifications...) : appliqué à ce profil, le profil affiché reste et aucune tuile ne s'allume.
  if profile==v.view then presetTarget(v,profile) else v.presetMessage=string.format(L.presetAppliedTo,L.profiles[profile]) end
@@ -317,9 +361,10 @@ local function intText(n)
  return t
 end
 local function shortLabel(s) return L.shortLabels[s.key] or s.label end
--- Réglage modifié : différent de la valeur par défaut du profil affiché.
-local function modified(s,value,view)
- local d=s.defaults[view]
+-- Réglage modifié : différent de la valeur par défaut du profil affiché. 2.0.9 (relecture) : défaut = celui du clic droit
+-- (préréglage de la session, sinon usine), pour que la marque et le clic droit disent la même chose.
+local function modified(s,value,view,v)
+ local d=v and resetValue(v,view,s.key,s.defaults[view]) or s.defaults[view]
  if type(value)=='number' and type(d)=='number' then return math.abs(value-d)>K.uiEpsilon end
  return value~=d
 end
@@ -349,7 +394,7 @@ end
 local function settingControl(v,control,view,p,x,y,w,locked)
  local c=W.colors(); local s=control.schema; local tip=control.hint[view]
  local value,changed,reset=p[s.key],false,false
- local mod=modified(s,value,view)
+ local mod=modified(s,value,view,v)
  if s.min then
   if W.visible(y,44) then
    local lx=x
@@ -370,8 +415,8 @@ local function settingControl(v,control,view,p,x,y,w,locked)
    if changed and C.integerKeys[s.key] then value=math.floor(value+0.5) end
    W.rect(x,y+43,w,1,c.ruleSoft)
   end
-  if reset then value=s.defaults[view]; changed=value~=p[s.key] end
-  if changed then p[s.key]=value; if s.key=='mandatoryStops' then v.e.g.mandatoryManual=true end; C.validate(view,p,p); touch(v,p) end
+  if reset then value=resetValue(v,view,s.key,s.defaults[view]); changed=value~=p[s.key]; if C.clearRetouches(v.e.g,view,{s.key}) then v.dirty() end end
+  if changed then if not reset then enableSection(v,p,s.group); C.retouch(v.e.g,view,s.key) end; p[s.key]=value; if s.key=='mandatoryStops' then v.e.g.mandatoryManual=true end; C.validate(view,p,p); touch(v,p) end
   return 44
  elseif s.choices then
   local h=46
@@ -379,8 +424,9 @@ local function settingControl(v,control,view,p,x,y,w,locked)
    local at=1; for i,x0 in ipairs(s.choices) do if x0==value then at=i; break end end
    local lx=x
    if mod then W.marker(lx,y+9); lx=lx+12 end
-   if control.defaultFor~=view then
-    control.defaultFor=view; local d=1; for i,x0 in ipairs(s.choices) do if x0==s.defaults[view] then d=i end end
+   local dv=resetValue(v,view,s.key,s.defaults[view])
+   if control.defaultFor~=view or control.defaultVal~=dv then
+    control.defaultFor=view; control.defaultVal=dv; local d=1; for i,x0 in ipairs(s.choices) do if x0==dv then d=i end end
     -- En minuscules, comme la maquette (« défaut : gauche ») ; refait seulement au changement de profil ou de langue.
     control.defaultText=string.format(L.defaultValue,(control.labels[d] or ''):lower())
    end
@@ -401,8 +447,8 @@ local function settingControl(v,control,view,p,x,y,w,locked)
    reset=right
    W.rect(x,y+h-1,w,1,c.ruleSoft)
   end
-  if reset then value=s.defaults[view]; changed=value~=p[s.key] end
-  if changed then p[s.key]=value; if s.key=='mandatoryStops' then v.e.g.mandatoryManual=true end; C.validate(view,p,p); touch(v,p) end
+  if reset then value=resetValue(v,view,s.key,s.defaults[view]); changed=value~=p[s.key]; if C.clearRetouches(v.e.g,view,{s.key}) then v.dirty() end end
+  if changed then if not reset then enableSection(v,p,s.group); C.retouch(v.e.g,view,s.key) end; p[s.key]=value; if s.key=='mandatoryStops' then v.e.g.mandatoryManual=true end; C.validate(view,p,p); touch(v,p) end
   return h
  end
  local opts=toggleOpts(v,s.key,value)
@@ -414,8 +460,8 @@ local function settingControl(v,control,view,p,x,y,w,locked)
   if clicked then value=not value; changed=true end
   reset=right and not locked
  end
- if reset then value=s.defaults[view]; changed=value~=p[s.key] end
- if changed then p[s.key]=value; if s.key=='mandatoryStops' then v.e.g.mandatoryManual=true end; C.validate(view,p,p); touch(v,p) end
+ if reset then value=resetValue(v,view,s.key,s.defaults[view]); changed=value~=p[s.key]; if C.clearRetouches(v.e.g,view,{s.key}) then v.dirty() end end
+ if changed then if not reset then enableSection(v,p,s.group); C.retouch(v.e.g,view,s.key) end; p[s.key]=value; if s.key=='mandatoryStops' then v.e.g.mandatoryManual=true end; C.validate(view,p,p); touch(v,p) end
  return h
 end
 -- Note d'un réglage masqué dans ce profil (pénalités en journée circuit, surcouche Endurance en essais et en
@@ -718,8 +764,8 @@ end
 -- défaut, comme les curseurs.
 local function globalSwitch(v,g,id,key,label,x,y,w,tip)
  local clicked,right=W.toggle(id,label,x,y,w,g[key]==true,tip,false,g[key]~=C.globalDefaults[key])
- if clicked then g[key]=not g[key]; v.dirty()
- elseif right and g[key]~=C.globalDefaults[key] then g[key]=C.globalDefaults[key]; v.dirty() end
+ if clicked then g[key]=not g[key]; globalEdit(v)
+ elseif right and g[key]~=C.globalDefaults[key] then g[key]=C.globalDefaults[key]; globalReset(v) end
 end
 -- Choix global en segment s'il tient dans sa largeur, sinon bouton à défilement (polices de secours plus larges) ;
 -- renvoie l'indice choisi (ou nil) et le clic droit.
@@ -741,8 +787,8 @@ local function globalSlider(v,g,id,key,label,valueLabel,x,y,w,step,tip)
   W.right(valueLabel,x+w,y+6,11,mod and c.cyan or c.text,'mono')
   W.help(tip,x,y,w,20,4)
   local result,right=W.slider(id,x,y+24,w,g[key],bounds[1],bounds[2],step,tip,C.globalDefaults[key])
-  if right then result=C.globalDefaults[key] end
-  if result then g[key]=result; C.validateGlobals(g,g); v.dirty() end
+  if right then g[key]=C.globalDefaults[key]; C.validateGlobals(g,g); globalReset(v)
+  elseif result then g[key]=result; C.validateGlobals(g,g); globalEdit(v) end
   W.rect(x,y+43,w,1,c.ruleSoft)
  end
  return 44
@@ -768,8 +814,8 @@ local function globalBlock(v,e,x,y,w)
   choiceHead(L.levelRequested,v.levelDefault,x,yl,cw); W.help(tips.levelMode,x,yl,cw,20,4)
   local at=1; for j,x0 in ipairs(C.globalChoices.levelMode) do if x0==g.levelMode then at=j end end
   local clicked,right=W.cycle('global_levelMode',L.levelModeLabels[at],x,yl+22,cw,22,tips.levelMode)
-  if clicked then g.levelMode=C.globalChoices.levelMode[at%#C.globalChoices.levelMode+1]; v.dirty()
-  elseif right and g.levelMode~=C.globalDefaults.levelMode then g.levelMode=C.globalDefaults.levelMode; v.dirty() end
+  if clicked then g.levelMode=C.globalChoices.levelMode[at%#C.globalChoices.levelMode+1]; globalEdit(v)
+  elseif right and g.levelMode~=C.globalDefaults.levelMode then g.levelMode=C.globalDefaults.levelMode; globalReset(v) end
   W.rect(x,yl+45,cw,1,c.ruleSoft)
  end
  yl=yl+46
@@ -863,7 +909,7 @@ D.overlayResetKeys={'overlayX','overlayY','overlayScale','overlayLocked','overla
 -- Affinage 1.64 u2 (demande du pilote : chaque élément de l'overlay affiché sur un bureau et pas sur un autre, à sa place) :
 -- une ligne par élément : interrupteur « sur ce bureau » et bouton « Replacer » (affiché, à sa place par défaut) ;
 -- « Tout replacer sur ce bureau » en dessous. Bureau illisible : message seulement. Renvoie le y suivant.
-D.elementRows=function(v,g,desk,prefix,x,y,w,heading)
+D.elementRows=function(v,g,desk,prefix,x,y,w,heading,cols)
  if heading then
   if W.visible(y,24) then W.heading(desk and string.format(D.desk.text(g,'partsDesk'),desk) or D.desk.text(g,'parts'),x,y,w) end
   y=y+30
@@ -873,17 +919,21 @@ D.elementRows=function(v,g,desk,prefix,x,y,w,heading)
   return y
  end
  if v.partsTipLang~=g.language then v.partsTipLang=g.language; v.partsTip=wrap(D.desk.text(g,'partsTip')); v.partsResetTip=wrap(D.desk.text(g,'resetTip')) end
- local bw=math.min(110,math.max(70,w*0.28))
- for _,el in ipairs(D.desk.elements) do
+ -- 2.1.0 (demande du pilote du 10 décembre, vue en course plus compacte) : cols éléments par ligne (1 par défaut).
+ cols=cols or 1
+ local colW=(w-12*(cols-1))/cols
+ local bw=math.min(110,math.max(70,colW*0.28))
+ for k,el in ipairs(D.desk.elements) do
   local on=D.desk.shown(g,desk,el)
   local moved=el=='panel' and D.desk.layout(g,desk).x>=0 or el~='panel' and D.desk.place(g,desk,el)~=nil
+  local ex=x+((k-1)%cols)*(colW+12)
   if not heading or W.visible(y,28) then
-   local clicked,right=W.toggle(prefix..el,D.desk.text(g,el),x,y,w-bw-8,on,v.partsTip,false,not on or moved)
+   local clicked,right=W.toggle(prefix..el,D.desk.text(g,el),ex,y,colW-bw-8,on,v.partsTip,false,not on or moved)
    if clicked then D.desk.setShown(g,desk,el,not on); v.dirty()
    elseif right then D.desk.resetElement(g,desk,el); v.dirty() end
-   if W.button(prefix..'reset_'..el,D.desk.text(g,'reset'),x+w-bw,y,bw,24,false,v.partsResetTip) then D.desk.resetElement(g,desk,el); v.dirty() end
+   if W.button(prefix..'reset_'..el,D.desk.text(g,'reset'),ex+colW-bw,y,bw,24,false,v.partsResetTip) then D.desk.resetElement(g,desk,el); v.dirty() end
   end
-  y=y+28
+  if k%cols==0 or k==#D.desk.elements then y=y+28 end
  end
  return y+4
 end
@@ -1094,7 +1144,11 @@ local function resetSection(v,e,group,view,p)
   v.presetMessage=L.overlayResetDone; v.resetGroup=group; v.resetText=v.presetMessage; mark(v); return
  end
  local defaults=C.defaults(view)
- for _,s in ipairs(C.schema) do if s.group==group and not C.kept(view,s.key) then p[s.key]=defaults[s.key] end end
+ -- 2.1.0 (décision du pilote du 10 décembre) : valeurs du préréglage de la session (sinon d'usine), retouches de la
+ -- section oubliées, comme le clic droit.
+ local cleared={}
+ for _,s in ipairs(C.schema) do if s.group==group and not C.kept(view,s.key) then p[s.key]=resetValue(v,view,s.key,defaults[s.key]); cleared[#cleared+1]=s.key end end
+ C.clearRetouches(e.g,view,cleared)
  C.validate(view,p,p); v.presetMessage=string.format(L.sectionResetDone,L.categories[group]); v.resetGroup=group; v.resetText=v.presetMessage; touch(v,p)
 end
 -- Sections actives du profil et nombre de sections (l'overlay à part) : même compte pour l'accueil et la liste des
@@ -1108,13 +1162,241 @@ local function modifiedCount(v,group,view,p)
  if not m then m={}; v.modifiedMemo[group]=m end
  if m.edits~=v.edits or m.revision~=v.e.revision or m.view~=view or m.p~=p then
   local n=0
-  for _,control in ipairs(v.controls[group] or {}) do local s=control.schema; if not C.uiHidden(view,s.key) and modified(s,p[s.key],view) then n=n+1 end end
+  for _,control in ipairs(v.controls[group] or {}) do local s=control.schema; if not C.uiHidden(view,s.key) and modified(s,p[s.key],view,v) then n=n+1 end end
   m.edits=v.edits; m.revision=v.e.revision; m.view=view; m.p=p; m.count=n
  end
  return m.count
 end
 -- Contenu défilant de la section choisie : état, blocs propres (overlay, options globales, voiture de sécurité, motifs),
 -- puis les sous-groupes de réglages.
+-- 2.1.0 (décisions du pilote du 9 décembre) : tableau des pilotes de la session sous les réglages de Général. Chaque IA
+-- est en automatique (réglages du profil, dispersion comprise : comme avant, par défaut) ou réglée à la main (niveau,
+-- agressivité, prudence, gardés par nom de pilote pour tous les profils, src/drivers.lua). Clic sur un nom : caméra sur
+-- ce pilote (ac.focusCar) ; votre voiture en tête, pour revenir à elle. Textes refaits seulement quand une valeur
+-- affichée change (aucune chaîne neuve à chaque image).
+local driverFields={{'lv','levelPct',1,'%d %%'},{'ag','aggressionPct',1,'%d %%'},{'ca','caution',0.1,'%.1f'}}
+local function driverIds(v,i)
+ v.driverIds=v.driverIds or {}
+ local ids=v.driverIds[i]
+ if not ids then
+  ids={name='drv_name_'..i,mode='drv_mode_'..i}
+  for _,f in ipairs(driverFields) do ids[f[1]]='drv_'..f[1]..'_'..i; ids[f[1]..'m']='drv_'..f[1]..'_m_'..i; ids[f[1]..'p']='drv_'..f[1]..'_p_'..i end
+  v.driverIds[i]=ids
+ end
+ return ids
+end
+local function driverText(row,key,format,value)
+ local shown=format=='%.1f' and math.floor(value*10+0.5) or math.floor(value+0.5)
+ if row[key..'v']~=shown then row[key..'v']=shown; row[key]=string.format(format,format=='%.1f' and shown/10 or shown) end
+ return row[key]
+end
+-- Largeurs des colonnes du tableau des pilotes (2.1.0, demande du pilote du 10 décembre) : mesurées sur leur contenu,
+-- refaites quand la largeur, la langue ou la grille change (et au plus toutes les 2 s pour les noms), jamais à chaque image.
+local function driverLayout(v,frame,T,w,now,anyManual)
+ local key=w..'|'..tostring(Locale.current)..'|'..tostring(frame and frame.count or 0)..'|'..tostring(anyManual)
+ local L8=v.driverLayout
+ if L8 and L8.key==key and v.driverLayoutAt and now<v.driverLayoutAt and now>=v.driverLayoutAt-3 then return L8 end
+ v.driverLayoutAt=now+2
+ L8=L8 or {cols={}}; L8.key=key; v.driverLayout=L8
+ local gapPx=12
+ local function head(k) return W.labelWidth(T.cols[k]) end
+ local nameMax=head(1)
+ if frame then
+  for i=1,frame.count do
+   local a=frame.cars[i]
+   if a and not a.safetyCar then
+    local name=Drivers.nameOf(a)
+    local label=a.player and string.format('%s %s',name~='' and name or a.id,T.you) or name
+    nameMax=math.max(nameMax,W.width(label or '',12,'sb'))
+   end
+  end
+ end
+ local stateMax=head(6)
+ for _,text in pairs(L.states) do stateMax=math.max(stateMax,W.width(text,11,'mono')) end
+ -- Valeur, et pour une IA à la main (même ligne, demande du pilote du 10 décembre) : −, curseur, +, valeur.
+ L8.valueW=W.width('100>107 %',11,'mono')+6
+ local num=anyManual and 24+48+24+L8.valueW or math.max(L8.valueW,76)
+ local want={nameMax+10,math.max(head(2),40+math.max(W.width(T.auto,11,'cond'),W.width(T.manual,11,'cond'))),
+  math.max(head(3),num),math.max(head(4),num),math.max(head(5),num),stateMax,
+  math.max(head(7),W.width('+0.00',11,'mono')),math.max(head(8),W.width('999 m',11,'mono'))}
+ local on={true,true,true,true,true,true,true,true}
+ local function total() local s=0; local n=0; for k=1,8 do if on[k] then s=s+want[k]; n=n+1 end end return s+gapPx*(n-1) end
+ -- Place manquante : écart, puis décalage masqués ; puis nom réduit (90 px au moins), état tronqué.
+ if total()>w then on[8]=false end
+ if total()>w then on[7]=false end
+ if total()>w then want[1]=math.max(90,want[1]-(total()-w)) end
+ if total()>w then want[6]=math.max(60,want[6]-(total()-w)) end
+ -- Place en trop : répartie selon la largeur de chaque colonne.
+ local spare=math.max(0,w-total()); local sum=0
+ for k=1,8 do if on[k] then sum=sum+want[k] end end
+ local xx=0
+ for k=1,8 do
+  local col=L8.cols[k] or {}; L8.cols[k]=col
+  if on[k] then
+   col.w=math.floor(want[k]+spare*want[k]/math.max(1,sum)); col.x=xx; xx=xx+col.w+gapPx
+  else col.w=0; col.x=xx end
+  col.right=k>=3 and k~=6
+ end
+ return L8
+end
+local function driversBlock(v,e,p,x,y,w,compact)
+ local c=W.colors(); local T=L.drivers; local d=e.drivers; local frame=e.frame
+ if not d then return y end
+ W.rect(x,y,w,1,c.rule); y=y+(compact and 6 or 10)
+ local bx,bw=x,(w-6)/2
+ if compact then
+  -- 2.1.0 (vue en course compacte) : titre et boutons sur une ligne, note en infobulle du titre.
+  local hw=W.width(W.upper(T.heading),13,'cond')+20
+  W.text(W.upper(T.heading),x,y+5,13,c.text,'cond')
+  v.drvNoteTip=v.drvNoteTip~=nil and v.drvNoteLang==Locale.current and v.drvNoteTip or wrap(T.note); v.drvNoteLang=Locale.current
+  W.help(v.drvNoteTip,x,y,hw,26,4)
+  bx=x+hw; bw=(w-hw-6)/2
+ else
+  W.text(W.upper(T.heading),x,y,13,c.text,'cond'); y=y+20
+  y=y+W.paragraph(T.note,x,y,w,11,c.label)+6
+ end
+ if not C.on(p,'general') and not compact then y=y+W.message(T.off,x,y,w,'wn')+6 end
+ local x0=x; x=bx
+ if W.button('drv_cm',T.cm,x,y,bw,26,false,T.tipCm) then local n=Drivers.fromContentManager(d,frame,p,frame and Adapter.raceLevels(frame.count)); v.driverMessage=string.format(T.cmDone,n); if d.count>=K.driverMax then v.driverMessage=v.driverMessage..' '..string.format(T.full,K.driverMax) end; v.dirty() end
+ if W.button('drv_auto_all',T.allAuto,x+bw+6,y,bw,26,false,T.tipAllAuto) then
+  if frame then for i=1,frame.count do local a=frame.cars[i]; if a and not a.player then Drivers.auto(d,Drivers.nameOf(a)) end end end
+  v.dirty()
+  v.driverMessage=T.allAutoDone
+ end
+ x=x0
+ y=y+32
+ if compact and not C.on(p,'general') then y=y+W.message(T.off,x,y,w,'wn')+6 end
+ if v.driverMessage and v.driverMessage~='' then y=y+W.message(v.driverMessage,x,y,w,'ok')+6 end
+ -- 2.1.0 (demande du pilote du 10 décembre : états de l'ancienne liste de Diagnostics, lignes plus compactes, colonnes
+ -- ajustées à leur contenu) : nom, mode, niveau, agressivité, prudence, état, décalage, écart. Une ligne par pilote :
+ -- 22 px, 24 px pour une IA à la main (−, curseur, + et valeur sur la même ligne). En automatique : valeurs que l'IA reçoit vraiment
+ -- (dispersion comprise ; niveau demandé>écrit si CSP plafonne). Largeurs mesurées sur les textes (noms, états, en-têtes)
+ -- et refaites quand la largeur, la langue ou la grille change ; place en trop répartie, place manquante : écart puis
+ -- décalage masqués, nom réduit.
+ local now=U.finite(e.time) and e.time or 0
+ -- IA à la main parmi les pilotes de cette session (vu à l'image précédente) ; d.count compte aussi les noms gardés
+ -- d'autres sessions.
+ local L8=driverLayout(v,frame,T,w,now,v.drvAnyManual==true)
+ local anyManual=false
+ local cols=L8.cols
+ for k,col in ipairs(cols) do
+  if col.w>0 then
+   if col.right then W.right(W.upper(T.cols[k]),x+col.x+col.w,y,11,c.label,'label') else W.label(T.cols[k],x+col.x,y) end
+  end
+ end
+ y=y+18
+ v.driverRows=v.driverRows or {}
+ local shown,aiRows=0,0
+ -- Décalage et écart (changent à chaque image) refaits au plus cinq fois par seconde, comme l'ancienne liste.
+ local refresh=v.drvRowsAt==nil or now>=v.drvRowsAt or now<v.drvRowsAt-1
+ if refresh then v.drvRowsAt=now+0.2 end
+ if frame then
+  for i=1,frame.count do
+   local a=frame.cars[i]
+   -- Relecture 2.1.0 : nom de base (sans le niveau que l'app réécrit chaque seconde dans a.name).
+   local name=a and Drivers.nameOf(a)
+   -- Décision du pilote (9 décembre) : voiture de sécurité de l'app (et voitures réservées garées) jamais dans le tableau.
+   local key=a and Drivers.key(name)
+   if a and not a.safetyCar and (a.player or key) then
+    shown=shown+1; if not a.player then aiRows=aiRows+1 end
+    local m=not a.player and key and d.map[key] or nil
+    local manual=m~=nil
+    if manual then anyManual=true end
+    local h=manual and 24 or 22
+    if W.visible(y,h) then
+     local ids=driverIds(v,i)
+     local row=v.driverRows[i]; if not row then row={}; v.driverRows[i]=row end
+     if row.name~=name or row.player~=a.player or row.lang~=Locale.current then row.name=name; row.player=a.player; row.lang=Locale.current; row.label=a.player and string.format('%s %s',name~='' and name or a.id,T.you) or name; for _,f in ipairs(driverFields) do row[f[1]..'v']=nil end; row.lvs=nil; v.driverLayoutAt=nil end
+     -- 2.1.0 (demande du pilote du 10 décembre) : ligne du pilote suivi par la caméra mise en avant (comme l'élément
+     -- choisi des listes), pour savoir sur lequel on est une fois la souris partie.
+     local focused=frame.focus==i
+     if focused then W.rect(x,y,w,h,c.select); W.rect(x,y,2,h,c.cyan) elseif shown%2==0 then W.rect(x,y,w,h,c.rowAlt) end
+     local nc=cols[1]
+     local clicked,hover=W.hit(ids.name,x,y,nc.w,h)
+     W.cell(row.label,x+nc.x+6,y+4,nc.w-8,12,(hover or focused) and c.cyanText or a.player and c.soft or c.text,'sb')
+     local s,cmd=e.states[i],e.commands[i]
+     local live=not a.player and s and cmd and cmd.active
+     -- Décision du pilote (9 décembre) : au survol du nom, état de l'IA, raison et valeurs qu'elle reçoit vraiment ; texte
+     -- refait seulement au survol, quand une valeur affichée change.
+     local tip=a.player and T.tipYou or T.tipName
+     local lv,ag,ca,la
+     if live then
+      -- 2.1.0 : agressivité sur l'échelle du réglage (100 % = 0,95 natif), comme les colonnes à la main. 2.0.9 (relecture) :
+      -- niveau aussi sur l'échelle du réglage (sans le relèvement K.levelLift), agressivité 100-105 % = 0,95-1,00 natif.
+      local an=cmd.aggression
+      local agp=an<=K.maxAggression and an/K.maxAggression*100 or 100+(an-K.maxAggression)/math.max(1e-6,K.aggrCeil-K.maxAggression)*5
+      lv,ag,ca=math.floor(cmd.level*100/K.levelLift+0.5),math.floor(agp+0.5),math.floor(cmd.caution*10+0.5)
+      local hs=v.host and v.host.cars[i]; la=hs and hs.owned and hs.level and math.floor(hs.level*100/K.levelLift+0.5) or lv
+     end
+     if hover and not a.player then
+      if live then
+       if row.tLa~=la or row.tLv~=lv or row.tAg~=ag or row.tCa~=ca or row.tSt~=s.state or row.tRs~=s.reason or row.tLang~=T.tipLive then
+        row.tLa=la; row.tLv=lv; row.tAg=ag; row.tCa=ca; row.tSt=s.state; row.tRs=s.reason; row.tLang=T.tipLive
+        -- Niveau demandé par l'app différent de celui écrit dans la voiture (plafond de CSP) : les deux (Beta 1.53).
+        local level=la~=lv and string.format(T.levelPair,la,lv) or string.format(T.levelOne,la)
+        row.tip=string.format(T.tipLive,L.states[s.state] or s.state or '',L.reasons[s.reason] or s.reason or '',level,ag,ca/10)
+       end
+       tip=row.tip
+      else tip=T.tipIdle end
+     end
+     W.help(tip,x,y,nc.w,h,4)
+     if clicked then Adapter.focusCar(a.index) end
+     if not a.player then
+      local mc=cols[2]
+      local toggled,right=W.switch(ids.mode,x+mc.x,y+3,manual,T.tipMode)
+      if right and manual then Drivers.auto(d,name); v.driverMessage=''; v.dirty()
+      elseif toggled then
+       if manual then Drivers.auto(d,name) elseif not Drivers.manual(d,name,p) then v.driverMessage=string.format(T.full,K.driverMax) end
+       v.driverMessage=''; v.dirty()
+      end
+      W.text(manual and T.manual or T.auto,x+mc.x+40,y+4,11,manual and c.cyanText or c.label,'cond')
+      for k,f in ipairs(driverFields) do
+       local fc=cols[k+2]
+       local cx=x+fc.x; local cw=fc.w
+       -- À la main : valeur réglée ; en automatique : valeur reçue (sinon celle du profil, IA pas encore prise en main).
+       local value=manual and m[f[1]] or live and (k==1 and lv or k==2 and ag or ca/10) or p[f[2]]
+       local vt
+       if k==1 and live and not manual and la~=lv then
+        if row.lvs~=lv*1000+la then row.lvs=lv*1000+la; row.lvPair=string.format('%d>%d %%',lv,la) end
+        vt=row.lvPair
+       else vt=driverText(row,f[1],f[4],value) end
+       W.right(vt,cx+cw,y+5,11,manual and c.text or c.soft,'mono')
+       if manual then
+        local b=Drivers.bounds[f[1]]
+        local vw=L8.valueW
+        local result,right2=W.slider(ids[f[1]],cx+24,y+4,math.max(10,cw-vw-48),value,b[1],b[2],f[3],T.tips[k],p[f[2]])
+        local minus=W.pm(ids[f[1]..'m'],'−',cx,y+3,T.tips[k])
+        local plus=W.pm(ids[f[1]..'p'],'+',cx+cw-vw-20,y+3,T.tips[k])
+        if right2 then result=p[f[2]] elseif minus then result=value-f[3] elseif plus then result=value+f[3] end
+        if result and Drivers.set(d,name,f[1],math.floor(result/f[3]+0.5)*f[3]) then v.dirty() end
+       end
+      end
+      -- État (couleurs de l'ancienne liste), raison au survol ; décalage latéral et écart.
+      local sc=cols[6]
+      if sc.w>0 then
+       local stateText=live and (L.states[s.state] or s.state) or '—'
+       local stateCol=not live and c.off or s.state=='DRIVE' and c.label or (s.state=='AVOID' or s.state=='CALM') and c.warn or c.cyanText
+       W.cell(stateText,x+sc.x,y+4,sc.w,11,stateCol,'mono')
+       if live and s.reason then W.help(L.reasons[s.reason] or s.reason,x+sc.x,y,sc.w,h,3) end
+      end
+      if live and (refresh or row.offT==nil) then
+       local off=math.floor(cmd.offset*100+0.5); local gp=s.gap<math.huge and math.floor(s.gap+0.5) or -1
+       if row.off~=off then row.off=off; row.offT=string.format('%+.2f',off/100) end
+       if row.gp~=gp then row.gp=gp; row.gapT=gp>=0 and string.format('%d m',gp) or '—' end
+      end
+      local oc,gc=cols[7],cols[8]
+      if oc.w>0 then W.right(live and row.offT or '—',x+oc.x+oc.w,y+4,11,c.soft,'mono') end
+      if gc.w>0 then W.right(live and row.gapT or '—',x+gc.x+gc.w,y+4,11,c.soft,'mono') end
+     end
+    end
+    y=y+h
+   end
+  end
+ end
+ v.drvAnyManual=anyManual
+ if aiRows==0 then y=y+W.message(T.none,x,y+4,w,'ok')+8 end
+ return y
+end
 local function sectionContent(v,e,group,view,p,x,top,w,listKey,controls)
  local y=top
  local status=statusLines(v,e,group,view,p,v.statusLines)
@@ -1126,7 +1408,7 @@ local function sectionContent(v,e,group,view,p,x,top,w,listKey,controls)
  local from=y
  if group=='lights' then y=lightsStatus(v,p,x,y,w)+8 end
  local bottom,listBottom
- if group=='globals' then listBottom,bottom=globalBlock(v,e,x,y,w)
+ if group=='globals' then v.globalP=p; listBottom,bottom=globalBlock(v,e,x,y,w); v.globalP=nil
  else
   local list=Groups.build(listKey,controls)
   -- Jaune natif du HUD remplacé par les panneaux lumineux seulement sur un circuit équipé, section Panneaux lumineux
@@ -1140,6 +1422,7 @@ local function sectionContent(v,e,group,view,p,x,top,w,listKey,controls)
   if group=='rules' and v.rulesView=='safety' then y=safetyBlock(v,e,x,y+12,w) end
   if group=='endurance' then y=patternBlock(v,p,x,y+12,w) end
   if group=='lights' then y=lightsLegend(v,p,x,y+12,w) end
+  if group=='general' then y=driversBlock(v,e,p,x,y+12,w) end
   bottom=y+8
  end
  -- Voile (maquette, Beta 1.39) : seulement la liste des réglages et l'état du circuit ; ni la légende, ni les
@@ -1151,7 +1434,11 @@ end
 local function language(v,code)
  local e=v.e
  e.g.language=code
+ -- 2.1.0 (signalé par le pilote le 10 décembre) : onglet et section gardés ; avant, texts() rendait l'Accueil et la vue
+ -- en course passait à la vue complète.
+ local tab,category=v.tab,v.category
  Locale.set(code); texts(v)
+ v.tab=tab; v.category=category
  local panel=e.panel; panel.key=''; panel.infractions=-1; panel.drsLaps=-1; panel.at=-math.huge
  v.dirty()
 end
@@ -1167,7 +1454,6 @@ local function updateAct(v,action)
  elseif action=='rollback' then Update.rollback(u,port,h.updateStopped)
  elseif action=='notes' then port.open(u.release and u.release.page or Update.page) end
 end
-local function megabytes(bytes) return (string.format('%.1f',bytes/1048576):gsub('%.',L.decimalMark)) end
 D.updateErrors={errNet=true,errHash=true,errWrite=true,errFormat=true,errRate=true}
 local function updateText(v,u,view)
  if u.serial~=v.updateSerial then v.updateSerial=u.serial; v.updateClock=Adapter.clockText():sub(12,16); v.updateLine=nil end
@@ -1177,7 +1463,7 @@ local function updateText(v,u,view)
  if (view=='success' or view=='rolledback' or view=='interrupted') and u.updated and u.phase~='restarting' then
   text=string.format(L.updateDone[u.updated.kind],u.updated.from,u.updated.to)
  elseif view=='uptodate' then text=string.format(s.uptodate,v.updateClock or '')
- elseif view=='downloading' and r then text=string.format(s.downloading,r.version,megabytes(r.zip.size))
+ elseif view=='downloading' and r then text=string.format(s.downloading,r.version,(string.format('%.1f',r.zip.size/1048576):gsub('%.',L.decimalMark))) -- 2.0.9 : en ligne (limite des variables de module)
  elseif view=='installing' then text=string.format(s.installing,u.installed)
  elseif view=='ready' then text=string.format(s.ready,r and r.version or '')
  elseif view=='done' then text=string.format(s.done,r and r.version or '')..(u.restartLate and ' '..L.updateRestartLate or '')
@@ -1269,7 +1555,10 @@ local function updateBlock(v,e,host,x,y,w)
    end
   end
   y=y+34
-  if W.visible(y,28) and W.toggle('global_updateCheck',L.updateToggle,x+10,y,w-20,e.g.updateCheck,tips.updateToggle) then e.g.updateCheck=not e.g.updateCheck; v.dirty() end
+  if W.visible(y,28) then
+   local clicked,right=W.toggle('global_updateCheck',L.updateToggle,x+10,y,w-20,e.g.updateCheck,tips.updateToggle,false,e.g.updateCheck~=C.globalDefaults.updateCheck)
+   if clicked then e.g.updateCheck=not e.g.updateCheck; v.dirty() elseif right then e.g.updateCheck=C.globalDefaults.updateCheck; v.dirty() end
+  end
   y=y+30
   if W.visible(y,24) then
    -- Retour arrière montré dès qu'une version précédente est gardée : grisé pendant une opération ou en conduite.
@@ -1681,7 +1970,10 @@ local function homeTab(v,e,host)
  end
  local sy=ty+rows*76+4
  -- Beta 1.51 : préréglage de la session, appliqué à chaque nouvelle session détectée (profil automatique).
- if W.visible(sy,28) and W.toggle('global_presetBySession',L.presetBySession,x+12,sy,w-24,e.g.presetBySession,v.tips.ui.presetBySession) then e.g.presetBySession=not e.g.presetBySession; v.dirty() end
+ if W.visible(sy,28) then
+  local clicked,right=W.toggle('global_presetBySession',L.presetBySession,x+12,sy,w-24,e.g.presetBySession,v.tips.ui.presetBySession,false,e.g.presetBySession~=C.globalDefaults.presetBySession)
+  if clicked then e.g.presetBySession=not e.g.presetBySession; v.dirty() elseif right then e.g.presetBySession=C.globalDefaults.presetBySession; v.dirty() end
+ end
  sy=sy+34
  if W.visible(sy,lh) then
   W.rect(x+12,sy,w-24,lh,c.block)
@@ -1889,7 +2181,7 @@ local function homeTab(v,e,host)
     local chw=W.chipWidth(chip)
     if W.row(idOf('custom_',i),x+12,y,w-24-28,30,custom[i],tip) then
      -- Beta 1.29 : préréglage personnel d'essais, de qualifications ou de course : ses règles pour tout le week-end.
-     local profile=Presets.apply(entry,e.profiles,e.g); e.profiles[profile].configured=true; C.spreadRules(profile,e.profiles); C.setMark(e.g,profile,C.personalMark); presetTarget(v,profile)
+     local profile=Presets.apply(entry,e.profiles,e.g); C.clearRetouches(e.g,profile); e.profiles[profile].configured=true; C.spreadRules(profile,e.profiles); C.setMark(e.g,profile,C.personalMark); presetTarget(v,profile)
      e.g.loadedPreset=id; e.g.presetsUsed=true; mark(v)
      v.presetName=entry.name
     end
@@ -1973,7 +2265,11 @@ local function sectionPane(v,e,group,view,p,opts)
  if scopeW>0 then cx=cx+W.chip(opts.scope,cx,top+14,opts.scopeKind or 'c')+6 end
  if stateW>0 then
   cx=cx+W.chip(opts.state,cx,top+14,opts.stateKind or 'g')+10
-  if titleSwitch and W.switch('section_lights_title',cx,top+15,C.on(p,'lights'),v.tips.sections.lights) then p.section_lights=not C.on(p,'lights'); touch(v,p) end
+  if titleSwitch then
+   local toggled,right=W.switch('section_lights_title',cx,top+15,C.on(p,'lights'),v.tips.sections.lights)
+   if toggled then p.section_lights=not C.on(p,'lights'); C.retouch(e.g,view,'section_lights'); touch(v,p)
+   elseif right then resetSwitch(v,view,p,'lights') end
+  end
  end
  local y=top+44
  local desc=opts.description or v.descriptions[group] or ''
@@ -2008,6 +2304,25 @@ local function sectionPane(v,e,group,view,p,opts)
  v.contentHeights[key]=sectionContent(v,e,group,view,p,ix,y-offset,iw-6,opts.listKey or group,opts.controls or v.controls[group] or {})+12
  W.clip()
 end
+-- 2.1.0 (décision du pilote du 10 décembre) : tout le profil remis par défaut : préréglage de la session réappliqué (sinon
+-- valeurs d'usine), retouches oubliées ; règles de championnat, préférences et motifs de classes gardés.
+local function resetProfile(v,e,view)
+ local fr=e.frame; local p=e.profiles[view]
+ -- 2.0.9 (relecture) : même règle que le clic droit (C.presetBaseline : préréglage de la session coché, ou préréglage
+ -- intégré chargé dans ce profil).
+ local _,name=C.presetBaseline(e.g,view,fr and fr.track,fr and fr.length)
+ if name then C.applyBuiltin(e.g,e.profiles,name,view,true,v.keptRules,fr and fr.track,fr and fr.length)
+ else
+  local d=C.defaults(view)
+  for key,value in pairs(d) do if key~='configured' and not C.kept(view,key) and not C.ruleKeySet[key] then p[key]=value end end
+  C.validate(view,p,p)
+ end
+ C.clearRetouches(e.g,view)
+ v.presetMessage=string.format(L.profileResetDone,L.profiles[view] or view)
+ if e.note then e.note('INFO',string.format('profil %s remis par defaut (preset %s, retouches oubliees)',view,tostring(name or 'usine')),-1) end
+ touch(v,p)
+end
+D.resetProfile=resetProfile
 local function settingsTab(v,e)
  local c=W.colors(); local view=v.view; local p=e.profiles[view]
  local fh=W.frame().h
@@ -2037,7 +2352,9 @@ local function settingsTab(v,e)
     local count=group~='overlay' and group~='globals' and modifiedCount(v,group,view,p) or 0
     local clicked=W.nav(idOf('cat_',group),L.categories[group],PAD,y,navW,selected,not sectionOn,count>0 and intText(count) or '',v.tips.tabs[group],rowH)
     if group~='overlay' then
-     if W.switch(idOf('section_',group),PAD+navW-38,y+math.floor((rowH-16)/2),C.on(p,group),v.tips.sections[group]) then p[idOf('section_',group)]=not C.on(p,group); touch(v,p) end
+     local toggled,right=W.switch(idOf('section_',group),PAD+navW-38,y+math.floor((rowH-16)/2),C.on(p,group),v.tips.sections[group])
+     if toggled then p[idOf('section_',group)]=not C.on(p,group); C.retouch(e.g,v.view,'section_'..group); touch(v,p)
+     elseif right then resetSwitch(v,view,p,group) end
     end
     if clicked then if v.category~=group then v.presetMessage='' end; v.category=group end
    end
@@ -2045,6 +2362,8 @@ local function settingsTab(v,e)
   end
   y=y+4
  end
+ if W.visible(y,34) and W.button('profile_reset',L.profileReset,PAD+10,y+2,navW-20,28,false,v.tips.ui.profileReset,'outline') then resetProfile(v,e,view) end
+ y=y+36
  W.clip(); v.contentHeights.nav=y+offset-listTop+8
  local group=v.category
  local sectionOn=group=='overlay' or C.on(p,group)
@@ -2066,8 +2385,8 @@ local function ruleRow(v,name,switch,label,x,y,w,on,tip,switchTip,disabled)
  local id=idOf('rules_view_',name); local selected=v.rulesView==name
  if not W.visible(y,28) then return false,false end
  local clicked=W.nav(id,label,x,y,w,selected,disabled,nil,tip)
- local toggled=W.switch(switch,x+w-38,y+6,on,switchTip,disabled)
- return clicked and not disabled,toggled
+ local toggled,right=W.switch(switch,x+w-38,y+6,on,switchTip,disabled)
+ return clicked and not disabled,toggled,right and not disabled
 end
 -- Onglet Règles de course (Beta 1.17, refonte Racing 26) : à gauche les trois vues (avec leur interrupteur) et les jeux
 -- de règles de championnat ; à droite les réglages de la vue choisie.
@@ -2087,21 +2406,24 @@ local function rulesTab(v,e)
  W.panel(PAD,y,lw-6,navH)
  local ny=y+4
  local on=C.on(p,'rules')
- local shown,toggled=ruleRow(v,'all','section_rules',L.rulesToggle,PAD,ny,lw-6,on,v.tips.ui.rulesViewAll,v.tips.sections.rules)
- if toggled then p.section_rules=not on; touch(v,p) elseif shown then v.rulesView='all' end
+ local shown,toggled,right=ruleRow(v,'all','section_rules',L.rulesToggle,PAD,ny,lw-6,on,v.tips.ui.rulesViewAll,v.tips.sections.rules)
+ if toggled then p.section_rules=not on; C.retouch(e.g,v.view,'section_rules'); touch(v,p) elseif right then resetSwitch(v,v.view,p,'rules') elseif shown then v.rulesView='all' end
  -- Arrêt obligatoire et voiture de sécurité (Beta 1.18) : état du profil Course (ils n'agissent qu'en course), réglés
  -- ensemble pour les Essais, Qualifications et Course ; chaque jeu de règles les règle aussi. Beta 1.29 : en journée
  -- circuit et en hotlap, où rien de cela n'agit, interrupteurs éteints et sans effet, réglages de course non affichés.
  -- 2.0.3 a : pas réglé par le pilote, course décidée par la distance : état de cette course ; sinon la valeur réglée.
  local stops=not solo and (e.g.mandatoryManual~=true and e.pits.sprint~=nil and e.pits.sprint==false or (e.g.mandatoryManual==true or e.pits.sprint==nil) and race.mandatoryStops>0)
- shown,toggled=ruleRow(v,'stops','mandatory_stop',L.mandatorySwitch,PAD,ny+28,lw-6,stops,v.tips.ui.rulesViewStops,v.tips.ui.mandatoryStop,solo)
+ shown,toggled,right=ruleRow(v,'stops','mandatory_stop',L.mandatorySwitch,PAD,ny+28,lw-6,stops,v.tips.ui.rulesViewStops,v.tips.ui.mandatoryStop,solo)
  if not solo then
-  if toggled then C.weekendSwitch(e.profiles,'mandatoryStops',not stops); e.g.mandatoryManual=true; mark(v) elseif shown then v.rulesView='stops' end
+  -- 2.1.0 : clic droit : arrêt obligatoire rendu à la règle automatique (selon la distance de la course).
+  if toggled then C.weekendSwitch(e.profiles,'mandatoryStops',not stops); e.g.mandatoryManual=true; mark(v)
+  elseif right then e.g.mandatoryManual=false; mark(v) elseif shown then v.rulesView='stops' end
  end
  local safety=not solo and race.safetyCarEscalation==true
- shown,toggled=ruleRow(v,'safety','safety_switch',L.safetySwitch,PAD,ny+56,lw-6,safety,v.tips.ui.rulesViewSafety,v.tips.ui.safetySwitch,solo)
+ shown,toggled,right=ruleRow(v,'safety','safety_switch',L.safetySwitch,PAD,ny+56,lw-6,safety,v.tips.ui.rulesViewSafety,v.tips.ui.safetySwitch,solo)
  if not solo then
-  if toggled then C.weekendSwitch(e.profiles,'safetyCarEscalation',not safety); mark(v) elseif shown then v.rulesView='safety' end
+  if toggled then C.weekendSwitch(e.profiles,'safetyCarEscalation',not safety); mark(v)
+  elseif right then C.weekendSwitch(e.profiles,'safetyCarEscalation',C.defaults('C').safetyCarEscalation==true); mark(v) elseif shown then v.rulesView='safety' end
  end
  if solo and W.visible(ny+88,soloH) then W.paragraph(L.raceSwitchesSolo,PAD+11,ny+88,lw-28,12,c.label) end
  y=y+navH+GAP
@@ -2255,7 +2577,8 @@ local function diagnosticTab(v,e,host)
  W.panel(x,y,w,jh)
  if W.visible(y+8,24) then
   W.heading(L.journalHeading,x+10,y+8,w-60)
-  if W.switch('journal',x+w-42,y+11,e.g.journal,v.tips.ui.journal) then e.g.journal=not e.g.journal; v.dirty() end
+  local clicked,right=W.switch('journal',x+w-42,y+11,e.g.journal,v.tips.ui.journal)
+  if clicked then e.g.journal=not e.g.journal; v.dirty() elseif right then e.g.journal=C.globalDefaults.journal; v.dirty() end
  end
  if W.visible(y+40,jh-40) then W.paragraph(journalText,x+10,y+40,w-20,11,c.label,'mono') end
  y=y+jh+GAP
@@ -2336,66 +2659,11 @@ local function diagnosticTab(v,e,host)
  y=y+ah+GAP
  y=aiRaceBlock(e,x,y,w)
  W.clip(); v.contentHeights.diagLeft=y+offset-top
- -- Colonne de droite : IA pilotées, performances, journal circulaire.
+ -- Colonne de droite : performances, journal circulaire. 2.1.0 (décision du pilote du 9 décembre) : la liste des IA
+ -- pilotées est passée dans Réglages > Général (tableau pilote par pilote, driversBlock).
  local rx=PAD+lw+GAP; local rw=fw-PAD-rx
- local tableH=math.max(140,(bottom-top-GAP*2-82)*0.55)
- W.panel(rx,top,rw,tableH)
- if v.carsFor~=e.activeCount then v.carsFor=e.activeCount; v.carsNote=string.format(L.carsNote,e.activeCount) end
- W.heading(L.carsHeading,rx+12,top+7,rw-24,v.carsNote,'body',c.label)
- local cols=v.diagCols
- local tw=rw-16
- -- Beta 1.53 : colonne N / A / P élargie (niveau demandé > niveau appliqué quand ils diffèrent).
- cols[1][2]=0; cols[2][2]=tw-402; cols[3][2]=tw-262; cols[4][2]=tw-206; cols[5][2]=tw-40
- cols[1][3]=tw-412; cols[2][3]=134; cols[3][3]=48; cols[4][3]=160; cols[5][3]=40
- for _,col in ipairs(cols) do W.label(col[1],rx+8+col[2],top+36) end
- local tableTop=top+54; local tableBodyH=tableH-58
- local tableOffset=W.scroll(v.scrolls,'diag_cars',rx+4,tableTop,rw-8,tableBodyH,v.contentHeights.diagCars or 0)
- W.clip(rx+4,tableTop,rw-8,tableBodyH)
- y=tableTop-tableOffset
- local rowsData=v.debugRows
- local n=0
- -- Affinage 1.62 (AUDIT_FPS cause 10) : décalage et écart (valeurs qui changent à chaque image) refaits au plus cinq
- -- fois par seconde du temps du moteur ; niveau, agressivité, prudence et nom aussitôt. Avant, un texte neuf à chaque
- -- image par voiture remplissait le cache des largeurs jusqu'à le vider (pointe de 62 ms au garage).
- local now=U.finite(e.time) and e.time or 0
- local refresh=v.diagRowsAt==nil or now>=v.diagRowsAt or now<v.diagRowsAt-1
- if refresh then v.diagRowsAt=now+0.2 end
- if frame then
-  for i=1,frame.count do
-   local a,s,cmd=frame.cars[i],e.states[i],e.commands[i]
-   if a.control then
-    n=n+1
-    if W.visible(y,20) then
-     local row=rowsData[i]; if not row then row={}; rowsData[i]=row end
-     -- Textes refaits seulement quand les valeurs affichées (arrondies) changent : aucune chaîne neuve à chaque image.
-     local off=math.floor(cmd.offset*100+0.5); local lv=math.floor(cmd.level*100+0.5); local ag=math.floor(cmd.aggression*100+0.5)
-     local ca=math.floor(cmd.caution*10+0.5); local gp=s.gap<math.huge and math.floor(s.gap+0.5) or -1
-     -- Beta 1.53 : niveau réellement écrit dans la voiture (plafond 100 % si CSP refuse plus, sonde, restitution).
-     local hs=host.cars[i]; local la=hs and hs.owned and hs.level and math.floor(hs.level*100+0.5) or lv
-     if not row.car or row.id~=a.index or row.name~=a.name or row.lv~=lv or row.la~=la or row.ag~=ag or row.ca~=ca or refresh and (row.off~=off or row.gp~=gp) then
-      row.id=a.index; row.name=a.name; row.off=off; row.lv=lv; row.la=la; row.ag=ag; row.ca=ca; row.gp=gp
-      row.car=string.format('%02d %s',a.index,a.name~='' and a.name or a.id)
-      row.offset=string.format('%+.2f',off/100)
-      row.nap=la~=lv and string.format('%.2f>%.2f / %.2f / %.1f',lv/100,la/100,ag/100,ca/10) or string.format('%.2f / %.2f / %.1f',lv/100,ag/100,ca/10)
-      row.gap=gp>=0 and string.format('%d m',gp) or '—'
-     end
-     if n%2==0 then W.rect(rx+4,y,rw-8,20,c.rowAlt) end
-     local sx=rx+8
-     local stateCol=s.state=='DRIVE' and c.label or (s.state=='AVOID' or s.state=='CALM') and c.warn or c.cyanText
-     W.cell(row.car,sx+cols[1][2],y+4,cols[1][3],11,c.text,'mono')
-     W.cell(L.states[s.state] or s.state,sx+cols[2][2],y+4,cols[2][3],11,stateCol,'mono')
-     W.cell(row.offset,sx+cols[3][2],y+4,cols[3][3],11,c.soft,'mono')
-     W.cell(row.nap,sx+cols[4][2],y+4,cols[4][3],11,c.soft,'mono')
-     W.right(row.gap,sx+cols[5][2]+cols[5][3],y+4,11,c.soft,'mono')
-     W.help(L.reasons[s.reason] or s.reason,rx+4,y,rw-8,20,3)
-    end
-    y=y+20
-   end
-  end
- end
- W.clip(); v.contentHeights.diagCars=y+tableOffset-tableTop
  -- Performances : quatre tuiles.
- local py=top+tableH+GAP
+ local py=top
  W.panel(rx,py,rw,82)
  W.heading(L.performance,rx+12,py+7,rw-24,L.perfScope)
  local tile=(rw-24-15)/4
@@ -2522,40 +2790,58 @@ D.compactView=function(v,e)
  local x,y,w=PAD,HEADER+10,fw-2*PAD
  W.panel(x,y,w,fh-12-y)
  local cx,cw=x+12,w-24
- y=y+12
- W.text(L.ingameTitle,cx,y,14,c.text,'display'); y=y+26
- y=D.compactRow(L.ingameProfile,L.profiles[e.profile] or tostring(e.profile),cx,y,cw,c.text)
- -- 2.0.6 l (relecture, tour 6, R) : « - » sans préréglage chargé (v.loadedName vaut alors '', jamais nil).
- y=D.compactRow(L.ingamePreset,v.loadedName~='' and v.loadedName or '-',cx,y,cw,c.text)
+ -- 2.1.0 (décision du pilote du 10 décembre) : tableau des pilotes sous les commandes ; vue qui défile à la molette.
+ local top=y+4; local height=fh-12-top-4
+ local offset=W.scroll(v.scrolls,'ingame',x,top,w,height,v.contentHeights.ingame or 0)
+ W.clip(x,top,w,height)
+ y=top+8-offset
+ -- 2.1.0 (demande du pilote du 10 décembre : partie haute trop haute) : titre et quatre informations sur une ligne,
+ -- interrupteurs côte à côte, éléments de l'overlay sur deux colonnes, boutons sur une ligne.
+ W.text(L.ingameTitle,cx,y+2,14,c.text,'display')
+ local tw=W.width(L.ingameTitle,14,'display')+24
  local key=stateKey(e)
- -- 2.0.6 l (relecture, tour 6, R) : texte de la puce d'état de l'en-tête (headerBar, juste avant), profil compris ; avant :
- -- « ACTIF · » seul, avec un séparateur pendant.
- y=D.compactRow(L.ingameAI,string.format(L.ingameAIValue,aiCars(e),v.pillText or L.pillStates[key] or key),cx,y,cw,key=='ready' and c.ok or c.text)
  local panel=e.panel
  -- 2.0.6 l (relecture, tour 6, R) : drapeau fini (kind 'none') ou information passée : « Aucun », comme l'overlay
  -- (Panel.visible) ; avant : le titre du dernier drapeau restait affiché.
  local flag=panel and Panel.visible(panel,e.g,e.time) and panel.title~=nil and panel.title~='' and panel.title or L.ingameNoFlag
- y=D.compactRow(L.ingameFlag,flag,cx,y,cw,c.text)
- y=y+8; W.rect(cx,y,cw,1,c.ruleSoft); y=y+10
+ -- 2.0.6 l (relecture, tour 6, R) : « - » sans préréglage chargé (v.loadedName vaut alors '', jamais nil) ; texte de
+ -- la puce d'état de l'en-tête, profil compris.
+ local infos={{L.ingameProfile,L.profiles[e.profile] or tostring(e.profile),c.text},{L.ingamePreset,v.loadedName~='' and v.loadedName or '-',c.text},
+  {L.ingameAI,string.format(L.ingameAIValue,aiCars(e),v.pillText or L.pillStates[key] or key),key=='ready' and c.ok or c.text},{L.ingameFlag,flag,c.text}}
+ local iw=(cw-tw)/4
+ for k,info in ipairs(infos) do
+  local ix=cx+tw+(k-1)*iw
+  local lw=W.labelWidth(info[1])+8
+  W.label(info[1],ix,y+4)
+  W.cell(info[2],ix+lw,y+2,iw-lw-10,13,info[3],'cond')
+ end
+ y=y+26
+ W.rect(cx,y,cw,1,c.ruleSoft); y=y+6
+ local half=(cw-12)/2
  local overlayOn=e.g.overlayEnabled~=false
- if W.switch('ingame_overlay',cx,y+2,overlayOn,v.ingameTips.overlay) then e.g.overlayEnabled=not overlayOn; v.dirty() end
- W.text(L.ingameOverlay,cx+40,y+3,12,c.text,'cond'); y=y+30
+ local clicked,right=W.switch('ingame_overlay',cx,y+2,overlayOn,v.ingameTips.overlay)
+ if clicked then e.g.overlayEnabled=not overlayOn; v.dirty() elseif right then e.g.overlayEnabled=C.globalDefaults.overlayEnabled; v.dirty() end
+ W.text(L.ingameOverlay,cx+40,y+3,12,c.text,'cond')
  -- Affinage 1.64 t1 : overlay sur ce bureau d'AC, déplacer ou verrouiller, replacer sur ce bureau.
  local desk=D.desk.current(Adapter.desktop())
  if desk~=nil then
-  local key=D.desk.keys[desk]; local on=e.g[key]~=false
-  if W.switch('ingame_desk',cx,y+2,on,v.ingameTips.desk) then e.g[key]=not on; v.dirty() end
-  W.text(string.format(L.ingameDesk,desk),cx+40,y+3,12,c.text,'cond'); y=y+30
-  -- Affinage 1.64 u2 : chaque élément de l'overlay sur ce bureau (affiché ou masqué, replacé).
-  y=D.elementRows(v,e.g,desk,'ingame_el_',cx,y,cw,false)
+  local dkey=D.desk.keys[desk]; local on=e.g[dkey]~=false
+  local clicked2,right2=W.switch('ingame_desk',cx+half+12,y+2,on,v.ingameTips.desk)
+  if clicked2 then e.g[dkey]=not on; v.dirty() elseif right2 then e.g[dkey]=C.globalDefaults[dkey]; v.dirty() end
+  W.text(string.format(L.ingameDesk,desk),cx+half+52,y+3,12,c.text,'cond')
  end
- local bw=math.min((cw-8)/2,220)
+ y=y+28
+ -- Affinage 1.64 u2 : chaque élément de l'overlay sur ce bureau (affiché ou masqué, replacé).
+ if desk~=nil then y=D.elementRows(v,e.g,desk,'ingame_el_',cx,y,cw,false,2) end
+ local bw=math.min((cw-16)/3,220)
  if W.button('ingame_move',e.g.overlayLocked and L.ingameMove or L.ingameLock,cx,y,bw,26,not e.g.overlayLocked,v.ingameTips.move,e.g.overlayLocked and nil or 'primary') then e.g.overlayLocked=not e.g.overlayLocked; v.dirty() end
  if W.button('ingame_recenter',L.ingameRecenter,cx+bw+8,y,bw,26,false,v.ingameTips.recenter) then D.recenter(e.g,desk); v.dirty() end
- y=y+36
- if W.button('ingame_full',L.ingameFull,cx,y,math.min(cw,220),26,false,v.ingameTips.full,'primary') then v.ingameFull=true end
- y=y+36
- W.paragraph(L.ingameNote,cx,y,cw,11,c.label)
+ if W.button('ingame_full',L.ingameFull,cx+2*(bw+8),y,bw,26,false,v.ingameTips.full,'primary') then v.ingameFull=true end
+ y=y+32
+ y=y+W.paragraph(L.ingameNote,cx,y,cw,11,c.label)+6
+ local p=e.profiles[e.profile]
+ if p then y=driversBlock(v,e,p,cx,y,cw-8,true) end
+ W.clip(); v.contentHeights.ingame=y+offset-top+12
 end
 local function drawWindow(v,e,host)
  windowSetup(v)

@@ -217,6 +217,8 @@ end
 -- Prudence d'ensemble plafonnée (K.firstLapCautionMax fois la base) pendant le premier tour ; sans le mode, non.
 tests.FIRST_LAP_CAUTION_CAP_147=function()
  local saved=K.firstLapCautionMax; K.firstLapCautionMax=1.2
+ -- 2.0.9 (K.raceNoLift, décision du pilote du 10 décembre) : la référence a besoin de la prudence de suivi ; coupé ici.
+ local noLift=K.raceNoLift; K.raceNoLift=false
  local ok,err=pcall(function()
   local function run(mode)
    local e,f
@@ -231,7 +233,7 @@ tests.FIRST_LAP_CAUTION_CAP_147=function()
   assert(ref>base*1.2+0.05,'reference above the cap: '..ref..' / '..base)
   assert(capped<=base2*1.2+0.02,'careful lap: capped ('..capped..' / '..base2..')')
  end)
- K.firstLapCautionMax=saved
+ K.firstLapCautionMax=saved; K.raceNoLift=noLift
  assert(ok,err)
 end
 -- Double jaune, allure inconnue : repli relatif à la voiture (K.yellowUnknownPct de sa vitesse maximale vue), au moins

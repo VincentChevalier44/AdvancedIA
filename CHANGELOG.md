@@ -2,6 +2,87 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.0.9 — December 2026
+
+Your own setting for each AI driver, livelier race starts, overtakes that use the whole track, and settings that do
+what they say.
+
+### New
+- **Drivers table** (Settings › General, and in the compact in-race view). One line per AI of the session: mode,
+  level, aggression, caution, state, offset and gap, with the car followed by the camera highlighted. Each AI can be
+  left on **Automatic** (the profile settings, as before) or set **by hand** (its own level, aggression and caution,
+  with no spread). Hand settings are remembered by driver name and come back in the next sessions. Click a name to
+  follow that car with the camera; hover it to see why the AI is in its current state. Buttons: levels from Content
+  Manager, and **All automatic**.
+- **AI start** (section Start, race only, standing start): **Soft**, **Normal** (default) or **Aggressive**. It
+  shapes each AI's launch, from the green light to its first braking:
+  - **Normal**: an AI behind a slower car keeps its foot down and pulls out while a side is free, with a little more
+    aggression and a little less caution than before.
+  - **Aggressive**: on top of that, the whole field runs at the level of the best AI (+2%), with the lowest caution
+    and the highest aggression, quick reactions with no missed start, and extra grip off the line by each AI's skill
+    (+10% to +25%) up to 100 km/h. Each AI gets its own settings back at its first braking.
+  - **Soft**: more caution, an earlier radar, no pull-out, slower reactions and a little less grip off the line.
+  - With **Realistic starts**, each AI gets its own launch skill: some make great starts, some spin their wheels.
+  - Start section unticked: none of this applies, as before.
+- **Pull-out at the start**: an AI with a good launch stuck behind a slow one pulls out at once to pass it, on the
+  widest free side, up to the usable edge of the track (never on the kerb), after checking that nobody is beside it,
+  passing on that side or where it goes. It gives up if the path closes or a flag comes out, and stops at its first
+  braking. Standing starts only (Normal and Aggressive).
+- **The window never opens by itself online.** In an online session the app no longer opens its settings window on
+  its own; you can still open it from the app bar.
+- **Log lines that tell what was applied**: the effective settings at the start of each session, a line for each
+  setting changed in game, the player's place at the start and at each lap, a start summary after 25 s (pull-outs,
+  throttle kept, field level) and one line per AI for its launch.
+
+### Changes
+- **Overtakes use the whole track.** An AI overtaking now goes fully beside the car it passes, up to 1 m from the edge
+  of the track (never on the kerb), instead of stopping around the middle of its side.
+- **No more lifting for an opponent when a side is free.** In a race (outside yellow flags, neutralisations and red
+  flags), an AI catching a slower car keeps its foot down and moves out while a side is free up to the edge. Only when
+  both sides are taken does it keep its distance, and its radar now lifts at 1.5 s from contact (2.5 s before). Under
+  braking, and just before a braking point, it keeps its usual distance behind the car ahead. Dirty air in corners is
+  unchanged.
+- **Aggression up to 105%.** 100% is unchanged (95% of AC's maximum); 105% gives AC's maximum. The drivers table shows
+  aggression on the same scale as the setting. If you go back to an older version, a value above 100% returns to the
+  profile's default there.
+- **Aggression at the start** goes back to ×1.00 at most; for stronger starts, use **AI start**.
+- **Your changes survive the session preset.** The session preset no longer wipes the settings you changed by hand; a
+  preset you load yourself, or a reset, still does. Touching a setting in an unticked section ticks that section for
+  the profile (with a message and a log line). Right-click a setting to get the session preset's value back. A new
+  **Reset this profile** button sits at the bottom of the section list.
+- **Cold tyres and the first lap follow your start settings**: the cold-tyre grip hint, the first-lap braking
+  anticipation and the lift on the inside of fast corners are lighter with a bolder start.
+- **Compact in-race view**: title and session information on one line, switches side by side, elements in two
+  columns, buttons on one row, and the drivers table.
+
+- **Smoother, no freezes.** The session log file now stays open instead of being reopened every 2 seconds (a rare
+  freeze of up to a second when Windows held the file); the track memory and danger zones are written in the
+  background; the track setup is read over three frames when the app starts instead of one; the settings log is
+  grouped while you drag a slider; the pit lane file is read in part instead of in full.
+
+### Fixes
+- **A level of 110% was sometimes written as 109%** (and the same for aggression and caution): a small lasting gap is
+  now written too.
+- **Global options applied at once** when changed (before, only at the next change).
+- **Changing the language no longer jumps back to the Home tab.**
+- **"Modified" marks and the profile reset** now compare with the same value as the right click (the session preset
+  when it applies), so they all agree.
+- **Content Manager levels** are taken for this computer's AI only, never for an online driver; a message tells you
+  when the driver memory is full.
+
+### Thanks
+Thanks to everyone who plays, tests and sends logs. The per-driver settings come from an idea shared by **leon65**
+on Overtake: thank you for sharing it and for your help, it's thanks to people like you that the app moves forward.
+
+### Verification
+- Every new behaviour came from the owner's own test starts and races, checked in their logs, then tuned with them
+  until they were happy with all three start modes.
+- A full adversarial review by five reviewers before publishing (starts, interface, dead code, compatibility with the
+  previous version and companion apps, performance and freezes); every defect found was fixed and locked by a test.
+- Before publishing: unit and locked tests (1,917 checks), log translation coverage, the package check (accepted by the
+  previous version's update button) and the unchanged update and bridge code. The full chain (integration, mutation,
+  performance and long-run benches) runs after publishing; its results will be added to the repository.
+
 ## Beta 2.0.8.1 — December 2026
 
 Fixes for race starts and for incidents, and fewer AI spins.
@@ -84,8 +165,6 @@ Fixes for race starts and for incidents, and fewer AI spins.
   fixed and locked: the careful first corner (withdrawn point, pedal flicker, bunched-up braking everywhere), the
   level kept for the whole avoidance with a gentle end, cars coming back judged across the track and held, the early
   radar with a close follower and its limits.
-- Full verification series: 1880 unit checks, 255 integration cases, 4429 of 4429 mutations detected, endurance run
-  with 0 errors, package accepted by the updater of 2.0.8 (update button also tried in game).
 
 ## Beta 2.0.8 — December 2026
 

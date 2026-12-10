@@ -14,7 +14,8 @@
 -- 2.0.6 (passe 32, décision du pilote du 30 novembre : « décocher + apprendre quand même ») : réglage coupé (défaut),
 -- points de freinage du premier tour appris quand même, en silence (M.learnArm), sans aucun effet de pilotage.
 local U=require('src/util')
-local K=require('src/config').K
+local C=require('src/config')
+local K=C.K
 local Zones=require('src/zones')
 local max,abs=math.max,math.abs
 local M={}
@@ -87,7 +88,7 @@ function M.arm(e,frame,now,kind,force)
  if fl.forced and K.firstLapLearnQuiet then learnCars(fl,e,frame) end
  -- 2.0.6 q (étude 14, décision du pilote du 25 novembre) : « ni dépassement au freinage » retiré de la ligne : faux
  -- depuis la 1.63 (attaque au freinage permise au premier tour, src/director.lua firstLapHeld).
- U.log(e.log,now,'INFO',string.format('premier tour: mode attentif pour %d IA (%s) : ecart en temps, anticipation des freinages, radar en levee de pied, ni defense',fl.armed,kind),-1)
+ U.log(e.log,now,'INFO',string.format('premier tour: mode attentif pour %d IA (%s) : ecart en temps, anticipation des freinages, radar en levee de pied, ni defense (audace du depart %.2f)',fl.armed,kind,C.startBoldness(e.run)),-1)
  return true
 end
 local function finish(fl,s,why) s.flOn=false; fl.why[why]=fl.why[why]+1 end

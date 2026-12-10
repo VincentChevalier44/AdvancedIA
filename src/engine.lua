@@ -25,6 +25,7 @@ local Merge=require('src/merge')
 -- Beta 1.59 : stratégies de départ variées et arrêt aux stands pour dégâts (réglages coupés par défaut).
 local StartVar=require('src/startvar')
 local Slide=require('src/slide') -- 2.0.8.1 : anti-glissade des IA
+local Drivers=require('src/drivers') -- 2.1.0 : réglages pilote par pilote
 local DamagePit=require('src/damagepit')
 -- Beta 1.60 (étape de base) : modules des tranches A à E, vides tant que leur tranche n'est pas livrée.
 local Priority=require('src/priority')
@@ -149,6 +150,8 @@ end
 local function startReport(e,frame,now)
  local n,measured,offset,held,sides=0,0,0,0,0; local tyres,order={},{}
  e.startRadar=0; e.startLift=0; e.startHold=0; e.startSpeedLogged=false
+ -- 2.1.0u : bilan des déboîtements et du pied gardé au départ (après K.sdMax s).
+ e.startDodgeLogged=false; e.stats.startDodge=0; e.stats.startDodgeAbort=0; e.stats.startDodgeEnd=0; e.stats.startDodgeNone=0; e.stats.rushKeep=0; e.rushTopMax=0
  for i=1,frame.count do
   local a=frame.cars[i]
   if a.valid and a.control and not a.player and not a.safetyCar then
@@ -163,8 +166,8 @@ local function startReport(e,frame,now)
    tyres[key]=tyres[key]+1
   end
  end
- U.log(e.log,now,'INFO',string.format('depart: maintien de ligne %s, %d IA, trajectoire mesuree %d, decalees %d, maintenues %d, largeur connue %d, signe %d ; prudence x%.2f, agressivite x%.2f ; drapeaux bleus %s (%.0f m) ; radar avant %s',
-  e.run.startLaneHold and 'actif' or K.startFiles and e.run.firstLapCare and 'deux files' or 'coupe',n,measured,offset,held,sides,e.runtimeG.offsetSign or 0,e.run.startCautionMult,e.run.startAggrMult,e.run.blueFlagEnabled and 'actifs' or 'coupes',e.run.blueFlagRange,e.runtimeG.useBrakeAssist and 'actif' or 'coupe'),-1)
+ U.log(e.log,now,'INFO',string.format('depart: maintien de ligne %s, %d IA, trajectoire mesuree %d, decalees %d, maintenues %d, largeur connue %d, signe %d ; prudence x%.2f, agressivite x%.2f (depart rapide %.2f) ; drapeaux bleus %s (%.0f m) ; radar avant %s',
+  e.run.startLaneHold and 'actif' or K.startFiles and e.run.firstLapCare and 'deux files' or 'coupe',n,measured,offset,held,sides,e.runtimeG.offsetSign or 0,e.run.startCautionMult,e.run.startAggrMult,C.startRush(e.run),e.run.blueFlagEnabled and 'actifs' or 'coupes',e.run.blueFlagRange,e.runtimeG.useBrakeAssist and 'actif' or 'coupe'),-1)
  local parts={}; for _,key in ipairs(order) do parts[#parts+1]=tyres[key]..' x '..key end
  U.log(e.log,now,'INFO','pneus au depart: '..(#parts>0 and table.concat(parts,', ') or 'inconnus'),-1)
 end
@@ -244,9 +247,9 @@ local function contacts(e,frame,now)
 end
 -- Message à l'écran de chaque pénalité du joueur.
 local penaltyMessages={delta='penaltyDelta',pass='penaltyPass',red='penaltyRed',stop='penaltyStop',jump='penaltyJump'}
-function M.new(g,profiles)
+function M.new(g,profiles,drivers)
  local initial=g.autoProfile and 'J' or g.manualProfile
- local e={g=g,profiles=profiles,profile=initial,p=profiles[initial],states={},commands={},perception=Perception.new(),
+ local e={g=g,profiles=profiles,drivers=drivers or Drivers.new(''),profile=initial,p=profiles[initial],states={},commands={},perception=Perception.new(),
   flash=Flash.new(),classes=Classes.new(),traffic=Traffic.new(),weather=Weather.new(),slide=Slide.new(),incidents=Incidents.new(),pits=Pits.new(),pitplan=Pitplan.new(),panel=Panel.new(),penalties=Penalties.new(),delta=Delta.new(),mistakes=Mistakes.new(),deltaBeep={beepId=0,volume=1,nextAt=0},drsRule={restart=false,started=false,seen=false,travel={},last={},leader=0,reason=''},drs={was=false,beepId=0,volume=1},run={},runtimeG={},zones={},frame=nil,time=0,startedAt=0,session=-1,sessionType=-1,
   configured='',seed=-1,revision=0,configuredRevision=-1,eventSalt=0,wasStarted=false,
   log=U.newLog(K.logLines,K.logRate,K.logDedup),errors=0,frames=0,activeCount=0,maxFrame=0,meanFrame=0,
@@ -362,6 +365,49 @@ function M.rebase(e,amount)
  e.log.second=-1; e.rebaseDelta=amount
  if e.log.burstUntil then e.log.burstUntil=e.log.burstUntil-amount end
 end
+-- 2.1.0 (règle du pilote du 10 décembre : journaux complets pour analyser chaque circuit et chaque voiture ; bonus de grip
+-- activé sans aucune trace) : relevé complet des réglages effectifs (profil et réglages globaux) au premier réglage et à
+-- chaque changement de profil, puis une ligne par réglage modifié (au plus K.settingsLogMax par changement).
+local function settingText(v)
+ if type(v)=='number' then return string.format('%.4g',v) elseif type(v)=='boolean' or type(v)=='string' then return tostring(v) end
+end
+local function settingsLog(e)
+ if not e.log then return end
+ local cur,keys={},{}
+ for k,v in pairs(e.run or {}) do local t=settingText(v); if t then cur['p.'..k]=t end end
+ -- Liste des retouches (2.1.0) : notée à part (preset_session), jamais comme un réglage.
+ for k,v in pairs(e.runtimeG or {}) do local t=k~='retouched' and settingText(v); if t then cur['g.'..k]=t end end
+ for k in pairs(cur) do keys[#keys+1]=k end
+ local seen=e.settingsSeen
+ if seen then for k in pairs(seen) do if cur[k]==nil then keys[#keys+1]=k end end end
+ table.sort(keys)
+ local changed={}
+ if seen then for _,k in ipairs(keys) do if seen[k]~=cur[k] then changed[#changed+1]=k end end end
+ -- Relevé complet : premier réglage, changement de profil, nouvelle session, ou changement d'ensemble (préréglage chargé,
+ -- plus de K.settingsLogMax réglages) ; sinon une ligne par réglage modifié.
+ if not seen or e.settingsProfile~=e.profile or #changed>K.settingsLogMax then
+  local parts,part,n={},{},0
+  for _,k in ipairs(keys) do
+   if cur[k]~=nil then
+    local item=k..'='..cur[k]
+    if n+#item>K.settingsLogChunk and #part>0 then parts[#parts+1]=table.concat(part,' '); part={}; n=0 end
+    part[#part+1]=item; n=n+#item+1
+   end
+  end
+  if #part>0 then parts[#parts+1]=table.concat(part,' ') end
+  for k,text in ipairs(parts) do U.logAlways(e.log,e.time,'INFO',string.format('reglages effectifs (profil %s) %d/%d: %s',e.profile,k,#parts,text),-1) end
+ else
+  for _,k in ipairs(changed) do U.logAlways(e.log,e.time,'INFO',string.format('reglage modifie (profil %s): %s %s -> %s',e.profile,k,seen[k] or '-',cur[k] or '-'),-1) end
+ end
+ e.settingsSeen=cur; e.settingsProfile=e.profile; e.settingsLogAt=e.time; e.settingsPending=nil
+end
+-- 2.0.9 (relecture : curseur glissé = une ligne par image) : même profil, moins d'une seconde après le dernier relevé :
+-- relevé remis à plus tard (M.step), une seule ligne avec la valeur finale.
+local function settingsLogSoon(e)
+ if e.settingsSeen and e.settingsProfile==e.profile and e.settingsLogAt and e.time-e.settingsLogAt>=0 and e.time-e.settingsLogAt<1 then e.settingsPending=true; return end
+ settingsLog(e)
+end
+M.settingsLog=settingsLog -- aussi par M (limite des 60 upvalues de la boucle de pilotage)
 function M.configure(e)
  e.p=e.profiles[e.profile]
  C.effective(e.profile,e.p,e.run); C.distanceDefault(e.profile,e.p,e.g,e.run); C.effectiveGlobals(e.g,e.p,e.runtimeG)
@@ -370,6 +416,7 @@ function M.configure(e)
   local car=e.frame and e.frame.cars[i]
   if car and not e.p.section_general then e.commands[i].level=car.baseLevel or car.aiLevel; e.commands[i].aggression=car.baseAggression or car.aiAggression; e.commands[i].caution=K.defaultCaution end
  end
+ settingsLogSoon(e)
  local previous=e.flash; e.flash=Flash.new()
  -- Un apprentissage des phares en cours survit à un changement de réglage.
  if previous.learnUntil>0 then e.flash.learnUntil=previous.learnUntil; e.flash.scores=previous.scores; e.flash.last=previous.last end
@@ -607,6 +654,23 @@ local function drive(e,first,last,dt,now)
  for i=first,last do
   carAt=i
   local s=e.states[i]
+  -- 2.1.0 : réglage à la main de ce pilote (src/drivers.lua) ; relecture (F) : table vide, section Général décochée :
+  -- aucune recherche ; sinon recherche seulement quand le nom ou la table change.
+  local d=e.drivers
+  if not d or d.count==0 or not e.p.section_general then s.manual=nil; s.manualFor=nil
+  elseif s.manualFor~=Drivers.nameOf(e.frame.cars[i]) or s.manualStamp~=d.stamp then s.manualFor=Drivers.nameOf(e.frame.cars[i]); s.manualStamp=d.stamp; s.manual=Drivers.find(d,e.frame.cars[i],e.p) end
+   -- 2.1.0 : réglage pilote par pilote noté à chaque changement (journaux complets, règle du pilote du 10 décembre).
+   -- 2.0.9 (relecture) : texte fait seulement quand la ligne ou la table change (avant : à chaque image).
+   local m=s.manual
+   if (m or s.manualLogged) and (m~=s.manualSeen or m and s.manualSeenStamp~=s.manualStamp) then
+   s.manualSeen=m; s.manualSeenStamp=s.manualStamp
+   local note=m and string.format('%g/%g/%g',m.lv,m.ag,m.ca) or nil
+   if note~=s.manualLogged and (note or s.manualLogged) then
+    if m then U.log(e.log,e.time,'INFO',string.format('pilote a la main: %s niveau %g %%, agressivite %g %%, prudence %g',s.manualFor or '?',m.lv,m.ag,m.ca),i)
+    else U.log(e.log,e.time,'INFO','pilote en automatique: '..tostring(s.manualFor or Drivers.nameOf(e.frame.cars[i]) or '?'),i) end
+    s.manualLogged=note
+   end
+   end
   if s.excluded or now<s.errorUntil then e.commands[i].active=false; s.lagDt=0
   else
    local cmd=e.commands[i]
@@ -630,6 +694,27 @@ local function drive(e,first,last,dt,now)
    s.errorCount=0
    if cmd.active then e.activeCount=e.activeCount+1 end
   end
+ end
+end
+-- 2.1.0 (règle du pilote du 10 décembre : journaux complets ; analyse des départs) : place du joueur au départ, puis à la
+-- fin de chaque tour de course, avec les places gagnées depuis le départ. Tours comptés depuis le feu vert comme
+-- M.raceLapBase (voiture avant la ligne dans la seconde moitié du tour : elle la franchit juste après) ; refait à chaque
+-- relance de la course.
+function M.playerPlaces(e,frame,now)
+ local pp=e.playerPlace
+ if e.profile~='C' or frame.replay or not frame.started or frame.player<=0 then if pp and not frame.started then e.playerPlace=nil end return end
+ local a=frame.cars[frame.player]
+ if not a or not a.valid or (a.position or 0)<=0 then return end
+ if pp and pp.gen~=e.raceGen then pp=nil end
+ if not pp then
+  pp={gen=e.raceGen,start=a.position,lap=(a.lap or 0)+((a.splineValid and a.spline>0.5) and 1 or 0)}; e.playerPlace=pp
+  U.log(e.log,now,'INFO',string.format('joueur: place %d au depart (%d voitures)',pp.start,frame.count),frame.player)
+  return
+ end
+ local done=(a.lap or 0)-pp.lap
+ if done>(pp.done or 0) then
+  pp.done=done
+  U.log(e.log,now,'INFO',string.format('joueur: tour %d termine, place %d (%+d places depuis le depart)',done,a.position,pp.start-a.position),frame.player)
  end
 end
 -- 2.0.8 (relecture B) : départ de la course après le tour de formation de l'app (AC compte ce tour comme le tour 1) :
@@ -1263,7 +1348,16 @@ function M.step(e,frame,dt)
    e.presetSession=e.presetBase..'#'..served..e.profile; e.presetSessionDirty=true
    local name=C.sessionPreset(e.g,e.profile,frame.track,frame.length)
    if name then
+    -- 2.1.0 (décision du pilote du 10 décembre) : retouches du pilote dans ce profil gardées par-dessus le préréglage.
+    local p=e.profiles[e.profile]; local keep,keys={},{}
+    for key in pairs(C.retouches(e.g,e.profile)) do if p[key]~=nil then keep[key]=p[key]; keys[#keys+1]=key end end
     C.applyBuiltin(e.g,e.profiles,name,e.profile,true,e.presetKept,frame.track,frame.length)
+    if #keys>0 then
+     for key,value in pairs(keep) do p[key]=value end
+     C.validate(e.profile,p,p); table.sort(keys)
+     local parts={}; for _,key in ipairs(keys) do parts[#parts+1]=key..'='..tostring(p[key]) end
+     U.logAlways(e.log,now,'INFO',string.format('preset_session: retouches du pilote gardees (profil %s): %s',e.profile,table.concat(parts,' ')),-1)
+    end
     e.settingsChanged=true; M.changed(e)
     U.log(e.log,now,'INFO',string.format('preset_session: %s (profil %s%s)',name,e.profile,C.isNordschleife(frame.track,frame.length) and ', circuit Nordschleife' or ''),-1)
    else U.log(e.log,now,'INFO','preset_session: aucun (profil '..e.profile..(C.mark(e.g,e.profile)==C.personalMark and ', preset personnel garde)' or ')'),-1) end
@@ -1288,9 +1382,12 @@ function M.step(e,frame,dt)
   -- Beta 1.59 : jeu de règles mémorisé, pour noter ensuite chacun de ses changements (onglet Règles ou accueil).
   e.rulesLogged=C.on(selected,'rules') and (C.ruleCategory(e.profile,selected,C.switchKeys) or 'personnalisees') or 'decochees'
   U.log(e.log,now,'INFO','onglets: '..(#tabs>0 and table.concat(tabs,',') or 'aucun')..' ; regles: '..e.rulesLogged,-1)
+  -- 2.1.0 : relevé complet des réglages effectifs à chaque nouvelle session (journaux complets, règle du pilote).
+  e.settingsSeen=nil; M.settingsLog(e)
   -- Sens latéral (Beta 1.25) : sans lui, aucun déplacement latéral n'est écrit (cession, dépassement, évitement).
   U.log(e.log,now,'INFO',string.format('sens lateral: %d / %d%s',e.g.offsetSign,e.g.sideSign,e.g.offsetSign==0 and ' (en attente de mesure, aucun deplacement lateral)' or e.g.signProvisional and ' provisoire (convention d AC, pas encore confirme par la mesure)' or ''),-1)
  end
+ if e.settingsPending and now-(e.settingsLogAt or now)>=1 then M.settingsLog(e) end
  if e.configured~=e.profile or e.seed~=e.g.seed or e.configuredRevision~=e.revision then
   M.reset(e,now,true); M.configure(e)
   -- Beta 1.59 : changement du jeu de règles en cours de session (onglet Règles de course ou accueil) noté une fois ;
@@ -1323,12 +1420,24 @@ function M.step(e,frame,dt)
  end
  -- Mesure du départ (Beta 1.25) : vitesse moyenne du peloton à la fin de l'attente de départ et freinages du radar
  -- pendant le lancement, pour comparer les départs d'une version à l'autre.
- if e.startSpeedLogged==false and frame.started and now-e.startedAt>=e.run.startDelay then
+ -- 2.1.0u : attente de départ à 0 s : mesure à 2 s au moins (« 0 km/h après 0 s » au journal du pilote).
+ if e.startSpeedLogged==false and frame.started and now-e.startedAt>=math.max(e.run.startDelay,2) then
   e.startSpeedLogged=true
   local sum,n=0,0
   for i=1,frame.count do local a=frame.cars[i]; if a.valid and a.control and not a.player and not a.safetyCar and not a.pit then sum=sum+a.kmh; n=n+1 end end
   -- Relecture 1.52 : pieds tenus en ligne droite (director.lua, e.startHold) notés aussi.
-  U.log(e.log,now,'INFO',string.format('depart: peloton a %.0f km/h en moyenne apres %.0f s, %d freinage(s) du radar au lancement, %d lever(s) de pied, %d pied(s) tenu(s) en ligne droite',n>0 and sum/n or 0,e.run.startDelay,e.startRadar or 0,e.startLift or 0,e.startHold or 0),-1)
+  U.log(e.log,now,'INFO',string.format('depart: peloton a %.0f km/h en moyenne apres %.0f s, %d freinage(s) du radar au lancement, %d lever(s) de pied, %d pied(s) tenu(s) en ligne droite',n>0 and sum/n or 0,math.max(e.run.startDelay,2),e.startRadar or 0,e.startLift or 0,e.startHold or 0),-1)
+ end
+ -- 2.0.9 (relecture) : départ arrêté seulement, compté depuis le vrai départ (extinction des feux après un tour de
+ -- formation) ; niveau du peloton seulement en départ agressif ; style en mots du journal (traduits).
+ if e.startDodgeLogged==false and frame.started and e.launchStanding==true and now-math.max(e.startedAt,e.launchAt or -math.huge)>=K.sdMax then
+  e.startDodgeLogged=true
+  local style=e.run.section_start==false and 'normal' or e.run.startStyle or 'normal'
+  local word=style=='aggressive' and 'agressif' or style=='soft' and 'doux' or 'normal'
+  local text=string.format('depart: bilan apres %.0f s, %d deboitement(s) (%d fini(s), %d abandonne(s), %d sans place), pied garde %.1f s (cote libre), depart %s',
+   K.sdMax,e.stats.startDodge or 0,e.stats.startDodgeEnd or 0,e.stats.startDodgeAbort or 0,e.stats.startDodgeNone or 0,e.stats.rushKeep or 0,word)
+  if style=='aggressive' then text=text..string.format(', niveau du peloton %.0f %%',(e.rushTopMax or 0)*100/K.levelLift) end
+  U.log(e.log,now,'INFO',text,-1)
  end
  -- Beta 1.59 : même session relancée par AC (départ retombé, même indice) : récapitulatif et place de départ de
  -- l'overlay (et du pont) remis à zéro ; le reste du moteur est remis à zéro au changement de session, comme avant.
@@ -1338,8 +1447,11 @@ function M.step(e,frame,dt)
  if (e.wasStarted and not frame.started or back) and not frame.replay then e.bestLap={cars={},field=0,fieldName='',fieldText=''} end -- 2.0.6 (passe 34) : course relancée
  if (e.wasStarted and not frame.started or back) and not frame.replay then e.lapBase=nil; e.raceGen=(e.raceGen or 0)+1; HudInfo.restart(e.hud); raceRules(e,frame); U.log(e.log,now,'INFO','course relancee: recapitulatif et place de depart remis a zero'..(back and string.format(' (horloge de session revenue de %.0f s a %.0f s)',back,frame.time) or ''),-1) end
  e.wasStarted=frame.started
+ M.playerPlaces(e,frame,now)
  -- Maintien de ligne au départ : écart à la trajectoire lu dans l'instantané suivant, pendant le départ seulement.
- frame.laneWanted=e.profile=='C' and (e.run.startLaneHold==true and (not frame.started or now-math.max(e.startedAt,e.launchAt or -math.huge)<e.run.startDelay+math.min(e.run.startRelax,K.startWindowMax))
+ -- 2.1.0s : aussi pour le déboîtement au départ (src/director.lua startDodge), pendant K.sdMax s.
+ -- 2.0.9 (relecture) : déboîtement en départ arrêté seulement (lecture inutile après un départ lancé).
+ frame.laneWanted=e.profile=='C' and (frame.started and e.launchStanding==true and now-math.max(e.startedAt,e.launchAt or -math.huge)<K.sdMax or e.run.startLaneHold==true and (not frame.started or now-math.max(e.startedAt,e.launchAt or -math.huge)<e.run.startDelay+math.min(e.run.startRelax,K.startWindowMax))
   or K.startFiles and e.run.firstLapCare==true and (not frame.started or now-math.max(e.startedAt,e.launchAt or -math.huge)<K.startFilesMax)
   -- 2.0.4 : files relevées de nouveau au départ donné par l'app (src/director.lua relatchLanes) : écart lu pendant l'appel du
   -- départ lancé et sur la grille de l'app après le tour de formation.

@@ -7,6 +7,7 @@ local Lights=require('src/lights')
 local Perception=require('src/perception')
 local Presets=require('src/presets')
 local TowPush=require('src/towpush') -- 2.0.8 : aspiration faite par l'app
+local Drivers=require('src/drivers') -- 2.1.0 : réglages pilote par pilote
 local K=C.K
 local M={}
 M.Signals=require('src/signals')
@@ -173,6 +174,13 @@ function M.openStore(a)
    if good then a.presets[i]=entry; if entry and errors>0 then a.storageErrors=a.storageErrors+errors end end
   end
  end
+ -- 2.1.0 (src/drivers.lua) : réglages pilote par pilote, un seul texte hors des profils (préréglages et migration
+ -- ne le touchent pas) ; entrée illisible ignorée et comptée.
+ local opened,store=pcall(ac.storage,{list=''},'humanai:drivers:')
+ if opened then a.stores.drivers=store end
+ local read,drivers,errors=pcall(function() local d=Drivers.new(opened and store.list or ''); return d,d.errors end)
+ a.drivers=read and drivers or Drivers.new('')
+ a.storageErrors=a.storageErrors+(read and errors or 1)+(opened and 0 or 1)
  -- Données 1.2.0 : migration unique, sauvegardée à la première occasion.
  local migrated,upgraded,fresh,restored,provisional,repaired=pcall(C.migrate,g,profiles,a.presets)
  if migrated and upgraded then a.upgraded=upgraded; a.firstInstall=fresh==true; a.signsRestored=restored==true; a.signsProvisional=provisional==true; a.signsRepaired=type(repaired)=='string' and repaired or nil; a.dirty=true; a.dirtyAt=0 end
@@ -227,6 +235,11 @@ function M.menu(a,visible)
   -- elle n'est plus jamais refermée par l'app (fermée par défaut au premier passage hors menu).
   if visible then a.openInGame=M.windowOpenInGame()
   elseif a.openInGame then a.openInGame=false; return end
+  -- 2.1.0 (promesse à un joueur, Overtake du 9 décembre) : en ligne, l'app ne commande rien : la fenêtre ne s'ouvre plus
+  -- seule dans les menus (écran des stands, pause) ; toujours ouvrable à la main (barre des apps, icône de l'écran des
+  -- réglages). a.onlineSession : partie en ligne lue (AdvancedIA.lua, src/snapshot.lua onlineKind), jamais une simple
+  -- erreur de lecture.
+  if visible and a.onlineSession then return end
   if callable(ac.setWindowOpen) then pcall(ac.setWindowOpen,'main',visible) end
  end
 end
@@ -273,6 +286,9 @@ function M.baselines(a,frame)
  end
 end
 function M.dirty(a,now) a.dirtyAt=now+K.saveDelay; a.dirty=true end
+-- 2.0.9 (relecture) : clés des horloges faites une fois (avant : concaténées à chaque appel), recalées par M.rebase.
+local nearKeys=setmetatable({},{__index=function(t,k) local v=k..'NearAt'; t[k]=v; return v end})
+M.nearFields={'level','aggression','caution'}
 function M.rebase(a,amount)
  if a.dirty then a.dirtyAt=a.dirtyAt-amount end
  a.lastSave=a.lastSave-amount
@@ -284,6 +300,8 @@ function M.rebase(a,amount)
   if U.finite(s.placeAt) then s.placeAt=s.placeAt-amount end; if U.finite(s.launchAt) then s.launchAt=s.launchAt-amount end; if U.finite(s.scKickAt) then s.scKickAt=s.scKickAt-amount end
   -- Beta 1.52 : sortie du stand de la voiture de sécurité chronométrée aussi après un recalage du temps.
   if U.finite(s.scReleasedAt) then s.scReleasedAt=s.scReleasedAt-amount end
+  -- 2.0.9 (relecture) : petits écarts attendus (field) recalés aussi.
+  for _,n in ipairs(M.nearFields) do local k=nearKeys[n]; if U.finite(s[k]) then s[k]=s[k]-amount end end
  end
  -- Beta 1.52 : relecture de « Hide race flags » et drapeau resté affiché, recalés aussi (la fenêtre hors menu suit
  -- l'horloge des images de AdvancedIA.lua, jamais recalée).
@@ -291,10 +309,14 @@ function M.rebase(a,amount)
  if U.finite(a.flagLeftoverAt) then a.flagLeftoverAt=a.flagLeftoverAt-amount end
 end
 function M.save(a,g,profiles,now,replay,force)
+ -- 2.1.0 : un réglage pilote par pilote changé (src/drivers.lua) compte comme un réglage changé.
+ local drivers=a.drivers
+ if drivers and drivers.dirty and a.stores.drivers and not a.dirty then a.dirty=true; a.dirtyAt=now end
  if replay or not a.dirty or not force and (now<a.dirtyAt or now-a.lastSave<K.saveDelay) then return end
  local valid=C.validateGlobals(g)
  local ok=pcall(function()
   if a.stores.g then for k in pairs(C.globalDefaults) do a.stores.g[k]=valid[k] end end
+  if drivers and drivers.dirty and a.stores.drivers then a.stores.drivers.list=Drivers.encode(drivers.map); drivers.dirty=false end
   for _,p in ipairs(C.profiles) do
    local v=C.validate(p,profiles[p]); local store=a.stores[p]
    if store then for k in pairs(v) do store[k]=v[k] end end
@@ -434,9 +456,20 @@ local function send(a,s,name,index,value,epsilon)
  end
  return false
 end
-local function field(a,s,name,index,owned,value,epsilon,original)
+-- 2.1.0 (signalé par le pilote le 10 décembre : niveau 110 % réglé, 109 % écrit pour quelques IA) : sous le seuil
+-- epsilon, la valeur écrite pouvait rester pour toujours juste à côté de la cible (lissage qui s'en approche par petits
+-- pas). Un petit écart qui dure K.readbackPeriod s est maintenant écrit lui aussi (now fourni par l'appelant).
+local function field(a,s,name,index,owned,value,epsilon,original,now)
  if owned~=false then
-  if a.caps[name].available then send(a,s,name,index,value,epsilon) end
+  if a.caps[name].available then
+   local old=s[name]
+   local key=nearKeys[name]
+   if now and old~=nil and U.finite(value) and math.abs(value-old)<epsilon and math.abs(value-old)>1e-6 then
+    if not s[key] then s[key]=now elseif now-s[key]>=K.readbackPeriod then send(a,s,name,index,value,0); s[key]=nil end
+   else
+    if send(a,s,name,index,value,epsilon) or now then s[key]=nil end
+   end
+  end
  elseif s[name]~=nil and Caps.restoreCall(a.caps,name,index,original) then s[name]=nil; a.recoveryDirty=true end
 end
 local function claim(a,s,car,now)
@@ -885,7 +918,16 @@ local function pitEntryRead(track)
  if layout~='' then list[#list+1]=tracks..'\\'..track..'\\'..layout..'\\ai\\pit_lane.ai' end
  list[#list+1]=tracks..'\\'..track..'\\ai\\pit_lane.ai'
  for _,path in ipairs(list) do
-  local ok,data=pcall(io.load,path)
+  -- 2.0.9 (audit des saccades : fichier entier lu, jusqu'à 1,1 Mo, pour 28 octets) : début du fichier seulement.
+  -- Ouverture refusée (dossier interdit, ancien CSP) : lecture complète, comme avant.
+  local ok,data=pcall(function()
+   local okOpen,f=false,nil
+   if type(io.open)=='function' then okOpen,f=pcall(io.open,path,'rb') end
+   if not okOpen or not f then return io.load(path) end
+   local okRead,head=pcall(f.read,f,28); pcall(f.close,f)
+   if okRead and type(head)=='string' then return head end
+   return io.load(path)
+  end)
   if ok and type(data)=='string' and #data>=28 then
    local x,y,z=float32(data,17),float32(data,21),float32(data,25)
    if x and y and z and U.finite(x) and U.finite(y) and U.finite(z) then
@@ -1300,7 +1342,15 @@ local function journalShift(base)
  for n=K.journalKeep-1,1,-1 do local from,to=base..'.'..n..'.log',base..'.'..(n+1)..'.log'; if io.fileExists(from) and (n==K.journalKeep-1 or not io.fileExists(to)) then pcall(io.move,from,to,true) end end
  if io.fileExists(base..'.log') and not io.fileExists(base..'.1.log') then pcall(io.move,base..'.log',base..'.1.log',true) end
 end
+-- 2.0.9 (audit des saccades : journal ouvert puis refermé toutes les 2 s, images figées jusqu'à 1,25 s en jeu quand
+-- Windows retient le fichier) : fichier tenu ouvert (a.journalFile), vidé à chaque lot, refermé au déchargement, avant
+-- chaque décalage et après une erreur (rouvert au lot suivant).
+function M.journalClose(a)
+ local f=a.journalFile; a.journalFile=nil
+ if f then pcall(f.close,f) end
+end
 function M.journalOpen(a)
+ M.journalClose(a)
  a.journalPath=nil; a.journalBytes=0; a.journalBase=nil
  local ok=pcall(function()
   if not io or type(io.open)~='function' or not ac.getFolder or not ac.FolderID or not ac.FolderID.Logs then return end
@@ -1331,6 +1381,7 @@ end
 -- ou ouverture impossible : arrêt comme avant, avec l'avis de taille ; fichier du moment pas déplacé (tenu ouvert par un
 -- autre programme) : jamais rouvert pour écriture, il serait vidé.
 local function journalNext(a)
+ M.journalClose(a)
  local base=a.journalBase
  if type(base)~='string' or a.journalPath~=base..'.log' or not (a.journalBytes>0) or type(io.fileExists)~='function' or type(io.move)~='function' then return false end
  -- 2.0.6 i (relecture, tour 3) : fichier du moment mis de côté d'abord (déplacement refusé : rien n'est décalé, aucun
@@ -1355,11 +1406,13 @@ function M.journalWrite(a,text)
  if full and journalNext(a) then full=false end
  if full then text='=== journal limite a '..K.journalMaxBytes..' octets pour ce lancement ===\n' end
  -- Relecture 2.0.4 (F2) : le fichier est refermé même si l'écriture échoue (disque plein, fichier verrouillé).
- local f
- local ok=pcall(function() f=io.open(a.journalPath,'a'); f:write(text) end)
- if f then pcall(f.close,f) end
+ local ok=pcall(function()
+  if not a.journalFile then a.journalFile=io.open(a.journalPath,'a') end
+  local f=a.journalFile; f:write(text); if f.flush then f:flush() end
+ end)
+ if not ok then M.journalClose(a) end
  if ok then a.journalBytes=a.journalBytes+#text else a.journalFailures=(a.journalFailures or 0)+1 end
- if full or not ok and a.journalFailures>=K.capabilityFailures or a.journalBytes>=K.journalMaxBytes and not a.journalBase then a.journalPath=nil end
+ if full or not ok and a.journalFailures>=K.capabilityFailures or a.journalBytes>=K.journalMaxBytes and not a.journalBase then a.journalPath=nil; M.journalClose(a) end
  return ok
 end
 -- Beta 1.56 (décision du pilote, option coupée par défaut) : rapport de course en CSV à côté du journal
@@ -1439,6 +1492,8 @@ function M.coldHint(a,frame,eng)
   -- Autre voiture à cette place : indice d'origine relu.
   local id=car.identity or car.id
   if s.coldHint==nil and s.coldBaseId~=id then s.coldBase=nil end
+  -- 2.1.0 (décision du pilote du 10 décembre, revue le même jour) : comme en 2.0.8.1, case « Premier tour attentif »
+  -- cochée ou non ; seule l'agressivité au départ module la valeur.
   local lapOne=race and car.valid and car.control and not car.player and not car.pit and (car.lap or 0)<1+(eng.lapBase and eng.lapBase[i] or 0)
    and eng.commands[i] and eng.commands[i].active
   if lapOne and s.coldHint==nil then
@@ -1450,8 +1505,13 @@ function M.coldHint(a,frame,eng)
     end
     s.coldBase=base; s.coldBaseId=id
    end
-   local v=s.coldBase*K.coldHintFactor
-   if pcall(setter,car.index,v) then s.coldHint=v; note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip %.2f -> %.2f jusqu a la ligne',car.name or '?',s.coldBase,v),i) end
+   -- 2.1.0 : de K.coldHintFactor (départ prudent, défaut) à K.coldHintBold (départ le plus agressif).
+   -- Départ rapide (2.1.0) : de là vers 1,00.
+   local bold,rush=C.startBoldness(eng.run),C.startRush(eng.run)
+   local f=K.coldHintFactor+(K.coldHintBold-K.coldHintFactor)*bold
+   f=f+(1-f)*rush
+   local v=s.coldBase*f
+   if pcall(setter,car.index,v) then s.coldHint=v; note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip %.2f -> %.2f jusqu a la ligne (audace du depart %.2f, depart rapide %.2f)',car.name or '?',s.coldBase,v,bold,rush),i) end
   elseif not lapOne and s.coldHint~=nil then
    pcall(setter,car.index,s.coldBase or 1)
    s.coldHint=nil
@@ -1739,11 +1799,11 @@ function M.apply(a,frame,commands,g,now)
     local scale=cmd.levelScale or 1
     local level=U.number(scale~=1 and U.finite(cmd.level) and cmd.level*math.max(K.levelScaleMin,scale) or cmd.level,0,a.caps.levelMode=='native' and K.nativeLevelMax or 1,s.level or car.aiLevel)
     local previous=s.level
-    field(a,s,'level',car.index,cmd.levelOwned,level,K.levelEpsilon,s.originalLevel)
+    field(a,s,'level',car.index,cmd.levelOwned,level,K.levelEpsilon,s.originalLevel,now)
     if s.level~=previous then s.levelAt=now end
     -- 2.0.4 : chemin de la grille (cmd.gridCalm) : agressivité native nulle (aucune tentative de dépassement de l'IA d'AC).
-    field(a,s,'aggression',car.index,cmd.aggressionOwned or cmd.gridCalm==true,cmd.gridCalm==true and 0 or U.number(cmd.aggression,0,K.maxAggression,car.aiAggression),K.aggrEpsilon,s.originalAggression)
-    field(a,s,'caution',car.index,cmd.cautionOwned,U.number(cmd.caution,K.minCaution,K.maxCaution,K.defaultCaution),K.cautionEpsilon,K.defaultCaution)
+    field(a,s,'aggression',car.index,cmd.aggressionOwned or cmd.gridCalm==true,cmd.gridCalm==true and 0 or U.number(cmd.aggression,0,K.aggrCeil,car.aiAggression),K.aggrEpsilon,s.originalAggression,now)
+    field(a,s,'caution',car.index,cmd.cautionOwned,U.number(cmd.caution,K.minCaution,K.maxCaution,K.defaultCaution),K.cautionEpsilon,K.defaultCaution,now)
     local grip=K.gripBase; local gripOwned=false
     if g.useGripBoost and a.caps.levelMode=='grip' then grip=grip*(1+math.max(0,U.number(cmd.level,0,K.nativeLevelMax,1)*100-100)*g.gripPerLevelPct); gripOwned=true end
     -- 2.0.6 (passe 34, essai du pilote du 30 novembre : bonus coché sans effet, le mode automatique restant natif ;
@@ -1753,6 +1813,8 @@ function M.apply(a,frame,commands,g,now)
     -- son sens (repli quand le niveau natif est refusé), ligne du dessus.
     if g.useGripBoost and a.caps.levelMode=='native' and cmd.levelOwned~=false then grip=grip*(1+math.max(0,level*100-100)*g.gripPerLevelPct); gripOwned=true end
     if cmd.weatherManaged and (cmd.weatherGrip or 1)>1 then grip=grip*U.number(cmd.weatherGrip,1,K.weatherGripMax,1); gripOwned=true end
+    -- 2.1.0 : départ agressif (src/director.lua) : adhérence en plus de la ligne, rendue en douceur.
+    if (cmd.launchGrip or 1)~=1 then grip=grip*U.number(cmd.launchGrip,1-K.softGripCut,1+K.launchGripPct,1); gripOwned=true end
     -- 2.0.8.1 : anti-glissade par-dessus le reste (bonus du joueur, pluie), le produit borné à K.slideTotalMax fois
     -- l'adhérence de base d'AC (jamais sous la valeur sans anti-glissade).
     if slide>1 then grip=math.max(grip,math.min(grip*slide,K.gripBase*K.slideTotalMax)); gripOwned=true end
@@ -2134,6 +2196,34 @@ function M.trackFileWrite(folder,key,text)
  end
  return nil
 end
+-- 2.0.9 (audit des saccades : écriture faite dans l'image, figée quand Windows retient le fichier) : même écriture sûre,
+-- faite par CSP sur un autre fil (io.saveAsync) ; done(place,ms) appelé quand elle est finie (place nil : échec, après un
+-- essai direct de repli). Une seule écriture à la fois par fichier : la dernière demandée attend la fin de la précédente.
+-- Sans io.saveAsync (ancien CSP) : écriture directe, comme avant.
+local asyncBusy,asyncNext={},{}
+function M.trackFileWriteAsync(folder,key,text,done)
+ done=done or function() end
+ if type(text)~='string' or #text>K.trackFileMaxBytes or not io then done(nil,0); return end
+ local dir=presetPlaces()[1][1]
+ local path=dir and trackPath(dir,folder,key)
+ if not callable(io.saveAsync) or not path then done(M.trackFileWrite(folder,key,text)); return end
+ if asyncBusy[path] then asyncNext[path]={folder,key,text,done}; return end
+ asyncBusy[path]=true
+ if callable(io.createDir) then pcall(io.createDir,dir); pcall(io.createDir,dir..'\\'..folder) end
+ local clock=type(os)=='table' and callable(os.clock) and os.clock or nil
+ local before=clock and clock() or 0
+ local ok=pcall(io.saveAsync,path,text,function(err)
+  asyncBusy[path]=nil
+  if err then done(M.trackFileWrite(folder,key,text))
+  else
+   if callable(io.fileExists) and callable(io.deleteFile) then local okE,present=pcall(io.fileExists,path..'.bak'); if okE and present==true then pcall(io.deleteFile,path..'.bak') end end
+   done('docs',clock and (clock()-before)*1000 or 0)
+  end
+  local nxt=asyncNext[path]; asyncNext[path]=nil
+  if nxt then M.trackFileWriteAsync(nxt[1],nxt[2],nxt[3],nxt[4]) end
+ end,true)
+ if not ok then asyncBusy[path]=nil; done(M.trackFileWrite(folder,key,text)) end
+end
 -- Beta 2.0.4 (décision du pilote) : applications d’AC masquées (Ctrl+H, réglage du module GUI) : vrai, faux ou nil
 -- (illisible : overlay affiché comme avant).
 function M.appsHidden()
@@ -2143,6 +2233,20 @@ function M.appsHidden()
  return nil
 end
 -- Beta 1.64 (overlay par bureau, src/desktops.lua) : bureau d'applications d'AC actuel, valeur brute (0 à 3) ou nil.
+-- 2.1.0 (tableau des pilotes, src/ui.lua) : caméra sur une voiture (index de CSP, à partir de 0) ; sans effet si CSP
+-- n'a pas la fonction.
+function M.focusCar(index) if U.finite(index) and callable(ac.focusCar) then return pcall(ac.focusCar,index) end return false end
+-- Relecture 2.1.0 (C) : niveaux de Content Manager de race.ini ([CAR_n] AI_LEVEL en %, n = index de CSP), lus au clic
+-- du bouton du tableau des pilotes ; table vide si illisible.
+function M.raceLevels(count)
+ local out={}
+ if not ac.INIConfig or not callable(ac.INIConfig.raceConfig) or not U.finite(count) then return out end
+ pcall(function()
+  local config=ac.INIConfig.raceConfig()
+  for index=1,count-1 do local v=config:get('CAR_'..index,'AI_LEVEL',-1); if U.finite(v) and v>0 then out[index]=v/100 end end
+ end)
+ return out
+end
 function M.desktop()
  if not callable(ac.getUI) then return nil end
  local ok,v=pcall(function() local s=ac.getUI(); return s and s.currentDesktop end)

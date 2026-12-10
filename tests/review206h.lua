@@ -204,6 +204,9 @@ tests.LOCK_FOLLOW_STRAIGHT_FREE_206=function()
  -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
  -- ce verrou juge le suivi en ligne droite après le départ : scènes sans le premier virage attentif imposé ; contrôles inchangés.
  local t1=K.startT1Care; K.startT1Care=false
+ -- 2.0.9 (décision du pilote du 10 décembre, K.raceNoLift : côté libre, aucune prudence de suivi) : ce verrou juge la
+ -- règle des lignes droites seule ; K.raceNoLift coupé dans ce test (comme LOCK_FIRSTLAP_LEARNS_WITHOUT_CARE_206).
+ local noLift=K.raceNoLift; K.raceNoLift=false
  local okAll,errAll=pcall(function()
  local was=K.followStraightFree
  local function with(on,...) K.followStraightFree=on; local ok,r=pcall(start,...); K.followStraightFree=was; assert(ok,r); return r end
@@ -236,6 +239,6 @@ tests.LOCK_FOLLOW_STRAIGHT_FREE_206=function()
   assert(same(with(true,true,c[1],c[2],600,250,c[3]),with(false,true,c[1],c[2],600,250,c[3])),'careful first lap: unchanged ('..c[1]..' m, '..c[2]..' km/h, '..c[3]..' m aside)')
  end
  end)
- K.startT1Care=t1; assert(okAll,errAll)
+ K.startT1Care=t1; K.raceNoLift=noLift; assert(okAll,errAll)
 end
 return tests

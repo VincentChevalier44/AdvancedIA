@@ -62,6 +62,18 @@ function M.log(q,t,level,message,index)
   q.serial=q.serial+1
   local r=q[q.head]; r.time=t; r.level=level; r.message=message; r.index=index or -1; r.serial=q.serial
 end
+-- 2.1.0 (règle du pilote du 10 décembre : journaux complets) : ligne jamais retenue par la limite par seconde (doublon
+-- récent seul écarté) ; pour les relevés bornés par leur appelant (réglages effectifs et réglages modifiés).
+function M.logAlways(q,t,level,message,index)
+  for n=0,q.count-1 do
+    local row=q[(q.head-n-1)%q.limit+1]
+    if t-row.time>q.dedup then break end
+    if row.level==level and row.message==message and row.index==index then return end
+  end
+  q.head=q.head%q.limit+1; q.count=min(q.limit,q.count+1)
+  q.serial=q.serial+1
+  local r=q[q.head]; r.time=t; r.level=level; r.message=message; r.index=index or -1; r.serial=q.serial
+end
 -- 2.0.6 x (passe 22) : réserve du début de session : lines lignes INFO ou DEBUG de plus que la limite jusqu'à t+duration.
 function M.logBurst(q,t,duration,lines) q.burstUntil=t+duration; q.burstLeft=lines end
 -- Découpe un texte en lignes d'au plus width octets, mots entiers, paragraphes conservés. Nom distinct de M.wrap,
