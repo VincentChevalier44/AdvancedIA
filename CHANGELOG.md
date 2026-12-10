@@ -84,6 +84,8 @@ Fixes for race starts and for incidents, and fewer AI spins.
   fixed and locked: the careful first corner (withdrawn point, pedal flicker, bunched-up braking everywhere), the
   level kept for the whole avoidance with a gentle end, cars coming back judged across the track and held, the early
   radar with a close follower and its limits.
+- Full verification series: 1880 unit checks, 255 integration cases, 4429 of 4429 mutations detected, endurance run
+  with 0 errors, package accepted by the updater of 2.0.8 (update button also tried in game).
 
 ## Beta 2.0.8 — December 2026
 
