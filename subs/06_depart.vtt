@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 6 — Le départ de la course
+
+00:00:07.004 --> 00:00:10.952
+Pendant 2 s après le départ, aucun écart, cession ni dépassement n’est commandé : les IA suivent leur ligne native.
+
+00:00:10.952 --> 00:00:14.900
+Plein gaz jusqu’au premier virage : pas de prudence de suivi en ligne droite, les IA restent proches.
+
+00:00:14.900 --> 00:00:18.848
+Au freinage et en virage, prudence ×1,3 et agressivité ×0,8, relâchées en 25 s.
+
+00:00:18.848 --> 00:00:23.300
+Le radar avant reste très doux au départ : il ne freine qu’à moins de 0,8 s du contact.
+
+00:00:23.804 --> 00:00:27.752
+En option (désactivée par défaut), chaque IA fait un premier tour attentif au départ et à chaque relance.
+
+00:00:27.752 --> 00:00:31.700
+Chaque freinage est anticipé : points appris des voitures de tête, freinage de la voiture devant.
+
+00:00:31.700 --> 00:00:35.648
+Pas de défense, pas d’aspiration cassée ; dépassement seulement en vraie ligne droite avec un vrai avantage.
+
+00:00:35.648 --> 00:00:40.100
+Fin au premier passage sur la ligne, quand le peloton s’est étiré, ou après 3 minutes.
+
+00:00:40.604 --> 00:00:44.552
+Aux feux d’AC, le peloton part pour un tour de formation en file, dans l’ordre de la grille, vers 100 km/h.
+
+00:00:44.552 --> 00:00:48.500
+À la fin du tour, chaque voiture reprend sa place sur la grille et la course part aux feux de l’app.
+
+00:00:48.500 --> 00:00:52.448
+Vous : gardez votre place, ne dépassez pas, suivez le panneau (votre case, puis les feux).
+
+00:00:52.448 --> 00:00:56.900
+AC compte le tour de formation comme le tour 1 : ajoutez un tour à la course.
+
+00:00:57.404 --> 00:01:01.352
+Même tour de formation, puis départ lancé : le drapeau vert tombe quand le leader approche de la ligne.
+
+00:01:01.352 --> 00:01:05.300
+Personne ne dépasse avant d’avoir franchi la ligne.
+
+00:01:05.300 --> 00:01:09.248
+Avec « Départs réalistes », le peloton se forme en deux files et la pole choisit son moment entre 300 et 100 m.
+
+00:01:09.248 --> 00:01:13.700
+Si une voiture est arrêtée juste après la ligne, le vert est repoussé d’un tour.
+
+00:01:14.204 --> 00:01:18.152
+Chaque IA a son temps de réaction ; quelques voitures (trois au plus) ratent leur envol : patinage ou calage.
+
+00:01:18.152 --> 00:01:22.100
+Plus fréquent sous la pluie ; aucune voiture ne reste jamais plantée sur la grille.
+
+00:01:22.100 --> 00:01:26.048
+Avec tour de formation, les IA zigzaguent en ligne droite pour chauffer leurs pneus.
+
+00:01:26.048 --> 00:01:30.500
+Sur la grille de l’app : petit mouvement = avertissement, faux départ = pénalité, faux départ flagrant = pénalité doublée.
+
+00:01:31.004 --> 00:01:34.952
+Chaque IA mémorise sa position sur la grille.
+
+00:01:34.952 --> 00:01:38.900
+Après le feu vert, tant qu’une voiture roule à sa hauteur, elle garde sa file au lieu de couper vers la trajectoire.
+
+00:01:38.900 --> 00:01:42.848
+Elle rejoint ensuite la trajectoire progressivement, jamais vers un côté occupé.
+
+00:01:42.848 --> 00:01:47.300
+Le journal mesure chaque départ : vitesse moyenne du peloton et freinages du radar.

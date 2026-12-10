@@ -1,0 +1,112 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 4 — Journée circuit : céder et circuler
+
+00:00:07.004 --> 00:00:10.952
+L’IA surveille l’arrière : une voiture au moins 6 km/h plus rapide qui la rattrapera en moins de 10 s.
+
+00:00:10.952 --> 00:00:14.900
+La situation doit se confirmer, puis l’IA s’écarte du côté réglé (droite par défaut) et lève le pied.
+
+00:00:14.900 --> 00:00:18.848
+Elle tient sa position au moins 1 s et reste écartée après le passage, le temps que l’autre se rabatte.
+
+00:00:18.848 --> 00:00:23.300
+Au bout de 25 s sans dépassement, elle reprend sa ligne et ignore cette voiture 10 s.
+
+00:00:23.804 --> 00:00:27.752
+Le préréglage Journée circuit choisit « Garder sa ligne » : la voiture lente reste sur sa ligne.
+
+00:00:27.752 --> 00:00:31.700
+Elle lève le pied dans la ligne droite.
+
+00:00:31.700 --> 00:00:35.648
+C’est la plus rapide qui se décale vers le côté qui a de la place et qui passe.
+
+00:00:35.648 --> 00:00:40.100
+Une voiture endommagée ou très lente quitte quand même la ligne.
+
+00:00:40.604 --> 00:00:44.552
+Une IA qui cède lève vraiment le pied : 15 km/h sous la vitesse de la voiture qu’elle laisse passer.
+
+00:00:44.552 --> 00:00:48.500
+La baisse est douce (6 km/h par seconde), jamais un coup de frein.
+
+00:00:48.500 --> 00:00:52.448
+En journée circuit, dans une file (moins de 60 m de la voiture devant), l’IA ne cède plus pour une voiture à peine plus rapide.
+
+00:00:52.448 --> 00:00:56.900
+Elle cède dès que la piste devant est libre, ou pour une voiture au moins 15 km/h plus rapide ; votre appel de phares est toujours honoré.
+
+00:00:57.404 --> 00:01:01.352
+Apprenez une fois le signal de vos phares : DIAGNOSTIC › Apprendre les appels de phares (6 s).
+
+00:01:01.352 --> 00:01:05.300
+Hors course, un appel accepté fait céder l’IA ; en course, selon le mode (Jamais, Voitures lapées, Toujours).
+
+00:01:05.300 --> 00:01:09.248
+Au-delà de 60 m, il faut être au moins 12 km/h plus rapide en journée circuit ; collé derrière, l’appel veut dire « laissez-moi passer ».
+
+00:01:09.248 --> 00:01:13.700
+Un second appel dans les 4 s rend la demande urgente ; jusqu’à trois IA devant réagissent, de la plus proche à la plus éloignée.
+
+00:01:14.204 --> 00:01:18.152
+Écartez-vous d’au moins 2 m de sa ligne, en ligne droite, sans dépasser vous-même.
+
+00:01:18.152 --> 00:01:22.100
+L’IA qui suit à moins de 40 m déboîte du côté que vous libérez, même à vitesse égale.
+
+00:01:22.100 --> 00:01:26.048
+Elle ne vous rend pas la place aussitôt.
+
+00:01:26.048 --> 00:01:30.500
+Hors course, ralentir nettement sous son allure suffit aussi : elle passe même au pas.
+
+00:01:31.004 --> 00:01:34.952
+Quand vous dépassez une IA, elle n’essaie pas de vous redoubler pendant 20 s.
+
+00:01:34.952 --> 00:01:38.900
+Sauf si vous ralentissez nettement (25 km/h plus lent).
+
+00:01:38.900 --> 00:01:42.848
+Collée derrière vous, à votre hauteur ou juste après le dépassement, elle modère son agressivité.
+
+00:01:42.848 --> 00:01:47.300
+En course, l’IA se bat normalement et peut défendre.
+
+00:01:47.804 --> 00:01:51.752
+L’écart visé combine l’allure (2,5 s à la vitesse de la voiture, plus 15 m), le nombre d’IA et une variation par voiture.
+
+00:01:51.752 --> 00:01:55.700
+Une IA trop proche voit sa vitesse plafonnée doucement, de 4 km/h par seconde au plus, jusqu’à −14 %.
+
+00:01:55.700 --> 00:01:59.648
+Corrections par épisodes de 6 s, décalés entre voitures, suivis de 12 s libres ; rien sous 60 km/h.
+
+00:01:59.648 --> 00:02:04.100
+Jamais de téléportation ni de freinage forcé ; une IA rapide n’est jamais retenue derrière une lente.
+
+00:02:04.604 --> 00:02:08.552
+« Sur tout le circuit » (journée circuit) : chaque IA est posée sur sa ligne, avec des écarts tirés au sort.
+
+00:02:08.552 --> 00:02:12.500
+Jamais moins de 15 m entre deux voitures, et 300 m libres de chaque côté de vous.
+
+00:02:12.500 --> 00:02:16.448
+25 % des IA restent aux stands et partent d’elles-mêmes, comme dans une vraie journée circuit.
+
+00:02:16.448 --> 00:02:20.900
+Sur les circuits de 7 km et plus, l’AI flood de CSP est coupé : effet au prochain lancement du jeu.
+
+00:02:21.404 --> 00:02:25.352
+Pendant 15 s après la voie des stands, une IA ne se rapproche que lentement de la voiture devant (vous compris).
+
+00:02:25.352 --> 00:02:29.300
+Elle ne manœuvre pas les premières secondes ; dans la voie des stands, le limiteur natif s’applique.
+
+00:02:29.300 --> 00:02:33.248
+Journée circuit, essais, qualifs : elle attend en bout de voie (10 s au plus) qu’une voiture en piste passe la jonction.
+
+00:02:33.248 --> 00:02:37.700
+En essais et qualifications, seule une voiture en tour lancé est attendue.

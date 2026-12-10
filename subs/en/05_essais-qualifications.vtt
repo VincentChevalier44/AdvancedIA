@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 5 — Practice and qualifying
+
+00:00:07.004 --> 00:00:10.952
+As in F1, every car (you included) is on a flying lap… or not: out-lap, cool-down, in-lap, damaged car.
+
+00:00:10.952 --> 00:00:14.900
+An AI not on a flying lap moves aside for the closest flying car within 6 s, as under a blue flag.
+
+00:00:14.900 --> 00:00:18.848
+It never attacks a flying car ahead of it, unless invited or that car is abnormally slow.
+
+00:00:18.848 --> 00:00:23.300
+An AI leaving the pits waits at the end of the lane while a flying car reaches the merge.
+
+00:00:23.804 --> 00:00:27.752
+Out-lap: level lowered by 12%, reached in 3 s and given back after the line.
+
+00:00:27.752 --> 00:00:31.700
+Qualifying: after one or two flying laps, an AI drives a cool-down lap at −18%, then goes again.
+
+00:00:31.700 --> 00:00:35.648
+During that lap it is not on a flying lap and lets flying cars by.
+
+00:00:35.648 --> 00:00:40.100
+Never with less than 2.5 laps of session left, so the last attempt counts.
+
+00:00:40.604 --> 00:00:44.552
+Qualifying: out-lap, one flying lap, in-lap, a wait in the box (60 to 150 s), then a new run.
+
+00:00:44.552 --> 00:00:48.500
+In qualifying, each run starts on the softest dry compound, with just enough fuel.
+
+00:00:48.500 --> 00:00:52.448
+Practice: for each AI and each run, a programme drawn at random.
+
+00:00:52.448 --> 00:00:56.900
+A run that could no longer be finished before the flag is not started: the AI stays in its box.
+
+00:00:57.404 --> 00:01:01.352
+In practice and qualifying, the AI leave the pits one after the other, in a random order.
+
+00:01:01.352 --> 00:01:05.300
+Ten seconds between two AI by default; with many cars the gap shrinks, never below 2 s.
+
+00:01:05.300 --> 00:01:09.248
+All are out within 3 minutes at most, or within the first quarter of a short session.
+
+00:01:09.248 --> 00:01:13.700
+Only AC’s native wait is used: no car is parked.
+
+00:01:14.204 --> 00:01:18.152
+On your out-lap or cool-down lap, the overlay warns you when a flying AI is coming.
+
+00:01:18.152 --> 00:01:22.100
+The gap is a time gap, measured at the same point of the track: not metres, not km/h.
+
+00:01:22.100 --> 00:01:26.048
+The AI must really be catching you (at least 0.1 s per second) and be within 3 s.
+
+00:01:26.048 --> 00:01:30.500
+A car at your pace is never announced; a given AI at most every 30 s.

@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 9 — Neutralisations and red flag
+
+00:00:07.004 --> 00:00:10.952
+A car stopped on the track for more than 15 s is a major incident.
+
+00:00:10.952 --> 00:00:14.900
+It triggers the rule set’s neutralisation: local yellow zone, FCY, VSC or Safety Car.
+
+00:00:14.900 --> 00:00:18.848
+If the incident escalates (3 cars stopped on the racing line, or one car stopped a long time), the Safety Car replaces the neutralisation.
+
+00:00:18.848 --> 00:00:23.300
+The red flag (3 cars, track blocked) keeps priority; a neutralisation lasts at least 30 s.
+
+00:00:23.804 --> 00:00:27.752
+FCY: the whole track runs to the FCY delta, with no overtaking.
+
+00:00:27.752 --> 00:00:31.700
+VSC: the whole track runs to the VSC delta; the end is announced 12 s before the green (VSC ENDING).
+
+00:00:31.700 --> 00:00:35.648
+After an FCY or a VSC, racing resumes at once, with no DRS wait.
+
+00:00:35.648 --> 00:00:40.100
+The band and the messages announce each phase.
+
+00:00:40.604 --> 00:00:44.552
+Call: the field goes to the FCY delta (never above 90 km/h) while the car stays 10 s in its box.
+
+00:00:44.552 --> 00:00:48.500
+Released in its box, it drives down the pit lane and joins the track by itself, just ahead of the leader.
+
+00:00:48.500 --> 00:00:52.448
+Otherwise it is placed on the track through CSP, 200 m ahead of the leader, always out of your sight.
+
+00:00:52.448 --> 00:00:56.900
+It must be on the grid: add its model (ferrari_458_s3 by default) in Content Manager.
+
+00:00:57.404 --> 00:01:01.352
+It drives at its own pace, with no cap, and waits for the queue to form.
+
+00:01:01.352 --> 00:01:05.300
+Nobody passes it: an AI that does must give the place back and is sanctioned.
+
+00:01:05.300 --> 00:01:09.248
+Cars join the queue at their pace −10%, then run in single file without overtaking.
+
+00:01:09.248 --> 00:01:13.700
+Incident cleared, out for 60 s and field bunched up: "In this lap · stay in line".
+
+00:01:14.204 --> 00:01:18.152
+Queue formed, at least 3 laps to go: lapped cars may unlap themselves, one at a time, by name.
+
+00:01:18.152 --> 00:01:22.100
+The Safety Car then comes in at the end of the following lap; never in a multi-class race.
+
+00:01:22.100 --> 00:01:26.048
+Last lap under the Safety Car: it comes in at the end of the lap, no green flag, finish in queue order.
+
+00:01:26.048 --> 00:01:30.500
+At the green: no overtaking before the line for the queue; a car elsewhere on the track may attack at once.
+
+00:01:31.004 --> 00:01:34.952
+Race: at least 3 cars stopped for 10 s because of an incident, leaving no 2.5 m passage; or a pile-up: 5 cars stationary for at least 10 s within the same 200 m.
+
+00:01:34.952 --> 00:01:38.900
+All AI return to their pit box at the red-flag delta (+60%), without overtaking; you too.
+
+00:01:38.900 --> 00:01:42.848
+The order is frozen at the red flag, you included.
+
+00:01:42.848 --> 00:01:47.300
+Stopped cars are recovered, then the restart comes once the track is clear; otherwise it comes anyway and a standing restart becomes a rolling start.
+
+00:01:47.804 --> 00:01:51.752
+The Safety Car leaves first; the cars follow it one by one, in the frozen order.
+
+00:01:51.752 --> 00:01:55.700
+Rolling start (RS) behind the Safety Car: base, GT and Endurance rules.
+
+00:01:55.700 --> 00:01:59.648
+Standing start (SS) from the grid: F1 2025 and F1 2026; each car goes to its slot, five lights, then lights out.
+
+00:01:59.648 --> 00:02:04.100
+Retaking your classified place is not an overtake; DRS stays disabled for a lap.

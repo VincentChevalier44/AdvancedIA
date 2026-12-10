@@ -1,0 +1,112 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 4 — Track day: yielding and flowing traffic
+
+00:00:07.004 --> 00:00:10.952
+The AI watches behind it: a car at least 6 km/h faster that will catch it within 10 s.
+
+00:00:10.952 --> 00:00:14.900
+The situation must hold first, then the AI moves to the set side (right by default) and lifts off.
+
+00:00:14.900 --> 00:00:18.848
+It holds its position at least 1 s and stays aside after the pass, while the other car moves back across.
+
+00:00:18.848 --> 00:00:23.300
+After 25 s without a pass, it returns to its line and ignores that car for 10 s.
+
+00:00:23.804 --> 00:00:27.752
+The Track day preset chooses "Keep line": the slower car stays on its line.
+
+00:00:27.752 --> 00:00:31.700
+It lifts off on the straight.
+
+00:00:31.700 --> 00:00:35.648
+The faster car moves aside to the side with room and passes.
+
+00:00:35.648 --> 00:00:40.100
+A damaged or very slow car still moves off the line.
+
+00:00:40.604 --> 00:00:44.552
+A yielding AI really lifts: 15 km/h under the speed of the car it lets by.
+
+00:00:44.552 --> 00:00:48.500
+The drop is gentle (6 km/h per second), never a brake check.
+
+00:00:48.500 --> 00:00:52.448
+On a track day, in a queue (less than 60 m from the car ahead), the AI no longer yields to a car only slightly faster.
+
+00:00:52.448 --> 00:00:56.900
+It yields as soon as the track ahead is clear, or to a car at least 15 km/h faster; your own headlight flash is always honoured.
+
+00:00:57.404 --> 00:01:01.352
+Teach the app your flash signal once: DIAGNOSTICS › Learn headlight flashes (6 s).
+
+00:01:01.352 --> 00:01:05.300
+Outside the race, an accepted flash makes the AI yield; in the race, it depends on the mode (Never, Lapped cars, Always).
+
+00:01:05.300 --> 00:01:09.248
+Beyond 60 m you must be at least 12 km/h faster on a track day; stuck right behind, a flash means "let me by".
+
+00:01:09.248 --> 00:01:13.700
+A second flash within 4 s makes the request urgent; up to three AI ahead react, from the nearest to the furthest.
+
+00:01:14.204 --> 00:01:18.152
+Move at least 2 m off its line, on a straight, without overtaking yourself.
+
+00:01:18.152 --> 00:01:22.100
+The AI following within 40 m pulls out on the side you free, even at equal speed.
+
+00:01:22.100 --> 00:01:26.048
+It does not hand the place straight back.
+
+00:01:26.048 --> 00:01:30.500
+Outside the race, slowing clearly below its pace works too: it passes you even at a crawl.
+
+00:01:31.004 --> 00:01:34.952
+When you pass an AI, it does not try to pass you back for 20 s.
+
+00:01:34.952 --> 00:01:38.900
+Unless you slow down sharply (25 km/h slower).
+
+00:01:38.900 --> 00:01:42.848
+Right behind you, alongside, or just after the pass, it eases its aggression.
+
+00:01:42.848 --> 00:01:47.300
+In the race, the AI fights as usual and may defend.
+
+00:01:47.804 --> 00:01:51.752
+The target gap combines pace (2.5 s at the car’s speed, plus 15 m), the number of AI and a per-car variation.
+
+00:01:51.752 --> 00:01:55.700
+An AI too close gets a gentle speed cap, 4 km/h per second at most, down to −14%.
+
+00:01:55.700 --> 00:01:59.648
+Corrections in 6 s episodes, staggered between cars, followed by 12 s free; nothing below 60 km/h.
+
+00:01:59.648 --> 00:02:04.100
+Never a teleport or a forced brake; a fast AI is never held back behind a slow one.
+
+00:02:04.604 --> 00:02:08.552
+"On the whole track" (track day): each AI is placed on its line, with random gaps.
+
+00:02:08.552 --> 00:02:12.500
+Never less than 15 m between two cars, and 300 m free on each side of you.
+
+00:02:12.500 --> 00:02:16.448
+25% of the AI stay in the pits and leave on their own, as on a real track day.
+
+00:02:16.448 --> 00:02:20.900
+On tracks of 7 km and more, CSP’s AI flood is switched off: effective at the next game launch.
+
+00:02:21.404 --> 00:02:25.352
+For 15 s after the pit lane, an AI only closes in slowly on the car ahead (you included).
+
+00:02:25.352 --> 00:02:29.300
+It makes no manoeuvre for the first seconds; inside the pit lane, the native limiter applies.
+
+00:02:29.300 --> 00:02:33.248
+Track day, practice, quali: it waits at the end of the lane (10 s at most) while a car on track reaches the merge.
+
+00:02:33.248 --> 00:02:37.700
+In practice and qualifying, only a car on a flying lap is waited for.

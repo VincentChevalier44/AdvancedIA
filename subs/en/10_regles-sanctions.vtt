@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 10 — Rules, penalties and sanctions
+
+00:00:07.004 --> 00:00:10.952
+Base rules, F1 2025, F1 2026, GT and Endurance, applied together to Practice, Qualifying and Race.
+
+00:00:10.952 --> 00:00:14.900
+Track day and Hotlap are never changed by a rule set.
+
+00:00:14.900 --> 00:00:18.848
+Two independent switches: mandatory stop in the race and Safety Car.
+
+00:00:18.848 --> 00:00:23.300
+The same choice is one click away on HOME; it is locked while a race is running.
+
+00:00:23.804 --> 00:00:27.752
+Everywhere: no change of direction under braking, one defence per straight, repairs at every stop.
+
+00:00:27.752 --> 00:00:31.700
+F1: mandatory stop with two different dry compounds (between 20 and 95% of the race), race fuel from the start.
+
+00:00:31.700 --> 00:00:35.648
+GT: FCY, pits open, a stop between 25 and 35 min of a one-hour race, emulated BoP and Pro-Am grades.
+
+00:00:35.648 --> 00:00:40.100
+Endurance: Slow Zone at 80 km/h, stints of 50 min at most, slower class on a predictable line.
+
+00:00:40.604 --> 00:00:44.552
+Negative delta: a mini-sector crossed below −0.50 s.
+
+00:00:44.552 --> 00:00:48.500
+Overtaking under flags: in a yellow zone or the 150 m before it, under a neutralisation or a red flag.
+
+00:00:48.500 --> 00:00:52.448
+An overtake made within 10 s of the flag is forgiven if you give the place back.
+
+00:00:52.448 --> 00:00:56.900
+Sanction: AC’s native throttle cut (5 s); beyond 5 offences, black flag in a race.
+
+00:00:57.404 --> 00:01:01.352
+AC cannot sanction an AI: everything is applied by the app, and time penalties go to the corrected classification.
+
+00:01:01.352 --> 00:01:05.300
+Track limits: three wheels off for 0.3 s; warnings then a time penalty in the race, lap invalidated in practice and quali.
+
+00:01:05.300 --> 00:01:09.248
+Procedural offences: jump start, pit-lane speeding, crossing the pit-exit line: drive-through (default), stop-and-go or time penalty.
+
+00:01:09.248 --> 00:01:13.700
+Black flag: wrong way, ignored penalty or too many penalties; the AI is brought back and parked at its box.
+
+00:01:14.204 --> 00:01:18.152
+In a corner, the car whose nose is behind is at fault.
+
+00:01:18.152 --> 00:01:22.100
+On a straight: the car that hits from behind, or the one that moves across.
+
+00:01:22.100 --> 00:01:26.048
+When unclear (start, pile-up, light rub, noses level, neutralisation): racing incident, nobody is penalised.
+
+00:01:26.048 --> 00:01:30.500
+Judged 6 s after the contact: serious when the other car spins, goes off or loses two places.
+
+00:01:31.004 --> 00:01:34.952
+For players who find AC’s track-limit penalties too harsh: first switch AC’s penalties off in Content Manager.
+
+00:01:34.952 --> 00:01:38.900
+Same rules as the AI: at least three wheels off for 0.3 s, at 40 km/h or more.
+
+00:01:38.900 --> 00:01:42.848
+Practice and quali: lap invalidated in the app, or a warning only.
+
+00:01:42.848 --> 00:01:47.300
+Race: 3 warnings, then a time penalty (corrected classification) or AC’s throttle cut.
+
+00:01:47.804 --> 00:01:51.752
+Once per race, when everyone has finished, or 90 s after you finish.
+
+00:01:51.752 --> 00:01:55.700
+Written to Documents/Assetto Corsa/logs/AdvancedIA-race.csv; the five latest reports are kept.
+
+00:01:55.700 --> 00:01:59.648
+One row per car, in corrected order: warnings, penalties, drive-throughs, contacts at fault…
+
+00:01:59.648 --> 00:02:04.100
+An interrupted race writes a partial report (complete=0).
