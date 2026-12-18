@@ -8,6 +8,11 @@ function M.new() return {wet=false,initialized=false,pending=false,pendingAt=0,c
 -- nom court (la première) ; les variantes d'adhérence d'un même mod (grip F3, F2, F1...) ne sont jamais tirées.
 function M.dryChoice(a,seed)
  local list=a.dryPrimary and #a.dryPrimary>0 and a.dryPrimary or a.dryList
+ -- 2.1.0 (K.qualTyreRace) : jamais une gomme de qualification s'il en existe une autre.
+ if K.qualTyreRace and list and a.qualTyre and next(a.qualTyre) then
+  local kept={}; for _,index in ipairs(list) do if not a.qualTyre[index] then kept[#kept+1]=index end end
+  if #kept>0 then list=kept end
+ end
  if list and #list>0 then return list[math.min(#list,math.floor(U.unit(seed or 0,a.index or 0,K.tyreSalt)*#list)+1)] end
  return a.dryCompound or -1
 end
@@ -72,6 +77,19 @@ function M.step(w,frame,commands,p,now,states,seed)
     if target<0 then target=a.wetCompound or -1 end
     if target<0 then target=a.interCompound or -1 end
     if target<0 and a.nativeRainTyresKnown and not a.nativeRainTyres then cmd.weatherGrip=1+p.rainGripBoostPct/100*math.max(frame.wet,rain,water) end
+    -- 2.1.0 (cahier des charges, axe 6 : « pas de pneus pluie dans les derniers tours ») : course aux tours, pneus secs
+    -- montés, K.weatherEndLaps derniers tours (tours du leader : la course finit avec lui) : pneus gardés et consigne de
+    -- pluie de CSP tenue (sinon CSP l'arrête lui-même), sauf pneus secs sous forte pluie (météo en direct : live.critical ;
+    -- sinon forte pluie pour tous). Une ligne par voiture.
+    -- Relecture du 14 décembre : jamais pour une voiture déjà dans la voie des stands (son changement de pneus est en
+    -- cours) ni sur la grille (pneus montés sur place).
+    local left=frame.sessionLaps>0 and not frame.timedRace and frame.sessionLaps-math.max(a.lap or 0,frame.leaderLaps or 0) or math.huge
+    local severe=live and live.critical[i]==true or not live and heavy
+    if K.weatherEndGate and not onRain and a.currentTyreIsDry and not a.pit and not grid and left<=K.weatherEndLaps and not severe then
+     target=a.compoundIndex; cmd.weatherRain=false
+     w.endHeld=w.endHeld or {}
+     if not w.endHeld[i] then w.endHeld[i]=true; if w.log then U.log(w.log,now,'INFO',string.format('meteo: %s garde ses pneus secs, %d tour(s) avant l arrivee',a.name or '?',left),i) end end
+    end
    end
    cmd.weatherCompound=target
    -- Avant le départ (grille) ou dans les premières secondes d'une session (voitures apparues à l'arrêt, journée circuit,

@@ -124,7 +124,7 @@ function M.update(t,e,frame,now,dt)
    local a=frame.cars[i]; local c=t.cars[i]
    -- Beta 1.62 (règles de la journée circuit) : tour de chauffe progressif après une vraie sortie des stands.
    if profile=='J' then M.trackDayOut(c,e,a,i,p,now) else c.jOut=false end
-   c.wasPit=a.pit==true; c.lapSeen=a.lap or 0; c.seen=false; c.cool=false; c.planned=false; c.slow=0; c.pushLaps=0; c.wasPush=false; c.why=''
+   c.wasPit=a.pit==true; c.lapSeen=a.lap or 0; c.seen=false; c.cool=false; c.planned=false; c.slow=0; c.pushLaps=0; c.wasPush=false; c.why=''; c.inLevel=0; c.inLogged=false
    t.push[i]=false; e.states[i].qualiNoLearn=false
   end
   for i=frame.count+1,K.maxCars do t.push[i]=false end
@@ -247,6 +247,22 @@ function M.update(t,e,frame,now,dt)
   -- du tour) et jamais avec une voiture lancée qui arrive derrière (jamais de ralenti dans le dernier secteur). Baisse
   -- totale du tour de sortie au plus K.qualiOutMaxDrop (pas de ralenti inutile).
   M.exitGap(t,e,a,c,i,cmd,outNow and not c.noDrop and p.section_general,outDrop,now,dt,p)
+  -- 2.1.0 (qualifications à Spa du 17 décembre : voitures en tour de rentrée à l'allure d'un tour lancé, 96 à 101 %, la
+  -- voiture lancée derrière bloquée 49 s ; décision du pilote du même jour) : tour de rentrée des essais et qualifications
+  -- (IA appelée aux stands), IA pilotée, onglet Général : niveau abaissé de K.qualiOutLevel comme le tour de sortie (montée
+  -- en K.qualiOutRamp s, rendu en K.qualiCoolRelease s), mêmes gardes (rendu en virage devant une voiture rapide, M.relax ;
+  -- jamais dans la voie des stands).
+  local inNow=K.qualiInLapCut and t.active and inLap and not a.pit and not c.out and not c.cool and a.control and not a.player and p.section_general or false
+  local il=c.inLevel or 0
+  if a.pit then il=0
+  elseif inNow then il=min(K.qualiOutLevel,il+K.qualiOutLevel/K.qualiOutRamp*dt)
+  else il=max(0,il-K.qualiOutLevel/K.qualiCoolRelease*dt) end
+  c.inLevel=il
+  if inNow and not c.inLogged then
+   c.inLogged=true; e.stats.qualiIn=(e.stats.qualiIn or 0)+1
+   U.log(e.log,now,'INFO',string.format('tour de rentree: %s (niveau -%.0f %%)',name(a),K.qualiOutLevel*100),i)
+  elseif not inNow then c.inLogged=false end
+  if il>0 and a.control and not a.player then cmd.levelScale=(cmd.levelScale or 1)*(1-il*(1-relax)) end
   t.push[i]=t.active and a.valid and not a.pit and not a.finished and not a.safetyCar and not c.out and not c.cool and not inLap
    and not s.abnormal and a.kmh>=K.qualiCoolMinKmh or false
   c.wasPush=t.push[i]

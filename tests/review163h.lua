@@ -67,7 +67,12 @@ tests.SC_CATCH_RELATIVE_163H=function()
  for _,fl in pairs(e.delta.fleet) do for k in pairs(fl) do fl[k]=0 end end
  local s=e.states[2]; s.paceCount=0; s.priorMap=nil
  local cap=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
- assert(cap>250 and math.abs(cap-(250+K.scCatchUp))<1e-6,'1 km behind, pace unknown: catches up: '..cap)
+ -- Décision du pilote du 15 déc. (LOCK_SC_CATCH_UNKNOWN_PACE_210 ; aligné le 16 déc. avec son accord) : allure inconnue,
+ -- 1 km derrière : pas de plafond ; allure connue : rattrapage au-dessus de l'allure de la voiture de sécurité.
+ assert(cap>=K.unlimitedSpeed,'1 km behind, pace unknown: no catch-up limit: '..cap)
+ for b=1,#s.pace do s.pace[b]=300/3.6 end; s.paceCount=400
+ local known=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
+ assert(known>250 and known<K.unlimitedSpeed,'1 km behind, pace known: catches up above the Safety Car: '..known)
 end
 -- Voiture devant la voiture de sécurité sans l'avoir doublée : elle lève le pied jusqu'à être repassée ; une fois
 -- derrière elle, plus de limite propre.

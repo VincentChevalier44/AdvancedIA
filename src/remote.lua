@@ -219,51 +219,84 @@ function M.new(onRelease)
  -- Fichiers de l'app que la copie d'une source va remplacer (contenu différent de la source ; le manifeste toujours),
  -- copiés dans current/ avec leur liste ; les fichiers identiques n'y vont pas (Beta 1.37 : la copie d'une mise à jour
  -- n'en écrit plus que la part qui change). Renvoie true, nil et les chiffres, ou false et le fichier en cause.
- function p.snapshot(source)
-  if not ready then return false,'indisponible' end
+ -- 2.0.9.1 : en deux temps pour la copie étalée (src/update.lua) : p.snapshotBegin prépare (current/ vidé, liste lue),
+ -- p.snapshotStep avance d'au moins un fichier et s'arrête dès que budget secondes sont passées (« more ») ; sans
+ -- budget, tout d'un coup (p.snapshot, inchangé pour les appels d'avant).
+ function p.snapshotBegin(source)
+  if not ready then return nil,'indisponible' end
   local started=clock()
   local from=roots[source]
   local names=listOf(from)
-  if not names then return false,'liste des fichiers de '..tostring(source) end
+  if not names then return nil,'liste des fichiers de '..tostring(source) end
   local root=roots.current
   clear(root); pcall(io.createDir,root)
-  local kept,seen={},{}
+  local seen={}
   for _,rel in ipairs(names) do seen[rel]=true end
   if not seen['manifest.ini'] then names[#names+1]='manifest.ini' end
-  for _,rel in ipairs(names) do
+  return {source=source,from=from,root=root,names=names,i=1,kept={},ms=(clock()-started)*1000}
+ end
+ function p.snapshotStep(job,budget)
+  if not ready or type(job)~='table' then return false,'indisponible' end
+  local started=clock()
+  local names,from,root=job.names,job.from,job.root
+  while job.i<=#names do
+   local rel=names[job.i]; job.i=job.i+1
    local dst=app..'/'..rel
    if exists(dst) and (rel=='manifest.ini' or load(dst)~=load(from..'/'..rel)) then
-    if not copy(dst,root..'/'..rel) then return false,rel end
-    kept[#kept+1]=rel
+    if not copy(dst,root..'/'..rel) then job.ms=job.ms+(clock()-started)*1000; return false,rel end
+    job.kept[#job.kept+1]=rel
    end
+   if budget and job.i<=#names and clock()-started>=budget then job.ms=job.ms+(clock()-started)*1000; return 'more' end
   end
-  if not save(root..'/'..M.list,table.concat(kept,'\n')) then return false,M.list end
-  if not save(root..'/'..M.target,tostring(p.sourceVersion(source) or '')) then return false,M.target end
-  if p.sourceVersion('current')~=p.installedVersion() or not complete(root) then return false,'manifest.ini' end
-  return true,nil,{saved=#kept,ms=(clock()-started)*1000}
+  local kept=job.kept
+  local function done(ok,why) job.ms=job.ms+(clock()-started)*1000; if ok then return true,nil,{saved=#kept,ms=job.ms} end; return false,why end
+  if not save(root..'/'..M.list,table.concat(kept,'\n')) then return done(false,M.list) end
+  if not save(root..'/'..M.target,tostring(p.sourceVersion(job.source) or '')) then return done(false,M.target) end
+  if p.sourceVersion('current')~=p.installedVersion() or not complete(root) then return done(false,'manifest.ini') end
+  return done(true)
+ end
+ function p.snapshot(source)
+  local job,why=p.snapshotBegin(source)
+  if not job then return false,why end
+  return p.snapshotStep(job,nil)
  end
  -- Copie finale d'une source complète dans le dossier de l'app : fichiers changés seulement, dans l'ordre sûr, chacun
  -- remplacé d'un seul coup ; true et les chiffres de la copie, ou false et le fichier en cause.
- function p.place(name)
+ -- 2.0.9.1 : en deux temps comme la sauvegarde (p.placeBegin, p.placeStep) ; surveillance des fichiers suspendue à
+ -- chaque tranche et à chaque fichier, rétablie à la fin ou à l'échec ; ms : temps de copie seul (tranches cumulées).
+ function p.placeBegin(name)
   local root=roots[name]
-  if not ready or not root then return false,'indisponible' end
+  if not ready or not root then return nil,'indisponible' end
   local all=listOf(root)
-  if not all or not complete(root) then return false,'source incomplete' end
+  if not all or not complete(root) then return nil,'source incomplete' end
   ordered(all)
-  local started,copied,skipped=clock(),0,{}
+  return {root=root,all=all,i=1,copied=0,skipped={},ms=0}
+ end
+ function p.placeStep(job,budget)
+  if not ready or type(job)~='table' then return false,'indisponible' end
+  local started=clock()
+  local all,root=job.all,job.root
   watch(true)
-  for _,rel in ipairs(all) do
+  while job.i<=#all do
+   local rel=all[job.i]; job.i=job.i+1
    local src,dst=root..'/'..rel,app..'/'..rel
    if load(src)~=load(dst) then
     -- Surveillance réaffirmée à chaque fichier : CSP la rétablit seule au bout de quelques secondes.
     watch(true)
-    if swap(src,dst) then copied=copied+1
-    elseif asset(rel) and exists(dst) then skipped[#skipped+1]=rel
-    else watch(false); return false,rel end
+    if swap(src,dst) then job.copied=job.copied+1
+    elseif asset(rel) and exists(dst) then job.skipped[#job.skipped+1]=rel
+    else watch(false); job.ms=job.ms+(clock()-started)*1000; return false,rel end
    end
+   if budget and job.i<=#all and clock()-started>=budget then job.ms=job.ms+(clock()-started)*1000; return 'more' end
   end
   watch(false)
-  return true,nil,{compared=#all,copied=copied,skipped=skipped,ms=(clock()-started)*1000}
+  job.ms=job.ms+(clock()-started)*1000
+  return true,nil,{compared=#all,copied=job.copied,skipped=job.skipped,ms=job.ms}
+ end
+ function p.place(name)
+  local job,why=p.placeBegin(name)
+  if not job then return false,why end
+  return p.placeStep(job,nil)
  end
  -- Installation réussie : current/ devient backup/ par renommage des dossiers (backup -> backup.old, current -> backup,
  -- backup.old effacé) ; rejouée sans dégât (current déjà promu : rien à faire) ; à défaut de renommage, copie vérifiée.

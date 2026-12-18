@@ -17,7 +17,7 @@ local Wear=require('src/wear')
 local floor,max,min,abs=math.floor,math.max,math.min,math.abs
 local M={}
 local function car()
- return {identity='',lap=-1,lapWear=-1,wearRate=0,wearLaps=0,lastWear=0,planned=false,stops=-1,nextLap=-1,limit='',planLoggedAt=-math.huge,
+ return {identity='',lap=-1,lapWear=-1,wearRate=0,wearLaps=0,wearRateRef=0,wearClean1=0,wearClean2=0,wearClean3=0,wearCleanN=0,wearRefKept=false,wearBaseNow=0,stuckLapSeen=-1,stuckLaps=0,lapDirty=false,lastLapDirty=false,dirtyLap=-1,adaptShown=0,adaptBack=0,lastWear=0,planned=false,stops=-1,nextLap=-1,limit='',planLoggedAt=-math.huge,
   shift=0,reaction=false,wanted=false,cause='',wantSince=0,visit=-1,inLane=false,replan=false,retryAt=0,
   boxSeen=false,outLap=false,outFrom=0,outLap0=-1,outEnd=-math.huge,outLogged=false,
   failState=0,failKind='',failAt=0,failRamp=0,failLoss=0,failChecks=0,failNext=0,failVisit=-1,failRepair=0,failAsked=false,
@@ -25,10 +25,12 @@ local function car()
   -- Relecture 1.59 : arrêt obligatoire retardé (overcut) et demande marquée « arrêt obligatoire », remis à zéro
   -- avec le reste (false, jamais nil, pour que la recopie par pairs les remette).
   mandShiftLap=false,mandatoryReq=false,
+  -- 2.1.0 (plan pour SpotterEngineer, src/plan.lua) : seuil d'usure en vigueur au dernier plan (0 à 1), -1 jamais calculé.
+  wearLimitNow=-1,
   -- Relecture 1.42 : appel tenu (place d'appel gardée), arrêt servi, contrôle après l'arrêt (pneus posés, carburant
   -- ajouté), causes abandonnées pour le reste de la session, batterie vue (hybride), carburant critique, usure de sonde.
   called=false,serving=false,servedVisit=-1,stopWear=-1,stopFuel=-1,stopCause='',stopLimit='',checkAfter=false,checkAt=0,
-  noTyreStop=false,noFuelStop=false,kersSeen=false,critical=false,hardTyres=false,deferLogged=false,wearLow=-1,wearLowLap=-1,blockOut=false,
+  noTyreStop=false,noFuelStop=false,endNoted=false,kersSeen=false,critical=false,hardTyres=false,deferLogged=false,wearLow=-1,wearLowLap=-1,blockOut=false,
   -- Relecture 1.42 (après correctifs) : premier tour vu par la sonde de l'usure, dernier passage à l'emplacement vu,
   -- carburant demandé avant l'emplacement, arrêt servi sous drapeau rouge.
   probeFrom=-1,lastVisit=-1,stopTarget=-1,stopRed=false,
@@ -128,12 +130,42 @@ local function lapsLeft(e,frame,a,i)
  return e.race.known and e.race.lapsLeft+1 or -1
 end
 M.lapsLeft=lapsLeft
+M.wearOf=wearOf -- 2.1.0 : usure lue par src/plan.lua
+-- 2.0.9.1 / 2.1.0 (relecture du 14 décembre : une seule fonction pour le plan, l'arrêt sous neutralisation et les
+-- réactions aux rivaux) : seuil d'usure de base d'une voiture : le réglage, relevé quand son usure par tour de référence
+-- (c.wearRateRef : médiane de ses trois derniers tours propres, ni le pic d'un blocage de roue ni un tour lent isolé ;
+-- gardée du relais d'avant tant que le nouveau relais n'a pas trois tours propres) dépasse K.wearAdaptRef (au plus
+-- K.wearAdaptMax fois le réglage et K.wearAdaptCap), jamais sous le réglage.
+local function wearBase(c,p)
+ local base=p.strategyTyreWearPct/100
+ if K.wearAdapt and (c.wearRateRef or 0)>0 then base=max(base,min(base*U.clamp(c.wearRateRef/K.wearAdaptRef,1,K.wearAdaptMax),K.wearAdaptCap)) end
+ c.wearBaseNow=base -- lu par src/wear.lua : « pneus au bout » et perte de rythme au même seuil que la stratégie
+ return base
+end
 -- Plan du relais : tours encore possibles avant le seuil d'usure (ajusté par la prise de risque) et avant la réserve de
 -- carburant (marge réglée, plus courte pour un stratège audacieux) ; nombre d'arrêts jusqu'à l'arrivée.
 local function plan(t,c,e,frame,a,p,i,risk)
  local left=lapsLeft(e,frame,a,i)
  local wear=c.noTyreStop and -1 or wearUse(t,a)
- local threshold=U.clamp(p.strategyTyreWearPct/100*(1+(risk-0.5)*K.strategyRiskWear),K.strategyWearMin,K.strategyWearMax)
+ -- 2.0.9.1 (journal d'un joueur, 12 décembre : course de 20 tours, pneus usés de 3 % par tour, tous les arrêts vers le
+ -- tour 12-14 au seuil réglé de 30 % ; décision du pilote du 14 décembre, « seuil adapté à l'usure ») : usure mesurée au
+ -- delà de K.wearAdaptRef par tour : seuil relevé d'autant (au plus K.wearAdaptMax fois le réglage).
+ local base=wearBase(c,p)
+ -- Ligne du seuil : écrite dès qu'il dépasse le réglage, réécrite quand il bouge d'au moins K.wearAdaptLogStep, et quand il
+ -- revient au réglage : le journal dit le seuil en vigueur à K.wearAdaptLogStep près.
+ local setting=p.strategyTyreWearPct/100
+ -- Tour 4 : première ligne seulement à partir de K.wearAdaptLogMin au-dessus du réglage (à la frontière, la ligne
+ -- alternait « releve a 30 % » et « revenu au reglage » à chaque tour).
+ local raised=base>setting+1e-6
+ -- Tour 5 : « revenu au reglage » seulement après K.wearAdaptLogLaps plans de suite au réglage (plus d'alternance).
+ c.adaptBack=not raised and c.adaptShown>0 and (c.adaptBack or 0)+1 or 0
+ if raised and (c.adaptShown==0 and base>=setting+K.wearAdaptLogMin or c.adaptShown>0 and abs(base-c.adaptShown)>=K.wearAdaptLogStep) or c.adaptBack>=K.wearAdaptLogLaps then
+  c.adaptShown=raised and base or 0
+  if raised then U.log(e.log,e.time or 0,'INFO',string.format('strategie: %s seuil d usure releve a %.0f %% (usure mesuree %.1f %% par tour, reglage %.0f %%)',name(a),base*100,c.wearRateRef*100,p.strategyTyreWearPct),i)
+  else U.log(e.log,e.time or 0,'INFO',string.format('strategie: %s seuil d usure revenu au reglage (%.0f %%, usure mesuree %.1f %% par tour)',name(a),p.strategyTyreWearPct,c.wearRateRef*100),i) end
+ end
+ local threshold=U.clamp(base*(1+(risk-0.5)*K.strategyRiskWear),K.strategyWearMin,K.strategyWearMax)
+ c.wearLimitNow=threshold -- 2.1.0 : seuil en vigueur, publié par src/plan.lua (aucune décision ne le relit)
  local tyreLaps,fullTyre,tyreHard=math.huge,math.huge,math.huge
  if wear>=0 and c.wearRate>0 then tyreLaps=(threshold-wear)/c.wearRate; fullTyre=threshold/c.wearRate; tyreHard=(K.strategyWearMax-wear)/c.wearRate end
  local pc=e.pits.cars[i]
@@ -164,6 +196,29 @@ local function plan(t,c,e,frame,a,p,i,risk)
  local finishFuel=perLap>0 and (a.fuel or -1)>=0 and a.fuel/perLap-(endRun and K.strategyEndReserve or K.fuelReserveLaps) or math.huge
  if finishFuel>=left and (endRun or tyreHard>=left and tyreLaps+K.strategyStretchLaps*(0.5+risk)>=left) then
   c.stops=0; c.nextLap=-1; c.planned=true; return left,laps,threshold
+ end
+ -- 2.0.9.1 (même journal ; décision du pilote : « fin de course calculée ») : carburant jusqu'à l'arrivée et pneus sous
+ -- l'usure maximale jusque-là (K.strategyWearMax, jamais dépassée) : pas d'arrêt pour les pneus si le temps gagné avec des
+ -- pneus neufs d'ici l'arrivée (perte de rythme de l'usure, Wear.curve, au réglage) est sous le temps perdu par un arrêt
+ -- (appris ; sinon K.endPitLossFallback s). Au plus K.endWearMaxLaps tours restants ; l'arrêt obligatoire passe avant
+ -- (demandé à part, plus bas). Une ligne par voiture.
+ -- Relecture du 14 décembre : perte de rythme comptée comme en course (× K.wearRaceMult quand le rythme selon l'usure est
+ -- réglé, src/wear.lua) ; jamais si l'usure prévue à l'arrivée dépasse K.endWearFinishMax (avant : arrivées à 96 % d'usure).
+ if K.endWearCalc and finishFuel>=left and left>0 and left<=K.endWearMaxLaps and wear>=0 and c.wearRate>0 and wear+left*c.wearRate<=K.endWearFinishMax then
+  local lapTime=Pitloss.lapTimeOf(e,i)
+  if lapTime>0 then
+   local stopLoss=e.pitloss.known and Pitloss.loss(e.pitloss,lapTime) or K.endPitLossFallback
+   local raw=U.clamp(wearBase(c,p),K.strategyWearMin,K.strategyWearMax) -- même seuil que le rythme appliqué (src/wear.lua)
+   local gain=0
+   -- Relecture du 14 décembre (tour 2) : comme le rythme appliqué (src/wear.lua) : × K.wearRaceMult, au plus
+   -- K.wearRaceMaxLoss de perte par tour, quand le rythme selon l'usure est réglé.
+   local mult,cap=p.wearPace and K.wearRaceMult or 1,p.wearPace and K.wearRaceMaxLoss or math.huge
+   for k=1,math.ceil(left) do gain=gain+(min(cap,mult*Wear.curve(wear+k*c.wearRate,raw))-min(cap,mult*Wear.curve(k*c.wearRate,raw)))*lapTime end
+   if gain<stopLoss then
+    if not c.endNoted then c.endNoted=true; U.log(e.log,e.time or 0,'INFO',string.format('strategie: %s reste en piste jusqu a l arrivee (pneus a %.0f %%, %d tours, gain d un arret %.1f s pour %.1f s perdus)',a.name,wear*100,math.ceil(left),gain,stopLoss),i) end
+    c.stops=0; c.nextLap=-1; c.planned=true; return left,laps,threshold
+   end
+  end
  end
  -- Overcut : tours de plus, jamais au-delà de la réserve de carburant ni de l'usure maximale.
  if c.shift~=0 then laps=min(laps+c.shift,fuelLaps,tyreHard) end
@@ -251,7 +306,9 @@ local function smartStop(t,e,frame,c,a,i,p,now,neutral,neutralStart,hold,stintLe
  if c.scCand and not inc.pitsClosed then
   local saving=Pitloss.neutralSaving(e.pitloss,e,Pitloss.lapTimeOf(e,i))
   local w=c.noTyreStop and -1 or wearUse(t,a)
-  local need=c.limit=='fuel' or w>=K.scMinWear*U.clamp(p.strategyTyreWearPct/100,0,1)
+  -- 2.1.0 : seuil adapté à l'usure mesurée (comme le plan, 2.0.9.1).
+  local base=U.clamp(wearBase(c,p),0,1)
+  local need=c.limit=='fuel' or w>=K.scMinWear*base
   if saving<K.scGainMin or not need then c.scCand=false; return end
   if risk>=K.strategyBoldRisk and stintLeft>K.scStayOutLaps then
    if now<c.scAt then return end
@@ -279,6 +336,28 @@ local function smartStop(t,e,frame,c,a,i,p,now,neutral,neutralStart,hold,stintLe
   if traffic==false and behind<=K.rejoinAhead then want(t,e,c,a,i,c.limit,now,string.format('strategie: %s arret avance (piste libre a la sortie)',name(a))) end
  end
 end
+-- 2.1.0 (cahier des charges, axe 5) : undercut d'une IA bloquée, jugé à chaque tour (plan revu) : à moins de K.stuckGap s
+-- derrière une voiture plus lente (allure libre plus basse d'au moins K.stuckPaceMargin) K.stuckLaps tours de suite, arrêt
+-- prévu dans K.stuckUndercutLaps tours au plus : arrêt tout de suite, quel que soit son goût du risque. Jamais jugé à
+-- l'arrêt ni sous K.stuckMinKmh km/h (grille), ni après un tour « sale » (neutralisation, drapeau, stands :
+-- c.lastLapDirty, tenu par M.update) : les compteurs repartent alors de zéro. Une ligne.
+-- Relecture du 14 décembre : l'arrêt de réparation qui était ici est dans src/damagepit.lua (dégâts lus en roulant).
+function M.stuckUndercut(t,e,frame,c,a,i,p,now)
+ if c.wanted or a.pit or c.stuckLapSeen==(a.lap or 0) then return end
+ c.stuckLapSeen=a.lap or 0
+ local dirty=c.lastLapDirty==true
+ if dirty or (a.lap or 0)<1 or (a.kmh or 0)<K.stuckMinKmh or not (K.stuckUndercut and p.strategyUndercut) then c.stuckLaps=0; return end
+ local row=e.perception.rows[i]
+ local r=row and row.front>0 and row.neighbors[row.front]
+ local b=r and frame.cars[r.index]
+ local mine,theirs=e.states[i].freePace or 0,b and e.states[r.index].freePace or 0
+ local stuck=b and not b.pit and r.gap>=0 and r.gap/math.max(a.speed or 0,10)<=K.stuckGap and mine>0 and theirs>0 and theirs<mine*(1-K.stuckPaceMargin)
+ c.stuckLaps=stuck and (c.stuckLaps or 0)+1 or 0
+ if stuck and c.stuckLaps>=K.stuckLaps and c.stops>0 and c.nextLap>=0 and c.nextLap-(a.lap or 0)<=K.stuckUndercutLaps and c.nextLap-(a.lap or 0)>0 then
+  c.reaction=true; t.stuckCount=(t.stuckCount or 0)+1
+  want(t,e,c,a,i,'undercut',now,string.format('strategie: %s bloque derriere %s depuis %d tours, arret avance (undercut)',name(a),name(b),c.stuckLaps))
+ end
+end
 local function rivals(t,e,frame,j,now,p)
  local row=e.perception.rows[j]; if not row then return end
  local b=frame.cars[j]
@@ -297,17 +376,17 @@ local function rivals(t,e,frame,j,now,p)
    -- Beta 1.59 (undercut arret obligatoire) : arrêt obligatoire encore dû, fenêtre ouverte, sans autre arrêt prévu.
    local owed=mandatoryDue(e,i,p)
    local onlyMandatory=owed and not (c.stops>0 and c.nextLap>=0)
-   if r.long<0 and c.stops>0 and w>=0 and w<U.clamp(p.strategyTyreWearPct/100,0,1)*K.strategyOvercutWear then
+   if r.long<0 and c.stops>0 and w>=0 and w<U.clamp(wearBase(c,p),0,1)*K.strategyOvercutWear then
     -- Rival devant qui s'arrête : on reste dehors un ou deux tours (piste libre).
     c.shift=K.strategyOvercutLaps; c.reaction=true
     U.log(e.log,now,'INFO',string.format('strategie: %s reste dehors (overcut sur %s)',name(a),name(b)),i)
-   elseif r.long<0 and onlyMandatory and w>=0 and w<U.clamp(p.strategyTyreWearPct/100,0,1)*K.strategyOvercutWear and not (e.pits.cars[i] and e.pits.cars[i].wanted) then
+   elseif r.long<0 and onlyMandatory and w>=0 and w<U.clamp(wearBase(c,p),0,1)*K.strategyOvercutWear and not (e.pits.cars[i] and e.pits.cars[i].wanted) then
     -- Arrêt obligatoire seul encore dû, bons pneus, rival devant qui s'arrête : l'arrêt obligatoire est retardé de
     -- K.strategyOvercutLaps tours (src/pits.lua l'aligne sur cmd.stratPlanAt, toujours dans la fenêtre).
     c.mandShiftLap=(a.lap or 0)+K.strategyOvercutLaps; c.reaction=true
     U.log(e.log,now,'INFO',string.format('strategie: %s arret obligatoire retarde (overcut sur %s)',name(a),name(b)),i)
    elseif r.long>=0 and (c.stops>0 and c.nextLap>=0 and c.nextLap-(a.lap or 0)<=K.strategyCoverLaps or owed) and risk<K.strategyBoldRisk
-    and w>=U.clamp(p.strategyTyreWearPct/100,0,1)*K.strategyCoverWear then
+    and w>=U.clamp(wearBase(c,p),0,1)*K.strategyCoverWear then
     -- Rival derrière qui s'arrête : couverture au plus tôt.
     c.reaction=true
     if onlyMandatory then if earlyInWindow(e) then want(t,e,c,a,i,'cover',now,string.format('strategie: %s arret obligatoire avance (couverture de %s)',name(a),name(b)),true)
@@ -388,7 +467,7 @@ local function failure(t,e,frame,a,c,i,p,now,seed,racing,cmd)
  -- Réparation : à l'emplacement, voiture arrêtée, le temps tiré ; puis rythme rendu.
  local pc=e.pits.cars[i]
  if a.inPitBox and pc.visit~=c.failVisit then
-  cmd.pitHold=true
+  cmd.pitHold=true; pc.repairHold=true -- 2.1.0 : jamais d'aléa aux stands pendant la réparation d'une panne (src/pits.lua)
   if now-pc.boxSince>=c.failRepair then
    c.failState=2; t.dirty=true
    U.log(e.log,now,'INFO',string.format('panne: %s reparee aux stands',name(a)),i)
@@ -440,7 +519,7 @@ function M.update(t,e,frame,now,_dt)
    -- Relecture 1.42 (après correctifs) : overcut et réaction oubliés à chaque passage à l'emplacement (arrêt des règles,
    -- arrêt natif), pas seulement à l'arrêt demandé par la stratégie.
    local visitNow=e.pits.cars[i].visit
-   if visitNow~=c.lastVisit then if c.lastVisit>=0 then c.rejoinDelay=0; c.scCand=false end; if c.lastVisit>=0 then c.shift=0; c.reaction=false; c.mandShiftLap=false end; c.lastVisit=visitNow end
+   if visitNow~=c.lastVisit then c.endNoted=false; c.wearCleanN=0; c.wearRefKept=c.wearRateRef>0; if c.lastVisit>=0 then c.rejoinDelay=0; c.scCand=false end; if c.lastVisit>=0 then c.shift=0; c.reaction=false; c.mandShiftLap=false end; c.lastVisit=visitNow end
    probe(t,e,a,c,i,now)
    -- Beta 1.60 (tranche D, besoin de la tranche E) : tour de formation, usure par tour non apprise sur ce tour.
    if inc.formation then c.lapForm=true end
@@ -453,6 +532,12 @@ function M.update(t,e,frame,now,_dt)
    local scale=outLap(t,e,frame,a,c,i,p,now)
    if scale<1 then cmd.levelScale=cmd.levelScale*scale end
    failure(t,e,frame,a,c,i,p,now,seed,racing,cmd)
+   -- 2.1.0 (relecture du 14 décembre) : tour passé en partie sous neutralisation, drapeau rouge, tour de formation, zone jaune
+   -- ou dans la voie des stands : jamais compté par M.stuckUndercut ni pour l'usure par tour de référence (c.wearRateRef).
+   -- Tour (tour 2 de la relecture) : jugé à chaque passage de la ligne, voie des stands comprise (c.lastLapDirty : le tour
+   -- qui vient de finir) ; le tour de sortie des stands reste sale jusqu'à la ligne suivante.
+   if c.dirtyLap~=(a.lap or 0) then c.dirtyLap=a.lap or 0; c.lastLapDirty=c.lapDirty==true; c.lapDirty=false end
+   if inc.neutral or inc.red or inc.formation or a.pit or e.states[i].yellow then c.lapDirty=true end
    if active then
     -- Plan revu à chaque tour, à la sortie des stands (pneus neufs), et toutes les K.strategyRetry s tant que les
     -- données manquent (usure et carburant lus chaque seconde) ; jamais dans la voie des stands.
@@ -464,7 +549,18 @@ function M.update(t,e,frame,now,_dt)
      local sameLap=(a.lap or 0)==c.lap
      if not sameLap and c.lap>=0 and (a.lap or 0)==c.lap+1 and c.lapWear>=0 and wear>=c.lapWear and not a.pit and not c.lapForm then
       local rate=wear-c.lapWear
-      if rate>0 and rate<K.strategyWearRateMax then c.wearRate=c.wearLaps>0 and c.wearRate+(rate-c.wearRate)*K.strategyWearAlpha or rate; c.wearLaps=c.wearLaps+1 end
+      if rate>0 and rate<K.strategyWearRateMax then
+       c.wearRate=c.wearLaps>0 and c.wearRate+(rate-c.wearRate)*K.strategyWearAlpha or rate; c.wearLaps=c.wearLaps+1
+       -- 2.1.0 : usure de référence : médiane des trois derniers tours propres du relais ; moins de trois : celle du relais
+       -- d'avant, sinon la plus basse mesurée.
+       if not c.lastLapDirty then
+        c.wearClean3=c.wearClean2; c.wearClean2=c.wearClean1; c.wearClean1=rate; c.wearCleanN=min(3,c.wearCleanN+1)
+        if c.wearCleanN>=3 then
+         local x,y,z=c.wearClean1,c.wearClean2,c.wearClean3
+         c.wearRateRef=max(min(x,y),min(max(x,y),z)); c.wearRefKept=false
+        elseif not c.wearRefKept then c.wearRateRef=c.wearCleanN>=2 and min(c.wearClean1,c.wearClean2) or rate end
+       end
+      end
      end
      if not sameLap or c.lapWear<0 then c.lap=a.lap or 0; c.lapWear=wear end
      if not sameLap then c.lapForm=false end
@@ -482,6 +578,8 @@ function M.update(t,e,frame,now,_dt)
        event(t,'plan',name(a),0,-1)
       end
      end
+     -- 2.1.0 (cahier des charges, axe 5) : undercut d'une IA bloquée, jugé à chaque tour (M.stuckUndercut).
+     M.stuckUndercut(t,e,frame,c,a,i,p,now)
      -- Undercut : un audacieux à quelques tours de son arrêt, collé au rival devant, s'arrête le premier.
      -- Beta 1.47 : aussi pour l'arrêt obligatoire encore dû, fenêtre ouverte (l'arrêt de la stratégie y compte).
      if p.strategyUndercut and c.planned and not c.reaction and not c.wanted and risk>=K.strategyBoldRisk

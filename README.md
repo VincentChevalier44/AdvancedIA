@@ -6,7 +6,7 @@
 
 AdvancedIA is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). Its HumanAI engine sits on top of the game's own AI and makes the AI cars drive more like people. On a track day they move aside for faster cars and spread out around the lap. In a race they respect blue flags, overtake and defend with intent, and flash their headlights at slower cars. They make the odd mistake, slow down for yellow flags, and follow Full Course Yellows, Virtual Safety Cars, a Safety Car and red flags. They make their mandatory pit stops, refuel and repair, and fit wet tyres when it rains. The app enforces the racing rules for you as well (delta time, penalties, DRS rules), and its in-game overlay tells you what is happening. It works in **offline sessions only**.
 
-- **Current version:** Beta 2.0.9. See [CHANGELOG.md](CHANGELOG.md).
+- **Current version:** Beta 2.1.0. See [CHANGELOG.md](CHANGELOG.md).
 - **Interactive guide:** chapter-by-chapter videos and the full manual: https://vincentchevalier44.github.io/AdvancedIA/
 - **Interface:** English by default, French available (**FR** | **EN** buttons in the settings window).
 - **Author:** VincentChevalier44. MIT License.
@@ -240,7 +240,7 @@ No track, car or `surfaces.ini` file is ever changed, so there is nothing else t
 - **SETTINGS**: the sidebar lists 17 entries in four groups: the 16 sections of the profile, each with its switch and the number of settings changed from the profile defaults, and the overlay. A section shows its settings in **sub-groups** on two columns (one when the window is narrow). Sliders show the profile default; changed settings are marked; a right click restores the default. Choices with up to three values are segments (a ‹ value › button when their labels do not fit), longer ones a ‹ value › button. An unticked section, **Global options** included, shows why its settings do not apply at the top, and its settings dimmed underneath: they stay adjustable and apply once the section is ticked.
 - **RACING RULES**: the three views (racing rules, mandatory stop, Safety Car) with their switches, then the championship rule sets with their main features and the reset. On a track-day or hotlap profile the mandatory-stop and Safety Car switches are greyed out and their views cannot be opened.
 - **DIAGNOSTICS**: updates, sign calibration, headlight flashes (learnt field, with the last event id and count in its tooltip) and zones, the session log, CSP capabilities (two columns), the AI functions CSP exposes (names only), the AI table, performance tiles and the circular log with its level filter.
-- **Window size**: 900 × 700 by default. Wider windows widen the columns while the text keeps its size; narrower ones scale the whole window down. Columns, lists, the sidebar and the logs scroll with the wheel.
+- **Window size**: 765 × 595 by default (480 × 390 minimum). Narrower windows scale everything down in proportion, like a zoom, with sharp text, down to half size; wider ones widen the columns while the text keeps its size. Columns, lists, the sidebar and the logs scroll with the wheel.
 
 All numbers below are the shipped defaults unless stated otherwise. Every value can be changed in the settings. The complete list, with ranges and per-profile defaults, is in the [Settings reference](#settings-reference).
 
@@ -329,6 +329,7 @@ Section **General** (sidebar **DRIVING**).
   - **Automatic** (default): the AI gets the profile settings above, spread included, as before.
   - **By hand**: the AI gets its own level, aggression and caution, with no spread. The values are remembered by driver name for every profile and come back in later sessions (400 names at most; a message tells you when the memory is full).
   - Click a name to follow that car with the camera; hover it to see why the AI is in its current state.
+  - In a narrow window every column still fits: the sliders of the drivers set by hand go first (- and + stay), then the name column; hover or click the position to see the driver and car.
   - **Take the levels from Content Manager** sets each AI of this computer by hand with its Content Manager level; **All automatic** puts every AI of the session back to automatic.
 - The same section holds the session-start settings: **AI distribution at session start**, **Spread from (AI)**, **AI left in the pits at the start (%)**, **Start gap variation (%)**, **CSP AI flood range** and **Staggered pit exits**. See [AI distribution at session start and CSP AI flood](#ai-distribution-at-session-start-and-csp-ai-flood).
 
@@ -1199,7 +1200,7 @@ Position and size (**SIZE AND BACKGROUND**):
   and can then be dragged anywhere. **Reset** on an element shows it again at its default place (under the panel).
 - **PUT BACK ON SCREEN**: on the current desktop, back to the automatic position (centred at the top of the screen),
   every element shown and attached again, at size 1.00x. The other desktops keep their position and elements.
-- **Size**: 0.50x to 2.50x (1.00x = 600 px wide). The overlay keeps its proportions at every size.
+- **Size**: 0.50x to 2.50x (0.85x by default; 1.00x = 600 px wide). The overlay keeps its proportions at every size.
 
 Appearance (**APPEARANCE**):
 - **Background**: **OPAQUE**, **DIMMED** or **TRANSPARENT**.
@@ -1207,7 +1208,7 @@ Appearance (**APPEARANCE**):
 - **Content opacity (%)**: 30–100%.
 
 Interface (**INTERFACE**, same section):
-- **Window text size**: 1.0x to 1.5x (1.0x by default). Scales the text of this settings window, the in-game compact view included; the window grows by itself so nothing is cut off. The in-game overlay keeps its own **Size**.
+- **Window text size**: 0.5x to 1.5x (0.85x by default). Scales the text of this settings window, the in-game compact view included; a larger size grows the window by itself, and a window shrunk by hand scales everything down with it, text still sharp. The in-game overlay keeps its own **Size**.
 - **App sounds (beeps)**: master switch for every sound of the app (the "DRS available" beep and the delta time beeps). Unticked, no beep is played; the DRS panel and the delta keep working. The volume is in **RACING RULES** (**DRS and delta beeps: volume**).
 - **Display**:
   - **With information** (default): the overlay appears for a flag, a penalty, DRS or the delta.
@@ -1342,6 +1343,13 @@ AdvancedIA can share its live state with a companion app, today **SpotterEnginee
   `rule=1` in a race where the two-dry-compounds rule applies to you (mandatory stop not waived: wet race, short race or the
   distance default); `used` lists the dry compounds you have run in the race (short names, at most 8 characters each, `-` if none).
   At most 160 bytes, unknown keys to ignore. The bridge does not change.
+- **Pit plan** (Beta 2.1.0): while SpotterEngineer is installed, a second read-only structure `ACAdvancedIA.Bridge.Plan.v1`
+  (described by `src/plan_layout.lua`, identical in both apps) gives, per car with the bridge's AC index: stops counted for
+  the rule, mandatory stops still owed and the lap of the AI call for it, next stop lap, total stops (made and to come,
+  never counted twice), fitted and next compound, wear, wear per lap, wear threshold and strategist risk in percent, stint
+  laps, and the pit window in the car's own laps (`-1` unknown or not applicable). Laps are the car's own: lap in progress =
+  completed laps + 1; a strategy stop's `stopLap` is the bridge's `nextStopLap` + 1. Checked four times a second, written
+  at most once a second and at once on any change; `planVersion` goes back to 0 when the app unloads. The bridge does not change.
 - **SetupLab** (Beta 1.63): when the SetupLab app is installed (apps/lua/SetupLab), the bridge also opens for it and the app writes a
   read-only key `AdvancedIA.session`, at most twice a second and only when it changes; nothing is shown and nothing changes
   for the AI. Format `k=v` pairs separated by `;`, `v=1` first, unknown keys to ignore:
@@ -1534,7 +1542,7 @@ Each area scrolls with the mouse wheel.
 
 The settings window is described in [The settings window](#the-settings-window).
 - It has no title bar: drag an empty area to move it.
-- It follows the pause menu and the app's icon, and scales with its width (900 × 700 by default).
+- It follows the pause menu and the app's icon, and scales with its width (765 × 595 by default).
 - Changes made from the menu are saved at once, without having to drive again.
 - Changing a setting in the garage brings the AI's ongoing manoeuvres back to their base line, with an occupancy check.
 
@@ -1964,13 +1972,13 @@ Ticked by default in every profile, Hotlap included. The yellow panels (yellow f
 |---|---|---|
 | **UNLOCK · MOVE · SIZE** / **LOCK THE POSITION** | locked / unlocked | locked |
 | **PUT BACK ON SCREEN** | button | centred at the top, 1.00x |
-| **Size** | 0.50x – 2.50x | 1.00x |
+| **Size** | 0.50x – 2.50x | 0.85x |
 | **Background** | **OPAQUE** / **DIMMED** / **TRANSPARENT** | **OPAQUE** |
 | **Background opacity (%)** | 0 – 100% | 86% |
 | **Display** | **With information** / **Always** | **With information** |
 | **Information time (s)** | 0 (**while they last**) – 60 | **while they last** |
 | **Content opacity (%)** | 30 – 100% | 100% |
-| **Window text size** | 1.0x – 1.5x | 1.0x |
+| **Window text size** | 0.5x – 1.5x | 0.85x |
 | **App sounds (beeps)** | on / off | on |
 | **App overlay** | on / off | on |
 | **Session info** | on / off | on |
@@ -2185,7 +2193,7 @@ Ticked by default in every profile, Hotlap included. The yellow panels (yellow f
 
 **The overlay is off screen or the wrong size.** **SETTINGS › ADVANCED › In-game overlay › PUT BACK ON SCREEN**.
 
-**The settings window text is too small.** **SETTINGS › ADVANCED › In-game overlay › Window text size** (up to 1.5x).
+**The settings window text is too small or too large.** **SETTINGS › ADVANCED › In-game overlay › Window text size** (0.5x to 1.5x), or resize the window: everything scales with it.
 
 **I want no beep at all.** Untick **SETTINGS › ADVANCED › In-game overlay › App sounds (beeps)**.
 
@@ -2272,6 +2280,7 @@ src/                    the HumanAI engine and its interface
   desktops.lua            overlay per AC app desktop
   signals.lua             AI turn signals
   sessionkey.lua, tyreskey.lua   read-only keys for companion apps
+  plan.lua, plan_layout.lua   pit plan for SpotterEngineer (shared structure, read only, Beta 2.1.0)
   ails.lua                AI Line Studio: zones reloaded on its request, its zones kept on save, its hello answered
   hudinfo.lua, panel.lua  overlay decisions (session line, lap line, recap, flags), no drawing
   lights.lua              track light panels, slow vehicle ahead, player damage, track configuration parsing (files read by applier.lua)

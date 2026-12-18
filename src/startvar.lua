@@ -25,10 +25,33 @@ function M.hardness(a,index)
  end
  return nil
 end
+-- 2.1.0 (décision du pilote du 14 décembre, K.qualTyreRace) : gomme de qualification à éviter en course : vrai si
+-- c'en est une et que l'IA a au moins une autre gomme sèche (sinon elle reste la seule gomme sèche possible).
+function M.avoidQual(a,index)
+ if not K.qualTyreRace or index==nil or not (a.qualTyre and a.qualTyre[index]) then return false end
+ for _,other in ipairs(a.dryList or {}) do if not a.qualTyre[other] then return true end end
+ return false
+end
+-- Gomme de course qui remplace une gomme de qualification : la plus tendre des gommes sèches principales classées,
+-- sinon la première gomme sèche principale, sinon la première gomme sèche ; -1 si aucune.
+function M.raceDry(a)
+ local qual=a.qualTyre or {}
+ local best,bestRank=-1,nil
+ for _,index in ipairs(a.dryPrimary or {}) do
+  if not qual[index] then local r=M.hardness(a,index); if r and (bestRank==nil or r<bestRank) then best,bestRank=index,r end end
+ end
+ if best>=0 then return best end
+ for _,list in ipairs({a.dryPrimary or {},a.dryList or {}}) do
+  for _,index in ipairs(list) do if not qual[index] then return index end end
+ end
+ return -1
+end
 -- Rangs des gommes sèches principales d'un modèle (une par nom court), ou nil : moins de deux gommes, une gomme
 -- inconnue ou deux gommes de même rang (ordre douteux).
 function M.ranks(a)
  local list=a.dryPrimary
+ -- 2.1.0 : gommes de qualification hors classement (jamais une gomme de départ en course).
+ if list and a.qualTyre and next(a.qualTyre) then local kept={}; for _,index in ipairs(list) do if not a.qualTyre[index] then kept[#kept+1]=index end end; list=kept end
  if not a.tyresKnown or not list or #list<2 then return nil end
  local ranks,seen={},{}
  for _,index in ipairs(list) do
@@ -59,7 +82,7 @@ local function choose(w,a,cmd,seed,count,log,now)
  local best,bestRank=-1,nil
  for _,index in ipairs(a.dryPrimary) do
   local r=ranks[index]
-  if harder and r>ranks[current] or not harder and r<ranks[current] then
+  if r and (harder and r>ranks[current] or not harder and r<ranks[current]) then
    if bestRank==nil or harder and r<bestRank or not harder and r>bestRank then best,bestRank=index,r end
   end
  end
@@ -67,9 +90,13 @@ local function choose(w,a,cmd,seed,count,log,now)
 end
 -- À chaque image : cmd.startCompound (gomme à poser, -1 sinon), cmd.startDir, cmd.startPlace. Rien hors course, sous la
 -- pluie, après le départ ou réglage coupé (aucune commande touchée tant que rien n'a été posé).
+-- 2.1.0 (K.qualTyreRace) : en course, avant le départ et sur piste sèche, une IA montée en gomme de qualification part
+-- sur la gomme de course (M.raceDry), réglage de variété coupé ou non ; la variété ne joue alors pas pour elle.
 function M.step(w,frame,commands,p,seed,race,log,now)
- local on=race and p.section_strategy and p.strategyStartVariety and not w.wet and (not frame.started or (frame.startIn or 0)>0)
- if not on then
+ local before=race and not w.wet and (not frame.started or (frame.startIn or 0)>0)
+ local variety=before and p.section_strategy and p.strategyStartVariety
+ local qual=before and K.qualTyreRace
+ if not (variety or qual) then
   if w.startSet then for i=1,frame.count do commands[i].startCompound=-1 end; w.startSet=false end
   return
  end
@@ -85,7 +112,13 @@ function M.step(w,frame,commands,p,seed,race,log,now)
    local id=a.identity or a.id
    local d=w.start[i]
    if not d or d.id~=id then
-    d={id=id}; d.target,d.dir,d.place=choose(w,a,cmd,seed,count,log,now); w.start[i]=d
+    d={id=id}
+    local weatherOther=cmd.weatherManaged and (cmd.weatherCompound or -1)>=0 and cmd.weatherCompound~=a.compoundIndex
+    local swap=qual and not weatherOther and M.avoidQual(a,a.compoundIndex) and M.raceDry(a) or -1
+    if swap>=0 then d.target,d.dir,d.place=swap,'pneus qualif interdits en course',(a.position or 0)>0 and a.position or 0
+    elseif variety then d.target,d.dir,d.place=choose(w,a,cmd,seed,count,log,now)
+    else d.target=-1 end
+    w.start[i]=d
    end
    if d.target>=0 then cmd.startCompound=d.target; cmd.startDir=d.dir; cmd.startPlace=d.place end
   end

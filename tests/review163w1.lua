@@ -36,9 +36,14 @@ tests.LOCK_ATTACK_OFFSET_163=function()
   assert(inAt and holdAt,sign..': attack pulled out and reached its position')
   assert(holdAt-inAt<=1.9,sign..': wanted offset reached quickly ('..(holdAt-inAt)..' s)')
   -- Premier tour : rampe d'avant (le premier tour garde ses propres règles).
-  local inAt1,holdAt1
-  chase(sign,9,12,nil,function(e,s,t) s.flW=1; if s.state=='OVT_IN' and not inAt1 then inAt1=t end; if s.state=='OVT_HOLD' and inAt1 and not holdAt1 then holdAt1=t; return true end end)
+  local inAt1,holdAt1,ramp1,ramp0
+  chase(sign,9,12,nil,function(e,s,t) s.flW=1; if s.attackRamp then ramp1=true end; if s.state=='OVT_IN' and not inAt1 then inAt1=t end; if s.state=='OVT_HOLD' and inAt1 and not holdAt1 then holdAt1=t; return true end end)
   if inAt1 and holdAt1 then assert(holdAt1-inAt1>1.9,sign..': first lap: ramp unchanged ('..(holdAt1-inAt1)..' s)') end
+  -- 2.1.0 (mutation « rampe d attaque au premier tour » survivante : l'attaque n'atteint plus son côté au premier tour,
+  -- la durée n'était plus vérifiée) : au premier tour, la rampe vive n'est jamais armée ; hors premier tour, elle l'est.
+  assert(inAt1 and not ramp1,sign..': first lap: attack started, fast ramp never armed')
+  chase(sign,9,12,nil,function(e,s,t) if s.attackRamp then ramp0=true; return true end end)
+  assert(ramp0,sign..': fast ramp armed outside the first lap')
  end
 end
 

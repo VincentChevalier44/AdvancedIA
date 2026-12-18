@@ -55,8 +55,15 @@ end
 tests.SC_FIELD_CAP_160S=function()
  local e,f,t=deployed()
  F.place(f,5,1200,100); F.place(f,2,5000,150); F.tick(e,f,0.2)
+ -- 2.1.0 (décision du pilote du 15 décembre, Imola ; LOCK_SC_CATCH_UNKNOWN_PACE_210) : allure inconnue, aucune voiture à
+ -- moins de K.scWatch m devant : aucune limite ; une voiture 150 m devant : l'ancienne limite fixe, comme avant.
  local cap=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
- assert(math.abs(cap-(K.scNominalKmh+K.scCatchUp))<1e-6,'pace unknown: the former fixed limit: '..cap)
+ -- (Reste seulement l'approche de la zone jaune de la voiture 4, à 6000 m : enveloppe de freinage, au-dessus de l'ancienne limite.)
+ assert(cap>K.scNominalKmh+K.scCatchUp+50,'pace unknown, nobody close in front: no catch-up limit: '..cap)
+ F.place(f,3,5150,150); F.tick(e,f,0.2)
+ cap=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
+ assert(math.abs(cap-(K.scNominalKmh+K.scCatchUp))<1e-6,'pace unknown, a car 150 m in front: the former fixed limit: '..cap)
+ F.place(f,3,900,120); F.tick(e,f,0.2)
  local s=e.states[2]; for b=1,#s.pace do s.pace[b]=300/3.6 end; s.paceCount=400
  cap=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
  assert(math.abs(cap-300/(1+K.scCatchPct/100))<1e-6,'own pace, a little slower: '..cap)
@@ -115,12 +122,19 @@ tests.SC_BUNCH_160S=function()
  F.place(f,3,1150-K.scBunchGap+10,100); F.tick(e,f,0.2)
  assert(t.safetyPhase=='in' and count(e,'voiture de securite: rentre ce tour')==1 and count(e,'peloton non regroupe')==0,'bunched up: in this lap')
  -- Peloton jamais regroupé : elle rentre après K.scBunchLaps tour(s) à l'allure nominale, raison au journal.
- local e2,f2,t2=deployed()
- F.place(f2,5,1200,100); F.place(f2,2,1150,100); F.place(f2,3,6000,100)
- local wait=K.scMinOut+math.min(K.scBunchMax,K.scBunchLaps*f2.length/(K.scNominalKmh/3.6))
- F.tick(e2,f2,wait-5); assert(t2.safetyPhase=='out','still waiting')
- F.tick(e2,f2,10)
- assert(t2.safetyPhase=='in' and count(e2,'voiture de securite: peloton non regroupe (1 / 2 dans la file)')==1,'bounded wait, logged')
+ -- 2.1.0 (décision du pilote du 15 décembre) : attente bornée gardée, interrupteur interne K.scAlwaysOut coupé ; allumé
+ -- (défaut), rentrée au plus un tour après la file : tests/review210q.lua LOCK_SC_ALWAYS_OUT_210.
+ local old=K.scAlwaysOut; K.scAlwaysOut=false
+ local ok,err=pcall(function()
+  local e2,f2,t2=deployed()
+  F.place(f2,5,1200,100); F.place(f2,2,1150,100); F.place(f2,3,6000,100)
+  local wait=K.scMinOut+math.min(K.scBunchMax,K.scBunchLaps*f2.length/(K.scNominalKmh/3.6))
+  F.tick(e2,f2,wait-5); assert(t2.safetyPhase=='out','still waiting')
+  F.tick(e2,f2,10)
+  assert(t2.safetyPhase=='in' and count(e2,'voiture de securite: peloton non regroupe (1 / 2 dans la file)')==1,'bounded wait, logged')
+ end)
+ K.scAlwaysOut=old
+ assert(ok,tostring(err))
 end
 -- Vert : « dépassement interdit jusqu'à la ligne » pour la file derrière elle seulement.
 tests.SC_GREEN_TRAIN_160S=function()

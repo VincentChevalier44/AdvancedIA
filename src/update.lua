@@ -38,6 +38,9 @@ M.recoverTries=2
 M.bootTries=2
 M.checkTimeout=45
 M.downloadTimeout=180
+-- 2.0.9.1 (blocage d'une seconde à la mise à jour, signalé par le pilote le 10 décembre) : copie étalée, au plus
+-- M.stepBudget s de copie par image (au moins un fichier), avec un port qui sait le faire (src/remote.lua).
+M.stepBudget=0.006
 -- Numéro de version : 'Beta 1.33', 'v1.33', 'AdvancedIA-Beta-1.33.zip' -> {1,33} ; nil sans numéro.
 function M.version(text)
  if type(text)~='string' then return nil end
@@ -386,24 +389,9 @@ end
 -- Copie finale (à l'arrêt) : copie des fichiers remplacés, repère relu, copie, promotion de la sauvegarde, repère levé,
 -- compte rendu, démarrage surveillé, redémarrage. Une copie en échec remet la version de départ en place aussitôt ; si cela
 -- échoue aussi, état terminal (repère gardé : reprise au prochain lancement).
-local function place(u,port,kind,to,now)
- u.phase='saving'
- -- Version de départ lue dans le manifeste installé (celle que la reprise retrouvera).
- local from=port.installedVersion() or u.installed
- local saved,missing,kept=port.snapshot(targets[kind])
- if not saved then fail(u,'write',0,'sauvegarde : '..tostring(missing),true); return end
- u.phase='placing'
- local mark=kind..' '..from..' -> '..to
- if not port.mark(mark) then fail(u,'write',0,'repere',true); return end
- local ok,failed,stats=port.place(targets[kind])
- if not ok then
-  u.phase='restoring'
-  local back,failed2=port.place('current')
-  if back and port.clearMarker() then fail(u,'write',0,failed,true); return end
-  u.phase='broken'; u.brokenFile=port.markerFile(); u.serial=u.serial+1
-  event(u,'ERROR','mise a jour: copie de '..tostring(failed)..' impossible, puis remise en place impossible ('..tostring(failed2 or 'repere')..') : relancez le jeu')
-  return
- end
+-- 2.0.9.1 : copie réussie (commune aux deux copies) : promotion de la sauvegarde, repère levé, compte rendu, démarrage
+-- surveillé, redémarrage.
+local function finish(u,port,kind,to,from,stats,kept,now)
  -- Beta 2.0.1 : fichiers d'appoint gardés (ouverts par le jeu, voir p.place) : une ligne, la copie du code est faite.
  if stats and type(stats.skipped)=='table' and #stats.skipped>0 then event(u,'WARN','mise a jour: '..#stats.skipped..' fichier(s) d appoint garde(s), ouvert(s) par le jeu : '..table.concat(stats.skipped,', ',1,math.min(#stats.skipped,4))) end
  local promoted,why=port.promote(kind)
@@ -415,10 +403,88 @@ local function place(u,port,kind,to,now)
  if not port.report(kind..' '..(kind=='update' and u.installed or from)..' -> '..to) then event(u,'WARN','mise a jour: compte rendu non ecrit') end
  if kind=='update' then port.bootSet(to,from,0) else port.bootClear() end
  u.phase='restarting'; u.after=kind; u.afterVersion=to; u.restartAt=now; u.serial=u.serial+1
- event(u,'INFO',string.format('mise a jour: %s%s (%d fichiers compares, %d copies en %.0f ms ; %d fichiers gardes en %.0f ms), commandes des IA rendues a AC et redemarrage de l app',
-  to,kind=='update' and ' installee' or ' retablie',stats and stats.compared or 0,stats and stats.copied or 0,stats and stats.ms or 0,kept and kept.saved or 0,kept and kept.ms or 0))
+ event(u,'INFO',string.format('mise a jour: %s%s (%d fichiers compares, %d copies en %.0f ms ; %d fichiers gardes en %.0f ms%s), commandes des IA rendues a AC et redemarrage de l app',
+  to,kind=='update' and ' installee' or ' retablie',stats and stats.compared or 0,stats and stats.copied or 0,stats and stats.ms or 0,kept and kept.saved or 0,kept and kept.ms or 0,
+  u.frames and string.format(', sur %d images',u.frames) or ''))
  port.restart()
 end
+-- Copie dans le dossier de l'app en échec : version de départ remise en place aussitôt ; si cela échoue aussi, état
+-- terminal (repère gardé : reprise au prochain lancement). Vrai si la version de départ est en place.
+local function undo(u,port,failed)
+ u.phase='restoring'
+ local back,failed2=port.place('current')
+ if back and port.clearMarker() then fail(u,'write',0,failed,true); return true end
+ u.phase='broken'; u.brokenFile=port.markerFile(); u.serial=u.serial+1
+ event(u,'ERROR','mise a jour: copie de '..tostring(failed)..' impossible, puis remise en place impossible ('..tostring(failed2 or 'repere')..') : relancez le jeu')
+ return false
+end
+-- Copie finale d'un coup (port sans copie étalée : versions d'avant la 2.0.9.1, imitations des tests) : copie des
+-- fichiers remplacés, repère relu, copie, promotion de la sauvegarde, repère levé, compte rendu, démarrage surveillé,
+-- redémarrage. Une copie en échec remet la version de départ en place aussitôt.
+local function place(u,port,kind,to,now)
+ u.phase='saving'
+ -- Version de départ lue dans le manifeste installé (celle que la reprise retrouvera).
+ local from=port.installedVersion() or u.installed
+ local saved,missing,kept=port.snapshot(targets[kind])
+ if not saved then fail(u,'write',0,'sauvegarde : '..tostring(missing),true); return end
+ u.phase='placing'
+ local mark=kind..' '..from..' -> '..to
+ if not port.mark(mark) then fail(u,'write',0,'repere',true); return end
+ local ok,failed,stats=port.place(targets[kind])
+ if not ok then undo(u,port,failed); return end
+ finish(u,port,kind,to,from,stats,kept,now)
+end
+-- 2.0.9.1 : copie étalée sur plusieurs images (M.stepBudget s au plus par image), même ordre et mêmes garde-fous que la
+-- copie d'un coup. 1) Fichiers remplacés gardés dans « current » (rien n'est écrit dans le dossier de l'app) ; pilote
+-- reparti à la fin de cette étape : copie reportée, comme avant. 2) Repère relu, copie dans le dossier de l'app. L'app
+-- tourne pendant ce temps avec le code déjà chargé (comme pendant la copie d'un coup) ; deux modules sont chargés à la
+-- demande (traduction du journal, export des préréglages) : ils peuvent donc être lus dans leur nouvelle version. Interrompue (jeu fermé), la copie est
+-- reprise au lancement suivant par le repère (M.recover), comme une copie d'un coup interrompue. Une copie en échec remet
+-- la version de départ en place aussitôt, comme avant (l'app continue, erreur affichée).
+local function stepped(port)
+ return type(port.snapshotBegin)=='function' and type(port.snapshotStep)=='function' and type(port.placeBegin)=='function'
+  and type(port.placeStep)=='function'
+end
+-- Chaque image : sauvegarde puis copie, enchaînées dans la même image tant que leur tranche n'a pas épuisé son budget
+-- (petite copie : finie en une image, comme avant ; grosse copie : étalée).
+local function step(u,port,stopped,now)
+ local w=u.job
+ u.frames=(u.frames or 0)+1
+ if w.save then
+  local done,missing,kept=port.snapshotStep(w.save,M.stepBudget)
+  if done=='more' then return end
+  w.save=nil
+  if not done then u.job=nil; fail(u,'write',0,'sauvegarde : '..tostring(missing),true); return end
+  w.kept=kept
+  if not stopped then
+   u.job=nil; u.gen=u.gen+1; u.serial=u.serial+1
+   if w.kind=='update' then u.phase='available'; event(u,'INFO','mise a jour: copie reportee (pilote reparti), paquet garde : nouveau clic a l arret')
+   else u.phase='idle'; event(u,'INFO','mise a jour: retour arriere annule (pilote reparti)') end
+   return
+  end
+  local job,why=port.placeBegin(targets[w.kind])
+  if not job then u.job=nil; fail(u,'write',0,tostring(why),true); return end
+  u.phase='placing'; u.serial=u.serial+1
+  if not port.mark(w.kind..' '..w.from..' -> '..w.to) then u.job=nil; fail(u,'write',0,'repere',true); return end
+  w.place=job
+ end
+ local done,failed,stats=port.placeStep(w.place,M.stepBudget)
+ if done=='more' then return end
+ u.job=nil
+ if not done then undo(u,port,failed); return end
+ finish(u,port,w.kind,w.to,w.from,stats,w.kept,now)
+end
+local function begin(u,port,kind,to,now,stopped)
+ if not stepped(port) then place(u,port,kind,to,now); return end
+ u.phase='saving'
+ local from=port.installedVersion() or u.installed
+ local job,why=port.snapshotBegin(targets[kind])
+ if not job then fail(u,'write',0,'sauvegarde : '..tostring(why),true); return end
+ u.job={kind=kind,to=to,from=from,save=job}; u.frames=0; u.serial=u.serial+1
+ step(u,port,stopped,now)
+end
+-- Copie étalée en cours (lu par les tests ; le script principal suit u.phase).
+function M.copying(u) return u.job~=nil end
 -- Installation (un clic, à l'arrêt) : paquet déjà extrait et intact repris tel quel ; sinon téléchargement, contrôles et
 -- extraction ; copie finale à l'image suivante si le pilote est toujours à l'arrêt.
 function M.install(u,port,stopped)
@@ -478,11 +544,12 @@ function M.tick(u,port,stopped,now)
  u.now=now
  if u.restartPending then u.restartPending=false; u.restartAt=now; port.restart(); return end
  local phase=u.phase
+ if u.job and (phase=='saving' or phase=='placing') then step(u,port,stopped,now); return end
  if phase=='ready' then
-  if stopped and u.release then place(u,port,'update',u.release.version,now)
+  if stopped and u.release then begin(u,port,'update',u.release.version,now,stopped)
   else u.gen=u.gen+1; u.phase='available'; u.serial=u.serial+1; event(u,'INFO','mise a jour: copie reportee (pilote reparti), paquet garde : nouveau clic a l arret') end
  elseif phase=='rollbackReady' then
-  if stopped and u.previous then place(u,port,'rollback',u.previous,now)
+  if stopped and u.previous then begin(u,port,'rollback',u.previous,now,stopped)
   else u.phase='idle'; u.serial=u.serial+1; event(u,'INFO','mise a jour: retour arriere annule (pilote reparti)') end
  elseif phase=='checking' and now-u.askedAt>M.checkTimeout then
   u.gen=u.gen+1; fail(u,'network',0,'pas de reponse de GitHub en '..M.checkTimeout..' s')

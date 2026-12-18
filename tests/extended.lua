@@ -1096,7 +1096,13 @@ tests.SAFETY_CAR_CYCLE=function()
  f.cars[5].pit=false; f.cars[5].inPitBox=false; F.place(f,5,at*f.length,120); F.tick(e,f,1)
  assert(e.incidents.safetyPhase=='out' and e.commands[5].place<0 and e.incidents.safetyLeft and not e.commands[5].scPark,'placed: on track, no more position command')
  F.place(f,5,1000,120); F.tick(e,f,0.1)
- assert(math.abs(e.commands[2].yellowLimit-160)<1e-6,'then safety car pace plus catch-up')
+ -- Décision du pilote du 15 déc. (LOCK_SC_CATCH_UNKNOWN_PACE_210 ; tests alignés le 16 déc. avec son accord) : allure
+ -- propre inconnue et aucune voiture à portée devant : pas de plafond de rattrapage ; allure connue : plafond fini.
+ assert((e.commands[2].yellowLimit or math.huge)>=C.K.unlimitedSpeed,'pace unknown, far behind: no catch-up limit ('..tostring(e.commands[2].yellowLimit)..')')
+ do local s=e.states[2]; for b=1,#s.pace do s.pace[b]=200/3.6 end; s.paceCount=400 end
+ F.tick(e,f,0.1)
+ local lim=e.commands[2].yellowLimit
+ assert(lim and lim>120 and lim<C.K.unlimitedSpeed,'then, pace known: safety car pace plus catch-up ('..tostring(lim)..')')
  F.place(f,3,20,150); e.states[2].nextPerception=0; F.tick(e,f,4)
  assert(e.commands[2].yellowLimit>=150-1e-6 and e.commands[2].yellowLimit<=150+(20-4.4-C.K.queueKeep)*C.K.queueClose+1e-6,'queue: never faster than the car ahead, beyond a slight closing')
  F.place(f,4,5000,150)
@@ -3712,6 +3718,13 @@ tests.START_LANE_HOLD=function()
  -- Affinage 2.0.2 d : avec « Premier tour attentif », deux files tenues au plus K.startFilesMax s sans freinage.
  F.tick(e2,f2,math.max(e2.run.startDelay+e2.run.startRelax,C.K.startFilesMax)+1,true)
  assert(e2.states[2].lane==0 and not e2.states[2].laneActive,'released at the end of the start window')
+ -- 2.1.0 (mutation « ligne gardée après le départ » survivante : départ arrêté, la ligne est aussi rendue par la
+ -- recherche du déboîtement, 2.1.0u) : départ lancé, la fin de la fenêtre rend la ligne par sa propre règle.
+ local e4,f4=grid(1)
+ f4.started=true; for i=2,5 do F.place(f4,i,f4.cars[i].z,120,f4.cars[i].x) end
+ local t=0; local stop=math.max(e4.run.startDelay+e4.run.startRelax,C.K.startFilesMax)+1
+ while t<stop do e4.launchStanding=false; F.tick(e4,f4,0.5,true); t=t+0.5 end
+ assert(e4.launchStanding==false and e4.states[2].lane==0 and not e4.states[2].laneActive,'rolling start: released at the end of the start window')
 end
 -- Beta 1.9 : préréglage personnel enregistré avant la Beta 1.8 (révision 4) : delta assoupli et maintien de ligne de
 -- la course, comme les profils enregistrés ; un réglage du pilote est gardé.
@@ -4374,7 +4387,7 @@ tests.WEEKEND_SWITCHES=function()
  local fresh={}; for _,x in ipairs(C.profiles) do fresh[x]=C.validate(x,C.defaults(x)) end
  C.weekendSwitch(fresh,'safetyCarEscalation',true)
  assert(fresh.C.configured and fresh.C.section_blue and fresh.C.safetyCarEscalation,'recommended preset applied first')
- local expected={base={0,true},F1={1,true},F1_2026={1,true},GT={1,true},Endurance={0,true}}
+ local expected={base={0,true},F1={1,true},F1_2026={1,true},GT={1,true},Endurance={0,true},F1_1950={0,false},F1_1993={0,true},F1_2007={1,true},F1_2010={1,true},F1_2027={1,true}}
  for _,name in ipairs(C.ruleCategories) do
   local v=expected[name]; C.applyRules(name,profiles)
   for _,x in ipairs(C.ruleProfiles) do assert(profiles[x].mandatoryStops==v[1] and profiles[x].safetyCarEscalation==v[2],name..' '..x) end
@@ -4393,7 +4406,9 @@ tests.MIGRATION_SAFETY_CAR=function()
  end
  for _,category in ipairs(C.ruleCategories) do
   local profiles=stored(category)
-  for _,x in ipairs(C.ruleProfiles) do assert(profiles[x].safetyCarEscalation and C.ruleCategory(x,profiles[x])==category,category..' '..x..': safety car on, rules recognised') end
+  -- Époques F1 sans voiture de sécurité (14 déc. 2026) : jeu reconnu sans l'interrupteur, comme dans l'onglet.
+  local skip=C.rulePresets[category].safetyCarEscalation==false and C.switchKeys or nil
+  for _,x in ipairs(C.ruleProfiles) do assert(profiles[x].safetyCarEscalation and C.ruleCategory(x,profiles[x],skip)==category,category..' '..x..': safety car on, rules recognised') end
   assert(not profiles.J.safetyCarEscalation and not profiles.H.safetyCarEscalation,'track day and hotlap untouched')
  end
  local custom=stored('F1',9,function(p) p.mandatoryStops=2 end)
@@ -4858,6 +4873,13 @@ tests.START_LAUNCH_FLAT_OUT=function()
  local c0=scene(true,60,0)
  local c1,b1=scene(true,12,0)
  assert(math.abs(c1-c0)<1e-6 and b1==0,'launch: close behind at the same speed, no follow caution ('..c1..' vs '..c0..')')
+ -- 2.0.9 (mutations) : même règle sans K.raceNoLift (côté libre) : l'exemption du lancement tient seule.
+ do
+  local keep=C.K.raceNoLift; C.K.raceNoLift=false
+  local okA,a0=pcall(scene,true,60,0); local okB,a1=pcall(scene,true,12,0)
+  C.K.raceNoLift=keep; assert(okA,a0); assert(okB,a1)
+  assert(math.abs(a1-a0)<1e-6,'launch without the side-open rule: no follow caution ('..a1..' vs '..a0..')')
+ end
  -- Affinage 1.63 w3 (Monza, session 3) : en course, aligné dans le sillage à la même allure loin du freinage, le suiveur
  -- se rapproche (LOCK_CLOSE_IN_TOW_163) ; la prudence de suivi d'après le départ est vérifiée sans cette règle.
  C.K.closeInEnabled=false
@@ -6560,6 +6582,14 @@ for name,test in pairs(require('tests/review2081d')) do assert(tests[name]==nil,
 for name,test in pairs(require('tests/review2081e')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.8.1 d (relecture adversariale du 8 décembre au soir ; décisions du pilote du même jour)
 for name,test in pairs(require('tests/review210a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 a (réglages pilote par pilote, décisions du pilote du 9 décembre)
 for name,test in pairs(require('tests/review209')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.9 (relecture avant publication, aucune image figée)
+for name,test in pairs(require('tests/review2091')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.0.9.1 (copie étalée de la mise à jour)
+for name,test in pairs(require('tests/review210')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 (cahier des charges du 14 décembre)
+for name,test in pairs(require('tests/review210wb')) do assert(tests[name]==nil,name); tests[name]=test end -- relecture du 14 décembre : tests du câblage (stratégie, stands, météo, incidents, moteur, réglages)
+for name,test in pairs(require('tests/review210q')) do assert(tests[name]==nil,name); tests[name]=test end -- 14 décembre : gommes de qualification interdites aux IA en course
+for name,test in pairs(require('tests/review210g')) do assert(tests[name]==nil,name); tests[name]=test end -- 15 décembre : grip par pilote, bilan par pilote
+for name,test in pairs(require('tests/review210p')) do assert(tests[name]==nil,name); tests[name]=test end -- 15 décembre : plan des arrêts publié pour SpotterEngineer (contrat Plan.v1)
+for name,test in pairs(require('tests/review210wa')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 (relecture du 14 décembre : tests du câblage de la conduite)
+for name,test in pairs(require('tests/review210s')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 (qualifications à Spa du 17 décembre : tour de rentrée abaissé, vrai lever de pied en ligne droite de la voiture qui cède ; décision du pilote du même jour)
 for name,test in pairs(require('tests/review202h')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 2.0.2 h (joueur hors piste ou lent : doublé)
 for name,test in pairs(require('tests/review164i1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 i1 (fenêtre ouverte en jeu)
 for name,test in pairs(require('tests/review164h1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 h1 (overlay par bureau)

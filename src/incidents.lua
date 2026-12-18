@@ -43,6 +43,7 @@ local function rescueClear(r)
  r.placeSince=-math.huge; r.seenAt=-math.huge; r.target=-1; r.serial=(r.serial or 0)%K.counterMax+1; r.laps=-1
 end
 local function clearCar(c)
+ c.onsetAt=nil; c.onsetOn=false -- 2.0.9.1 : début de dérive oublié avec l'incident
  c.incident=false; c.dismissed=false; c.parked=false; c.since=0; c.spline=0; c.onTrack=false; c.clearedAt=-math.huge; c.wrong=0; c.spin=0; c.contact=false; c.lastSpline=-1; c.calm=0
  c.still=0; c.halt=0; c.moved=false; c.fresh=true; c.slow=0; c.counted=false; c.lastCrash=-math.huge; c.window=0; c.windowStart=-math.huge; c.crashAt=-math.huge; c.holding=false; c.crawl=false; c.holdUntil=0; c.holdMax=0; c.announced=false
  c.restart=false; c.restartLast=0; c.stuckFor=0; c.anchorX=math.huge; c.anchorZ=math.huge
@@ -192,7 +193,7 @@ function M.rebase(t,amount)
   -- Relecture 2.0.4 (B1) : reprise d'une IA accidentée (prochain essai, début), place derrière la voiture de sécurité et
   -- ouverture de la zone jaune décalées aussi : sans cela, après K.timeWrap s, une IA en cours de reprise attendait 24 h.
   -- 2.0.5 c (relecture) : fin du burnout en cours (burnUntil, 2.0.4) décalée aussi.
-  for _,key in ipairs({'since','clearedAt','windowStart','crashAt','wreckAt','holdUntil','holdMax','lastCrash','holdStart','abortHoldAt','rejoinNext','rejoinSince','scPassedAt','zoneOpenAt','burnUntil'}) do if U.finite(c[key]) then c[key]=c[key]-amount end end
+  for _,key in ipairs({'since','clearedAt','windowStart','crashAt','wreckAt','holdUntil','holdMax','lastCrash','holdStart','abortHoldAt','rejoinNext','rejoinSince','scPassedAt','zoneOpenAt','burnUntil','onsetAt'}) do if U.finite(c[key]) then c[key]=c[key]-amount end end
   if U.finite(c.zoneDoubleAt) then c.zoneDoubleAt=c.zoneDoubleAt-amount end; if U.finite(c.zoneSingleAt) then c.zoneSingleAt=c.zoneSingleAt-amount end
   -- 2.0.6 (passe 31) : heure du verdict d'une IA hors d'état de rouler décalée aussi (borne du dépannage).
   if U.finite(c.unfitAt) then c.unfitAt=c.unfitAt-amount end
@@ -723,7 +724,7 @@ local function free(t,frame,spline)
  return -1
 end
 local function toPlace(t,now)
- t.scLeadAnnounced=false
+ t.scLeadAnnounced=false; t.scLeadAt=nil
  t.safetyPhase='place'; t.safetySince=now; t.safetyLeft=false; t.safetyPlaceSince=-math.huge; t.safetyTarget=-1; t.firstOut=0
  t.unlapTried=false -- Beta 1.64 (lot 5) : un dédoublement au plus par déploiement
  t.placeSerial=(t.placeSerial or 0)%K.counterMax+1; t.placeToken='sc'..t.placeSerial
@@ -733,7 +734,7 @@ end
 -- sa vue) si elle ne quitte pas son emplacement en K.scLeaveMax s, ou la voie des stands en K.scLaneMax s.
 local function toExit(t,now)
  t.safetyPhase='exit'; t.safetySince=now; t.safetyLeft=false; t.exitLeftAt=-math.huge; t.safetyPlaceSince=-math.huge
- t.safetyTarget=-1; t.firstOut=0; t.scLeadAnnounced=false; t.exitLogAt=-math.huge
+ t.safetyTarget=-1; t.firstOut=0; t.scLeadAnnounced=false; t.scLeadAt=nil; t.exitLogAt=-math.huge
  t.unlapTried=false -- Beta 1.64 (lot 5) : un dédoublement au plus par déploiement
 end
 -- Point de la piste (spline) en vue du joueur : moins de K.scHideAhead m devant lui ou K.scHideBehind m derrière, joueur
@@ -783,14 +784,16 @@ local function train(t,frame,ref,length,lead,p)
    total=total+1; c.trainD=((ref-b.spline)*length+lead)%length-lead
   end
  end
- local edge,count=0,0
+ local edge,count,last=0,0,0
  while true do
   local best,bj=math.huge,0
   for j=1,frame.count do local c=t.cars[j]; if c.trainD and not c.inTrain and c.trainD<best then best=c.trainD; bj=j end end
-  if bj==0 or best-edge>K.scBunchGap then break end
-  t.cars[bj].inTrain=true; edge=max(edge,best); count=count+1
+  -- 2.1.0 (décision du pilote du 15 décembre, Melbourne : file étirée, coupure inconnue) : voiture juste après la
+  -- coupure (cut), son écart à la voiture devant (gap) et la dernière voiture de la file (last ; 0 : la voiture de
+  -- sécurité), pour le journal seulement.
+  if bj==0 or best-edge>K.scBunchGap then return count,total,bj,bj>0 and best-edge or 0,last end
+  t.cars[bj].inTrain=true; edge=max(edge,best); count=count+1; last=bj
  end
- return count,total
 end
 -- Annonce « voiture de sécurité en piste » (pont des apps compagnes) : valeur = indice AC (0) de la voiture juste
 -- derrière elle (-1 si aucune), extra = écart en m (-1 si aucune).
@@ -1153,6 +1156,12 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
   -- pas), ne revient pas en piste et ne rentre pas aux stands.
   if c.stuckFor==0 or (c.backOn or 0)>K.offClearBack or a.pit or not a.valid then c.parked=false end
   if c.still==0 then c.hotspotFed=false; c.dangerFed=false end
+  -- 2.0.9.1 (course du pilote du 11 décembre : zone posée là où la voiture s'arrête, 70 à 200 m après l'endroit où elle a
+  -- perdu l'arrière, plafond en plein virage) : début de la dérive (glissement d'au moins K.onsetDeg degrés au-delà de
+  -- K.onsetKmh km/h, une fois par épisode), relu pour placer le point difficile (M.onsetSpot).
+  local slipping=a.valid and not a.pit and (a.kmh or 0)>=K.onsetKmh and U.number(a.slip,0,180,0)>=K.onsetDeg
+  if slipping and not c.onsetOn and not c.incident then c.onsetSpline=a.spline; c.onsetAt=now end
+  c.onsetOn=slipping
   if incident and not c.incident then
    c.since=now; c.announced=false; c.offNoted=false
    if not c.dismissed then
@@ -1165,9 +1174,16 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
      a.offtrack and 'hors piste' or 'en piste',a.spline*frame.length,a.kmh,a.name,lat and string.format('%.1f',lat) or '?'),i)
     -- Correctif 1.63 (Suzuka, 13 novembre : carnage du premier tour au même virage) : départ, premier tour et relance
     -- comptés aussi, seulement pour les zones dangereuses gardées par circuit (aucun point difficile armé là).
-    if t.hotspotPause then if not c.dangerFed then c.dangerFed=true; M.hotspotNote(t,a.spline,frame.length,now,i,true) end
+    -- 2.0.9.1 : lieu retenu pour les zones dangereuses : début de la dérive s'il est récent et derrière (M.onsetSpot).
+    -- Relecture du 14 décembre : seulement pour un tête-à-queue ou un incident isolé : une voiture qui fait un écart puis
+    -- s'arrête derrière un accident encore en cours (M.behindIncident : chaîne comptée ou non, départ compris) garde
+    -- l'endroit où elle est.
+    local chain=chainOf(t,frame,i,a.spline,now)
+    local spot=(c.spun or not M.behindIncident(t,frame,i,a.spline,now)) and M.onsetSpot(t,c,a,frame.length,now,i) or a.spline
+    local cls=t.classes==2 and t.classStates and t.classStates[i] and t.classStates[i].class or nil
+    if t.hotspotPause then if not c.dangerFed then c.dangerFed=true; M.hotspotNote(t,spot,frame.length,now,i,true) end
     -- 2.0.6 (passe 25) : voiture arrêtée ou en tête-à-queue derrière un accident encore en cours : même chaîne.
-    elseif not c.hotspotFed then c.hotspotFed=true; c.chainId=M.hotspotNote(t,a.spline,frame.length,now,i,false,chainOf(t,frame,i,a.spline,now)) end
+    elseif not c.hotspotFed then c.hotspotFed=true; c.chainId=M.hotspotNote(t,spot,frame.length,now,i,false,chain,cls) end
     -- Beta 1.63 : accident pour le carnage : tête-à-queue, arrêt hors piste ou avec des dégâts ; jamais une voiture
     -- intacte arrêtée en piste dans la file derrière un accident (un freinage brusque dans la file y ressemble à un choc).
     local hurt=(a.damageSuspension or 0)>=K.slowPitSuspension or (a.damageBody or 0)>=K.slowPitBody
@@ -1432,6 +1448,11 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
  -- Beta 1.64 (lot 5) : arrivée neutralisée : accrochée au dernier tour, puis tenue seule (aucun nouvel incident, aucun
  -- vert, aucune levée au délai) jusqu'au passage de la file.
  finalLatch(t,frame,now,p,profile)
+ -- 2.1.0 (décision du pilote du 14 décembre, course de Spa : voiture de sécurité appelée au premier tour, IA dépannée
+ -- en 3 s, neutralisation levée 30 s plus tard sans qu'elle soit sortie) : appelée et présente, elle sort toujours ; la
+ -- neutralisation tient pendant l'appel (au plus K.scCallMaxWait s), puis son minimum en piste (K.scMinOut) ; levée
+ -- avant sa sortie seulement si les règles changent ou au délai maximal.
+ local scWait=K.scAlwaysOut and t.neutral and t.neutralMode=='sc' and t.safetyPhase=='call' and (t.safety or 0)>0
  if t.scFinal and t.neutral then finalStep(t,frame,now,p)
  elseif mode~='local' and major and not t.red and not (t.neutral and now-t.neutralSince>=K.neutralMax) then
   if not t.neutral then
@@ -1474,10 +1495,14 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
   if t.safetyPhase=='out' and t.safetyLeft and (now>=t.neutralUntil and now-t.safetySince>=K.scMinOut or now-t.neutralSince>=K.neutralMax) then
    -- Beta 1.60 : elle ne rentre qu'une fois le peloton regroupé derrière elle (au plus K.scBunchLaps tour(s) à
    -- K.scNominalKmh d'attente : une voiture qui se traîne ne la retient pas indéfiniment).
-   local inTrain,total=0,0
+   local inTrain,total,cut,cutGap,last=0,0,0,0,0
    local known=car.valid and not car.pit and car.splineValid and frame.length>0
-   if known then inTrain,total=train(t,frame,car.spline,frame.length,0,p) end
+   if known then inTrain,total,cut,cutGap,last=train(t,frame,car.spline,frame.length,0,p) end
    local late=now-t.safetySince>=K.scMinOut+min(K.scBunchMax,K.scBunchLaps*frame.length/(K.scNominalKmh/3.6)) or now-t.neutralSince>=K.neutralMax
+   -- 2.1.0 (décision du pilote du 15 décembre) : toujours sortie, elle rentre au plus un tour (à K.scNominalKmh) après
+   -- avoir la file derrière elle, peloton regroupé ou non.
+   -- Tour de relance d'un drapeau rouge : sa propre règle (plus bas, LOCK_RELAUNCH_SC_IN_206), jamais celle-ci.
+   if K.scAlwaysOut and not relaunch and t.scLeadAt and frame.length>0 and now-t.scLeadAt>=frame.length/(K.scNominalKmh/3.6) then late=true end
    -- 2.0.6 w (passe 21, course du 26 novembre : relance sous voiture de sécurité, file jamais regroupée, arrivée derrière
    -- elle ; décision du pilote du 26 novembre) : tour de relance d'un drapeau rouge : elle rentre un tour (à
    -- K.scNominalKmh) après la fin de la sortie des stands (t.releaseDoneAt, releaseDone), file formée ou non.
@@ -1485,7 +1510,14 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
    if not known or inTrain>=total or late then
     -- Beta 1.64 (lot 5) : file formée, attardées dans la file : dédoublement d'abord, rentrée à la fin du tour suivant.
     if not unlapHold(t,frame,now,p,profile,car,inTrain,total,late) then
-    if known and inTrain<total then note(t,'INFO',string.format('voiture de securite: peloton non regroupe (%d / %d dans la file), rentre apres %.0f s',inTrain,total,now-t.safetySince),t.safety) end
+    if known and inTrain<total then note(t,'INFO',string.format('voiture de securite: peloton non regroupe (%d / %d dans la file), rentre apres %.0f s',inTrain,total,now-t.safetySince),t.safety)
+     -- 2.1.0 (décision du pilote du 15 décembre) : diagnostic de la coupure, journal seulement.
+     if cut>0 and last>0 then note(t,'INFO',string.format('voiture de securite: file coupee devant %s, a %.0f m de %s (voiture de securite a %.0f km/h)',frame.cars[cut].name,cutGap,frame.cars[last].name,car.kmh or 0),cut)
+     elseif cut>0 then note(t,'INFO',string.format('voiture de securite: file coupee juste derriere elle, %s a %.0f m (voiture de securite a %.0f km/h)',frame.cars[cut].name,cutGap,car.kmh or 0),cut) end
+     -- 2.1.0 (décision du pilote du 15 décembre, Nürburgring : coupure à 297 m inexpliquée) : vitesses et limite de l'app
+     -- de la voiture coupée, notées par le moteur (src/engine.lua) après cette mise à jour.
+     if cut>0 then t.queueCut={cut=cut,front=last>0 and last or t.safety} end
+    end
     t.safetyPhase='in'; t.safetySince=now; note(t,'INFO','voiture de securite: rentre ce tour',t.safety); if p.yellowMessage then message(t,'scIn') end
     end
    end
@@ -1509,8 +1541,16 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
     -- une voiture ailleurs sur le circuit court aussitôt (avant : jusqu'à un tour entier sans dépassement ni drapeau
     -- bleu, le meneur bloqué derrière une attardée).
     local ref=car.valid and car.splineValid and car.spline or t.safetyLastSpline
+    -- 2.1.0 (décision du pilote du 15 décembre, Melbourne : entrée des stands manquée à 222 km/h, loin devant la file,
+    -- les 16 voitures libres de doubler aussitôt) : elle n'est pas aux stands : file comptée depuis la première voiture
+    -- derrière elle (tête de la file), jamais depuis elle.
+    local head=0
+    if not car.pit and car.valid and car.splineValid and frame.length>0 then
+     local who,near=queueHead(t,frame,car,frame.length)
+     if who>0 then head=who; ref=frame.cars[who].spline; note(t,'INFO',string.format('reprise: file comptee depuis %s, voiture de securite a %.0f m devant',frame.cars[who].name,near),who) end
+    end
     if t.restart and ref and ref>=0 and frame.length>0 then
-     train(t,frame,ref,frame.length,K.scBunchGap,p)
+     train(t,frame,ref,frame.length,head>0 and 0 or K.scBunchGap,p)
      local freed,any=0,false
      for j=1,frame.count do local c=t.cars[j]; if c.restart and not c.inTrain then c.restart=false; freed=freed+1 end; any=any or c.restart end
      t.restart=any
@@ -1518,7 +1558,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
     end
    end
   end
- elseif t.neutral and (not relaunch and (mode=='local' or mode~=t.neutralMode) or (formLap and lapDone or not formLap and now>=t.neutralUntil) or now-t.neutralSince>=K.neutralMax) then
+ elseif t.neutral and (not relaunch and (mode=='local' or mode~=t.neutralMode) or not scWait and (formLap and lapDone or not formLap and now>=t.neutralUntil) or now-t.neutralSince>=K.neutralMax) then
   local forced=now-t.neutralSince>=K.neutralMax or not relaunch and (mode=='local' or mode~=t.neutralMode)
   -- Fin de VSC (F1) : « VSC ENDING », drapeau vert quelques secondes plus tard, delta toujours jugé ; levée immédiate
   -- si les règles changent ou au délai maximal.
@@ -1676,7 +1716,9 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
  -- de K.scExitLead s (au plus K.scCallMaxWait s d'appel) ; jonction inconnue, après le temps d'appel.
  local length=frame.length
  if t.neutral and t.safetyPhase=='call' and now-t.safetySince>=K.scCallTime then
-  local go=t.junction<0 or length<=0 or now-t.safetySince>=K.scCallMaxWait
+  -- 2.1.0 (décision du pilote du 15 décembre, course de Spa : 90 s d'attente, sortie 2,6 km devant le meneur, 12 min de
+  -- neutralisation) : toujours sortie, elle sort après le temps d'appel sans attendre le meneur.
+  local go=K.scAlwaysOut or t.junction<0 or length<=0 or now-t.safetySince>=K.scCallMaxWait
   if not go then
    local ref=leaderOf(t,frame)
    if ref==0 then go=true
@@ -1802,7 +1844,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
    t.safetySlow=near>(t.scWasSlow and K.scFreeGap or K.scLeadGap); t.scHead=who
    -- Beta 1.50 : file formée derrière elle (première voiture à moins de K.scLeadGap m) : notée et annoncée une fois.
    if not t.safetySlow and who>0 and not t.scLeadAnnounced then
-    t.scLeadAnnounced=true; note(t,'INFO',string.format('voiture de securite: en tete de la file (%s a %.0f m)',frame.cars[who].name,near),t.safety)
+    t.scLeadAnnounced=true; t.scLeadAt=now; note(t,'INFO',string.format('voiture de securite: en tete de la file (%s a %.0f m)',frame.cars[who].name,near),t.safety)
     if p.yellowMessage then message(t,'scLeading',who-1,near) end
    end
   end
@@ -2106,6 +2148,18 @@ function M.cap(t,frame,i,p,d,states,margin)
    -- Relecture : rattrapage inconnu relatif à elle (son allure plus K.scCatchUp), jamais sous l'ancienne limite fixe.
    local scKmh=t.safety>0 and frame.cars[t.safety].valid and frame.cars[t.safety].kmh or 0
    local catch=known and Delta.reference(d,states,i,b,multi,K.scCatchPct,0)*slow or max(K.scNominalKmh,scKmh)+K.scCatchUp
+   -- 2.1.0 (décision du pilote du 15 décembre, Imola : voiture de sécurité au premier tour, allures encore inconnues,
+   -- Ralf Schumacher à 602 m de la file tenu à 160 km/h pendant qu'elle roule sans limite) : allure inconnue et aucune
+   -- voiture à moins de K.scWatch m devant : aucune limite (son allure de course) ; plus près, la file (directeur) et la
+   -- garde derrière elle, comme avant ; les zones jaunes restent limitées.
+   if not known and a.splineValid and length>0 then
+    local near=math.huge
+    for j=1,frame.count do
+     local o=frame.cars[j]
+     if j~=i and o.valid and not o.pit and o.splineValid then local dd=U.spline(o.spline-a.spline)*length; if dd>0 and dd<near then near=dd end end
+    end
+    if near>K.scWatch then catch=K.unlimitedSpeed end
+   end
    local g=scGuard(t,frame,i,a,K.unlimitedSpeed,p)
    target=g<K.unlimitedSpeed and (known and min(g,catch) or g) or catch
    -- Beta 1.64 (lot 5) : autorisée à se dédoubler : son allure de rattrapage, sans garde de la voiture de sécurité.
@@ -2277,8 +2331,35 @@ chainOf=function(t,frame,i,spline,now)
  return nil
 end
 M.chainOfTest=chainOf
+-- Relecture du 14 décembre : une autre voiture est encore dans un incident commencé depuis au plus K.hotspotChainTime s à
+-- moins de K.hotspotMeters m de là (comme chainOf, que sa chaîne soit comptée ou non : départ, premier tour, relance).
+function M.behindIncident(t,frame,i,spline,now)
+ for j=1,frame.count do
+  local c=t.cars[j]
+  if j~=i and c.incident and now-c.since<=math.max(K.hotspotChainTime or 0,0) and gapMeters(c.spline,spline,frame.length)<=K.hotspotMeters then return true end
+ end
+ return false
+end
+-- 2.0.9.1 : endroit d'un incident retenu pour les zones dangereuses : le début de la dérive de la voiture (c.onsetSpline)
+-- s'il date d'au plus K.onsetRecent s et se trouve de K.onsetMinBack à K.onsetMaxBack m derrière elle ; sinon l'endroit
+-- où elle est. Une ligne au journal quand le début de la dérive est retenu.
+function M.onsetSpot(t,c,a,length,now,i)
+ if not K.onsetZones or length<=0 or not c.onsetAt or now-c.onsetAt>K.onsetRecent then return a.spline end
+ local back=U.spline(a.spline-c.onsetSpline)*length
+ if back<K.onsetMinBack or back>K.onsetMaxBack then return a.spline end
+ note(t,'INFO',string.format('incident: lieu retenu pour les zones %.0f m (debut de la derive, %.0f m avant)',c.onsetSpline*length,back),i)
+ return c.onsetSpline
+end
 -- 2.0.6 (passe 25) : chain, chaîne de l'incident (nil : une chaîne à lui) ; rend la chaîne notée (nil en pause).
-function M.hotspotNote(t,spline,length,now,index,paused,chain)
+-- 2.0.9.1 (décision du pilote du 11 décembre) : cls, classe de la voiture en course multi-classe (nil sinon) : en plus de
+-- la règle de toujours (K.hotspotCount voitures, toutes classes), K.hotspotClassCount voitures d'une même classe arment un
+-- point difficile pour cette classe seule (spot.class), relevé d'un niveau (K.classDangerPct) à chaque nouvel incident de
+-- cette classe ; jamais gardé pour le circuit. Sans classe : exactement la règle d'avant.
+-- Relecture du 14 décembre : une fois ce point armé, les incidents de cette classe au même endroit ne comptent plus que
+-- pour lui (décision du pilote : les autres classes ne sont pas ralenties) ; niveau relevé seulement par un incident
+-- d'une autre chaîne (jamais par les voitures arrêtées derrière le même accident) ; points par classe comptés à part
+-- des points de toutes classes (K.hotspotMax et part du tour pour chacun).
+function M.hotspotNote(t,spline,length,now,index,paused,chain,cls)
  if length<=0 then return end
  -- Départ, premier tour, relance : liste à part (le comptage des points difficiles reste celui d'avant) ; au moins
  -- K.hotspotCount voitures distinctes à moins de K.hotspotMeters m en K.hotspotWindow s : zone gardée pour le circuit
@@ -2298,10 +2379,21 @@ function M.hotspotNote(t,spline,length,now,index,paused,chain)
   return
  end
  local k=t.recentN%K.hotspotRecent+1; t.recentN=t.recentN+1
- local r=t.recent[k]; r.spline=spline; r.at=now; r.index=index or -k; r.chain=chain or t.recentN
+ local r=t.recent[k]; r.spline=spline; r.at=now; r.index=index or -k; r.chain=chain or t.recentN; r.class=cls; r.absorbed=false
  for h=1,t.hotspotN do
   local spot=t.hotspots[h]
-  if gapMeters(spot.spline,spline,length)<=K.hotspotMeters then
+  if spot.class and gapMeters(spot.spline,spline,length)<=K.hotspotMeters then
+   -- Point d'une classe : seuls les incidents de cette classe le relèvent ; ceux d'une autre classe sont jugés plus bas.
+   if spot.class==cls then
+    spot.at=now; r.absorbed=true -- tour 2 : pris par le point de sa classe, jamais compté par la règle de toutes classes
+    if r.chain~=spot.lastChain and spot.level<#K.classDangerPct then
+     spot.lastChain=r.chain
+     spot.level=spot.level+1
+     note(t,'INFO',string.format('zone dangereuse relevee pour la classe %d: %.0f m, vitesse plafonnee a -%.0f %% de son allure',cls,spot.spline*length,K.classDangerPct[spot.level]*100),-1)
+    end
+    return r.chain
+   end
+  elseif not spot.class and gapMeters(spot.spline,spline,length)<=K.hotspotMeters then
    spot.at=now
    -- Beta 1.63 : zone dangereuse relevée d'un cran après DK.dangerRaise nouveaux incidents tout près (une ligne).
    spot.hits=(spot.hits or 0)+1
@@ -2317,23 +2409,52 @@ function M.hotspotNote(t,spline,length,now,index,paused,chain)
  -- 2.0.6 (passe 25) : et chaînes distinctes (les voitures arrêtées derrière un même accident comptent une fois).
  local count=0; local seen=t.hotspotSeen; for key in pairs(seen) do seen[key]=nil end
  local chains=t.hotspotChains or {}; t.hotspotChains=chains; for key in pairs(chains) do chains[key]=nil end
- for j=1,K.hotspotRecent do local q=t.recent[j]; if now-q.at<=K.hotspotWindow and gapMeters(q.spline,spline,length)<=K.hotspotMeters and not seen[q.index] then seen[q.index]=true; local ch=q.chain or -j; if not chains[ch] then chains[ch]=true; count=count+1 end end end
- if count<K.hotspotCount or t.hotspotN>=K.hotspotMax or (t.hotspotN+1)*2*K.hotspotMeters>K.hotspotLengthShare*length then return r.chain end
+ for j=1,K.hotspotRecent do local q=t.recent[j]; if not q.absorbed and now-q.at<=K.hotspotWindow and gapMeters(q.spline,spline,length)<=K.hotspotMeters and not seen[q.index] then seen[q.index]=true; local ch=q.chain or -j; if not chains[ch] then chains[ch]=true; count=count+1 end end end
+ if count<K.hotspotCount then return M.classSpot(t,spline,length,now,cls,r.chain) end
+ local plain=M.spotCount(t,false)
+ if plain>=K.hotspotMax or (plain+1)*2*K.hotspotMeters>K.hotspotLengthShare*length then return r.chain end
  -- 2.0.6 (passe 25) : ni point difficile ni zone dangereuse là où les IA sont à fond.
  if flatSpot(t,spline,length,K.hotspotMeters) then return r.chain end
  t.hotspotN=t.hotspotN+1
  local spot=t.hotspots[t.hotspotN]; if not spot then spot={}; t.hotspots[t.hotspotN]=spot end
- spot.spline=spline; spot.at=now; spot.level=1; spot.hits=0
+ spot.spline=spline; spot.at=now; spot.level=1; spot.hits=0; spot.class=nil; spot.lastChain=nil
  t.hotspotArmedN=(t.hotspotArmedN or 0)+1; t.hotspotArmedAt=spline -- Beta 1.61 : lu par src/zonelearn.lua
  note(t,'INFO',string.format('point difficile: %.0f m (%d incidents en %.0f s au plus), prudence accrue pour les IA, aucun depassement commence',spline*length,count,K.hotspotWindow),-1)
  note(t,'INFO',string.format('zone dangereuse: %.0f m, vitesse des IA plafonnee a -%.0f %% de leur allure de %.0f m avant a %.0f m apres',spline*length,DK.dangerPct[1]*100,DK.dangerBefore,K.hotspotMeters),-1)
  dangerEvent(t,spline,1)
  return r.chain
 end
+-- 2.0.9.1 : point difficile d'une classe (voir M.hotspotNote) : K.hotspotClassCount voitures (chaînes) distinctes de la
+-- classe cls à moins de K.hotspotMeters m en K.hotspotWindow s. Rend la chaîne.
+-- Points armés : par classe (classOnly) ou de toutes classes.
+function M.spotCount(t,classOnly)
+ local n=0
+ for h=1,t.hotspotN do if (t.hotspots[h].class~=nil)==classOnly then n=n+1 end end
+ return n
+end
+function M.classSpot(t,spline,length,now,cls,chain)
+ if not cls or (K.hotspotClassCount or 0)<=0 then return chain end
+ for h=1,t.hotspotN do local spot=t.hotspots[h]; if spot.class==cls and gapMeters(spot.spline,spline,length)<=K.hotspotMeters then return chain end end
+ local count=0; local seen=t.hotspotSeen; for key in pairs(seen) do seen[key]=nil end
+ local chains=t.hotspotChains; for key in pairs(chains) do chains[key]=nil end
+ for j=1,K.hotspotRecent do local q=t.recent[j]; if q.class==cls and now-q.at<=K.hotspotWindow and gapMeters(q.spline,spline,length)<=K.hotspotMeters and not seen[q.index] then seen[q.index]=true; local cq=q.chain or -j; if not chains[cq] then chains[cq]=true; count=count+1 end end end
+ local own=M.spotCount(t,true)
+ if count<K.hotspotClassCount or own>=K.hotspotMax or (own+1)*2*K.hotspotMeters>K.hotspotLengthShare*length then return chain end
+ if flatSpot(t,spline,length,K.hotspotMeters) then return chain end
+ t.hotspotN=t.hotspotN+1
+ local spot=t.hotspots[t.hotspotN]; if not spot then spot={}; t.hotspots[t.hotspotN]=spot end
+ spot.spline=spline; spot.at=now; spot.level=1; spot.hits=0; spot.class=cls; spot.lastChain=chain
+ -- Tour 3 : les incidents de cette classe qui l'arment sont pris par lui : jamais comptés ensuite par la règle de toutes classes.
+ for j=1,K.hotspotRecent do local q=t.recent[j]; if q.class==cls and gapMeters(q.spline,spline,length)<=K.hotspotMeters then q.absorbed=true end end
+ note(t,'INFO',string.format('point difficile pour la classe %d: %.0f m (%d incidents en %.0f s au plus), prudence accrue pour cette classe, aucun depassement commence',cls,spline*length,count,K.hotspotWindow),-1)
+ note(t,'INFO',string.format('zone dangereuse pour la classe %d: %.0f m, vitesse plafonnee a -%.0f %% de son allure de %.0f m avant a %.0f m apres',cls,spline*length,K.classDangerPct[1]*100,DK.dangerBefore,K.hotspotMeters),-1)
+ return chain
+end
 -- Beta 1.63 : part de vitesse retirée à l'endroit spline (0 : hors de toute zone dangereuse). Zone d'un point difficile
 -- encore armé : de DK.dangerBefore m avant lui (dans le sens de la piste) à K.hotspotMeters m après ; un point gardé
 -- par circuit (zone « prudence », src/zones.lua) vaut le premier niveau. Les points oubliés sont retirés par nearHotspot.
-function M.dangerCut(t,spline,length,now,keptZone)
+-- 2.0.9.1 : cls, classe de la voiture (course multi-classe ; nil sinon) : les points d'une classe ne valent que pour elle.
+function M.dangerCut(t,spline,length,now,keptZone,cls)
  local cut=keptZone and DK.dangerPct[1] or 0
  if t.hotspotN==0 or length<=0 then return cut end
  local forget=t.hotspotForget or K.hotspotForget
@@ -2341,13 +2462,16 @@ function M.dangerCut(t,spline,length,now,keptZone)
   local spot=t.hotspots[h]
   if now-spot.at<=forget then
    local ahead=U.spline(spot.spline-spline)*length -- positif : le point est devant
-   if ahead<=DK.dangerBefore and ahead>=-K.hotspotMeters then cut=max(cut,DK.dangerPct[spot.level or 1]) end
+   if ahead<=DK.dangerBefore and ahead>=-K.hotspotMeters then
+    if not spot.class then cut=max(cut,DK.dangerPct[spot.level or 1])
+    elseif spot.class==cls then cut=max(cut,K.classDangerPct[spot.level or 1]) end
+   end
   end
  end
  return cut
 end
 -- Point difficile armé à moins de K.hotspotMeters m (devant ou derrière) ; les points oubliés sont retirés ici.
-function M.nearHotspot(t,spline,length,now)
+function M.nearHotspot(t,spline,length,now,cls)
  if t.hotspotN==0 or length<=0 then return false end
  local h=1
  while h<=t.hotspotN do
@@ -2355,7 +2479,7 @@ function M.nearHotspot(t,spline,length,now)
   if now-spot.at>(t.hotspotForget or K.hotspotForget) then
    t.hotspots[h]=t.hotspots[t.hotspotN]; t.hotspots[t.hotspotN]=spot; t.hotspotN=t.hotspotN-1
   else
-   if gapMeters(spot.spline,spline,length)<=K.hotspotMeters then return true end
+   if (not spot.class or spot.class==cls) and gapMeters(spot.spline,spline,length)<=K.hotspotMeters then return true end
    h=h+1
   end
  end
@@ -2485,12 +2609,17 @@ local function rescueFree(frame,spline,skip)
    if j~=skip and b.valid and not b.pit and b.splineValid then
     local d=U.spline(s-b.spline)*length
     if math.abs(d)<K.scPlaceFree or d>0 and d<(b.speed or 0)*K.redRescueGap then ok=false; break end
+    -- 2.1.0 (cahier des charges, axe 2) : en aval, voiture plus lente que le lancement de la repose : temps avant contact
+    -- d'au moins K.placeAheadTTC s.
+    local close=(K.rejoinPlaceKmh or 0)/3.6-(b.speed or 0)
+    if K.placeAheadTTC and d<0 and close>0 and -d/close<K.placeAheadTTC then ok=false; break end
    end
   end
   if ok then return s end
  end
  return -1
 end
+M.rescueFreeTest=rescueFree -- 2.1.0 : tests
 -- 2.0.8 (même décision) : IA de la liste de sortie après un drapeau rouge (course), sortie ouverte, encore à son
 -- emplacement ou arrêtée dans la voie des stands : immobile (sous K.boxReleaseStill km/h) K.redRescueWake s après
 -- l'ouverture de sa sortie, son dernier mouvement et la dernière retenue (de l'app, demande d'arrêt ou réparation d'AC),

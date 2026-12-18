@@ -269,7 +269,10 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
    local owed=s.owe[i]
    if owed then
     local b=frame.cars[owed]
+    -- 2.1.0 (décision du pilote du 15 décembre, Red Bull Ring : IA en tête-à-queue 2 s après avoir doublé, sanctionnée
+    -- pendant ses essais de redémarrage) : accident de celle qui doit la place : place abandonnée, sans sanction.
     local why=(not b.valid or b.finished) and 'hors course' or b.pit and 'aux stands' or (inc.cars[owed] and inc.cars[owed].incident) and 'accidentee'
+     or inc.cars[i] and inc.cars[i].incident and 'accidentee'
      or s.dq[owed] and 'disqualifiee' or now>=(s.oweUntil[i] or 0) and 'delai depasse'
     local back=P.relative(a,b,frame.length,t.rel)
     -- 2.0.5 c (relecture) : place rendue constatée même à l'échéance (jamais « delai depasse » voiture doublée devant).
@@ -305,7 +308,10 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
      if restore and r.same then Incidents.restored(inc,frame,i,j,r.long,(a.length+b.length)*0.5) end
      local owed=(s.waiting[j] and s.waiting[j][i] or 0)>now or j==frame.player and (t.waiting[i] or 0)>now or retake or restore
      if retake then local fresh=P.relative(a,b,frame.length,t.rel); if fresh.same and fresh.long<-(a.length+b.length)*0.5 then t.retake[i][j]=nil end end
-     if passable(b,inc.cars[j],p,now) or owed or not r.same or abs(r.long)>K.passWatch then ahead[j]=nil
+     -- 2.1.0 (décision du pilote du 15 décembre, Red Bull Ring : IA devant la voiture de sécurité qui ne la repasse
+     -- jamais, sanctionnée au bout de K.aiGiveBackMax s) : voiture de sécurité doublée : sa propre règle seulement
+     -- (src/incidents.lua : place à rendre, laissée si elle reste retenue derrière, oubliée sur un accident).
+     if passable(b,inc.cars[j],p,now) or owed or not r.same or abs(r.long)>K.passWatch or j==(inc.safety or 0) then ahead[j]=nil
      else
       local half=(a.length+b.length)*0.5
       -- Devant (de nouveau) : place rendue.

@@ -19,6 +19,13 @@ function M.take(j)
  return text
 end
 -- Résumé périodique : IA gérées par état, incidents et neutralisation, coût mesuré.
+-- Relecture du 14 décembre : écart d'un compteur tenu ailleurs depuis le résumé d'avant (compteur reparti de zéro : sa
+-- valeur).
+function M.since(t,key,value)
+ local seen=t.sinceSeen; if not seen then seen={}; t.sinceSeen=seen end
+ local before=seen[key] or 0; seen[key]=value
+ return value>=before and value-before or value
+end
 function M.summary(e)
  local frame=e.frame; local ai,managed,drive,yield,pass,avoid,calm,yellow=0,0,0,0,0,0,0,0
  local unmanaged={}
@@ -105,6 +112,8 @@ function M.summary(e)
  local slN=e.fl and e.fl.sess and e.fl.sess.count or 0 -- 2.0.8 (B1) : points de freinage appris en course (état, pas compteur)
  local slReady=e.fl and e.fl.sess and e.fl.sess.ready
  local diveN,slowN=c('diveOpen'),c('slowOpen') -- Premier tour 1.63 : attaques au freinage, voiture devant qui ralentit
+ -- Relecture du 14 décembre : compteurs des nouveautés lus avant la remise à zéro (lus après : toujours 0).
+ local pcN,ybN,mdN=c('passCorner'),c('yieldBesideLift'),c('mateNoDefence')
  for key in pairs(n) do n[key]=0 end
  t.started=0; t.held=0
  -- Pneus des IA à l'instant du résumé, et météo retenue par l'app.
@@ -178,7 +187,22 @@ function M.summary(e)
  if e.pacemap and (e.pacemap.used or 0)>0 then minute=minute..string.format(' | memoire : allure d avant utilisee par %d voiture(s)',e.pacemap.used) end
  -- 2.0.8.1 : anti-glissade des IA (src/slide.lua), dérives aidées depuis le résumé précédent.
  if e.slide and (e.slide.count or 0)>0 then minute=minute..string.format(' | anti-glissade : derives aidees %d',e.slide.count); e.slide.count=0 end
- local wxs=e.wx and e.wx.live and e.run and e.run.weatherLive and e.wx.stats or nil
+local wxs=e.wx and e.wx.live and e.run and e.run.weatherLive and e.wx.stats or nil
+ -- 2.0.9.1 et 2.1.0 (demande du pilote du 14 décembre : chaque nouveauté visible au journal) : écrit seulement si l'une
+ -- d'elles a joué depuis le résumé d'avant. Relecture du 14 décembre : tout est compté sur la minute (M.since : écart au
+ -- résumé d'avant pour les compteurs tenus ailleurs), sauf « coequipiers » (voitures en écurie à l'instant du résumé),
+ -- qui ne fait plus écrire le bloc à lui seul.
+ local kept,mates=0,0
+ for i=1,(e.frame and e.frame.count or 0) do local s=e.states[i]; kept=kept+(s and s.sideKept or 0); if e.teamMate and (e.teamMate[i] or 0)>0 then mates=mates+1 end end
+ local pits,strat=e.pits or {},e.strategy or {}
+ local held=0; if e.weather and e.weather.endHeld then for _ in pairs(e.weather.endHeld) do held=held+1 end end
+ kept=M.since(e,'kept',kept); held=M.since(e,'held',held)
+ local extraN,extraT=M.since(e,'extraN',pits.extraCount or 0),M.since(e,'extraT',pits.extraTotal or 0)
+ local stuckN,repairN=M.since(e,'stuck',strat.stuckCount or 0),M.since(e,'repair',e.damagePit and e.damagePit.lossCalls or 0)
+ if pcN+ybN+kept+mdN+extraN+stuckN+repairN+held>0 then
+  minute=minute..string.format(' | nouveautes : depassements rendus avant une courbe %d, cessions levees en virage %.0f s, cotes tenus %d, coequipiers %d, defenses entre coequipiers evitees %d, arrets allonges %d (%.0f s), undercuts d IA bloquees %d, arrets de reparation %d, pneus secs gardes en fin de course %d',
+   pcN,ybN,kept,mates,mdN,extraN,extraT,stuckN,repairN,held)
+ end
  if wxs and (wxs.count or 0)>0 then
   minute=minute..string.format(' | meteo en direct : adherence moyenne %.0f %%, arrets anticipes %d, paris %d, en mauvais pneus %d',(wxs.grip or 0)/wxs.count*100,wxs.early or 0,wxs.gamble or 0,wxs.wrong or 0)
   wxs.early=0; wxs.gamble=0

@@ -95,4 +95,15 @@ tests.ASSISTS_FILE_202=function()
  assert(J.english('aspiration d AC: x3.0 dans assists.ini (aide de la voiture du joueur, pas des IA)')=='AC slipstream: x3.0 in assists.ini (player car assist, not the AI)')
  assert(J.english('aspiration d AC: x1.0')=='AC slipstream: x1.0')
 end
+-- 2.1.0 (cahier des charges, axe 1 : coupure géométrique de l'aspiration) : bonus seulement dans le cône de sillage
+-- (0,6 m de demi-largeur au contact, +0,02 m par mètre, au plus 1,2 m) : à 10 m, aligné : bonus ; décalé de 1 m : aucun ;
+-- à 25 m, décalé de 1 m (cône de 1,1 m) : bonus.
+tests.LOCK_TOW_CONE_210=function()
+ local K=require('src/config').K
+ assert(K.towCone==true and K.towConeBase==0.6 and K.towConeSlope==0.02 and K.towLat==1.2)
+ local function boosted(gap,lat) local _,e=run(0,gap,0,lat,400,{steps=40,point=true}); return (e.stats.towBoost or 0)>0 end
+ assert(boosted(10,0),'10 m, aligned: boost')
+ assert(not boosted(10,1.0),'10 m, 1 m aside: out of the wake, no boost')
+ assert(boosted(25,1.0),'25 m, 1 m aside: still in the wider wake')
+end
 return tests

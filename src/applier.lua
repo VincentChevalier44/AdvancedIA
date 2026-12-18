@@ -20,10 +20,59 @@ local function sideScaled(car,offset)
  return offset
 end
 local setters={level='setAILevel',aggression='setAIAggression',caution='setAICaution',offset='setAISplineOffset',grip='setExtraAIGrip',speed='setAITopSpeed',rain='setAIRainTyres',tyres='setAITyres',pit='setAIPitStopRequest',
- stop='setAIStopCounter',flag='overrideRacingFlag',park='setAINoInput',teleport='teleportCarTo',penalty='setCarPenalty',drs='allowCarDRS',drsActive='setCarDRS',brakeMistake='setAIBrakeMistake',tractionMistake='setAITractionMistake',fuel='overrideAIRequestedFuel',startDelay='setAITimeToStart',awake='awakeCar',noRetire='preventAIFromRetiring',position='setCarPosition',velocity='setCarVelocity',repairBody='setCarBodyDamage',repairSuspension='setSuspensionDamage',repairEngine='setCarEngineLife',fuelSet='setCarFuel',throttle='setAIThrottleLimit',tyreKm='setTyresVirtualKM'}
+ stop='setAIStopCounter',flag='overrideRacingFlag',park='setAINoInput',teleport='teleportCarTo',penalty='setCarPenalty',drs='allowCarDRS',drsActive='setCarDRS',air='setAirDensityMultiplier',brakeMistake='setAIBrakeMistake',tractionMistake='setAITractionMistake',fuel='overrideAIRequestedFuel',startDelay='setAITimeToStart',awake='awakeCar',noRetire='preventAIFromRetiring',position='setCarPosition',velocity='setCarVelocity',repairBody='setCarBodyDamage',repairSuspension='setSuspensionDamage',repairEngine='setCarEngineLife',fuelSet='setCarFuel',throttle='setAIThrottleLimit',tyreKm='setTyresVirtualKM',ers='setMGUKDelivery'}
 local windowIDs={'main'}
 -- Événements de l'applicateur vers le journal du moteur (relié par le fichier d'entrée).
 local function note(a,level,text,index) if a.note then a.note(level,text,index) end end
+-- 2.1.0 (décision du pilote du 15 décembre : « vrai mode 3 + sonde ») : Overtake Mode des IA, mode de déploiement MGU-K
+-- demandé par le directeur (cmd.ersMode) pendant le tour armé, mode d'avant rendu ensuite. Sonde au journal : mode et
+-- batterie au début ; à la fin, mode relu juste avant le retour (prouve qu'AC a gardé le mode pendant le tour) et batterie.
+local function batteryText(k) return k and k>=0 and string.format('%.0f%%',k*100) or '?' end
+local function ersApply(a,s,car,mode,now,tag,cmd)
+ if not a.caps.ers.available then s.ersSent=nil; return end
+ if mode then
+  if s.ersSent==mode then
+   -- Silverstone (16 déc., décision du pilote « cumuler les essais ») : Boosts de 0,1-1,4 s, jamais 2 s d'affilée : temps
+   -- de réécriture relu différent compté d'un Boost ou d'un Overtake à l'autre (seulement au-delà de K.ersCheck s après
+   -- l'écriture : au moins une lecture lente), jamais pour une voiture qui a relu le mode écrit une seule fois.
+   if cmd and (car.mguk or -1)>=0 then
+    local dt=math.min(math.max(now-(s.ersSeenAt or now),0),0.5); s.ersSeenAt=now
+    if car.mguk==mode then cmd.ersAccepted=true
+    elseif not cmd.ersAccepted and now-(s.ersWriteAt or now)>=K.ersCheck then cmd.ersMiss=(cmd.ersMiss or 0)+dt end
+   end
+   if cmd and not cmd.ersAccepted and (cmd.ersMiss or 0)>=K.ersRefuse and (car.mguk or -1)>=0 and car.mguk~=mode then
+    -- Melbourne (16 déc., RSS : mode relu 2 à chaque fin malgré la réécriture, batterie remontée à 100 %) : la voiture
+    -- gère elle-même son mode. Refus noté une fois, mode d'avant rendu, plus jamais écrit pour elle (cmd.ersRefused :
+    -- Overtake par gain de niveau, pas de Boost, src/director.lua).
+    cmd.ersRefused=true
+    note(a,'INFO',string.format('mode MGU-K refuse: %s relu %d apres %.1f s de reecriture, retour au mode %d ; overtake par le niveau, boost coupe',car.name~='' and car.name or car.id,car.mguk,cmd.ersMiss,s.ersOrig or 0),car.index+1)
+    Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0)
+    s.ersSent=nil; s.ersForce=false
+    return
+   end
+   -- Course RSS du 15 décembre (63 passages, « mode relu 2 » à chaque fin) : mode remis par AC ou par la voiture. Relu
+   -- différent au moins K.ersCheck s après l'écriture (une lecture lente au moins, src/snapshot.lua) : réécrit à chaque
+   -- image jusqu'à la fin du tour armé, noté une fois.
+   if not s.ersForce and (car.mguk or -1)>=0 and car.mguk~=mode and now-(s.ersWriteAt or now)>=K.ersCheck then
+    s.ersForce=true; s.ersForceAt=now
+    note(a,'INFO',string.format('%s: %s mode remis a %d apres %.1f s, reecrit a chaque image',s.ersTag or 'overtake mode',car.name~='' and car.name or car.id,car.mguk,now-(s.ersWriteAt or now)),car.index+1)
+   end
+   if s.ersForce then Caps.call(a.caps,'ers',car.index,mode) end
+   return
+  end
+  if s.ersSent==nil then s.ersOrig=(car.mguk or -1)>=0 and car.mguk or 0; s.ersKers=car.kers; s.ersAt=now; s.ersSeenAt=now; s.ersForce=false; s.ersTag=tag or 'overtake mode' end
+  if Caps.call(a.caps,'ers',car.index,mode) then
+   s.ersSent=mode; s.ersWriteAt=now
+   note(a,'INFO',string.format('%s: %s mode MGU-K %d -> %d (batterie %s)',s.ersTag,car.name~='' and car.name or car.id,s.ersOrig,mode,batteryText(car.kers)),car.index+1)
+  end
+ elseif s.ersSent~=nil then
+  local read=car.mguk or -1
+  if Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig) then
+   note(a,'INFO',string.format('%s: %s fin apres %.1f s, mode relu %d%s, retour au mode %d, batterie %s -> %s',s.ersTag or 'overtake mode',car.name~='' and car.name or car.id,now-(s.ersAt or now),read,s.ersForce and ' (reecrit)' or '',s.ersOrig,batteryText(s.ersKers),batteryText(car.kers)),car.index+1)
+   s.ersSent=nil; s.ersForce=false
+  end
+ end
+end
 -- Résultat mémorisé par fonction cdata (son type ne change jamais) : ni texte du type ni motif à chaque appel.
 local callableCdata=setmetatable({},{__mode='k'})
 local function callable(f)
@@ -297,7 +346,9 @@ function M.rebase(a,amount)
  for i=1,K.maxCars do
   local s=a.cars[i]; s.lastWrite=s.lastWrite-amount; s.readAt=s.readAt-amount; s.weatherAt=s.weatherAt-amount; s.tyreAt=s.tyreAt-amount; s.rainAt=s.rainAt-amount; s.levelAt=s.levelAt-amount
   s.pitAt=s.pitAt-amount; s.stopAt=s.stopAt-amount; s.parkAt=s.parkAt-amount; s.teleportAt=s.teleportAt-amount; s.flashAt=s.flashAt-amount; s.drsAt=s.drsAt-amount
-  if U.finite(s.placeAt) then s.placeAt=s.placeAt-amount end; if U.finite(s.launchAt) then s.launchAt=s.launchAt-amount end; if U.finite(s.scKickAt) then s.scKickAt=s.scKickAt-amount end
+  if U.finite(s.unparkKickAt) then s.unparkKickAt=s.unparkKickAt-amount end -- 2.0.9.1
+  if s.refusedLog then for key,v in pairs(s.refusedLog) do s.refusedLog[key]=v-amount end end -- relecture du 14 décembre
+  if U.finite(s.placeAt) then s.placeAt=s.placeAt-amount end; if s.poseCheck then s.poseCheck=s.poseCheck-amount end; if U.finite(s.launchAt) then s.launchAt=s.launchAt-amount end; if U.finite(s.scKickAt) then s.scKickAt=s.scKickAt-amount end
   -- Beta 1.52 : sortie du stand de la voiture de sécurité chronométrée aussi après un recalage du temps.
   if U.finite(s.scReleasedAt) then s.scReleasedAt=s.scReleasedAt-amount end
   -- 2.0.9 (relecture) : petits écarts attendus (field) recalés aussi.
@@ -439,6 +490,8 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
     if s.brake~=0 then good=false end
     if s.speed~=nil then if cool then good=false elseif Caps.restoreCall(a.caps,'speed',car.index,K.unlimitedSpeed) then s.speed=nil else good=false end end
     if s.throttle~=nil then if Caps.restoreCall(a.caps,'throttle',car.index,1) then s.throttle=nil else good=false end end
+    if s.ersSent~=nil then if Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0) then s.ersSent=nil else good=false end end
+    if s.air~=nil then if Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil else good=false end end
     if s.rainHint~=nil or s.pitRequest or s.stop or s.parked or s.fuelRequested>=0 then good=false end
     if good then s.owned=false; s.reset=false; s.offset=0; s.offsetSign=nil; s.level=nil; s.aggression=nil; s.caution=nil; s.grip=nil; s.brake=0; s.speed=nil; s.recovered=false; s.restoredAt=now; s.justRestored=true; a.recoveryDirty=true end
    end
@@ -626,11 +679,68 @@ local function startDelay(a,s,car,cmd)
  s.startDelayFor=cmd.startDelayFor
  if Caps.call(a.caps,'startDelay',car.index,wait) and wait==0 then note(a,'WARN','sortie des stands etalee: attente annulee (voiture sortie de son emplacement)',car.index+1) end
 end
+-- 2.0.9.1 (deux joueurs, 10 décembre : « ODE INTERNAL ERROR 1 / assertion !row1_norm_fault » après un moment de
+-- roulage avec des IA, depuis la 2.0.8, jamais en 2.0.6 ; dumps sans la mémoire Lua : cause non prouvée ; décision du
+-- pilote : enquête et garde-fous) : chaque déplacement d'une voiture par l'app (pose, élan, renvoi au stand, recalage
+-- sur la grille) est d'abord vérifié (valeurs finies, direction de la trajectoire définie au point visé, aucune autre
+-- voiture à moins de K.moveClear m du point de pose), puis écrit au journal, vidé sur le disque dans la même image
+-- (a.flushNow, AdvancedIA.lua) : après un plantage, la dernière ligne dit quel déplacement l'a précédé.
+local function finite3(v) return v~=nil and U.finite(v.x) and U.finite(v.y) and U.finite(v.z) end
+local function carLabel(car) return car.name~='' and car.name or tostring(car.index) end
+local function moveNote(a,car,text) note(a,'INFO',text,car.index+1); a.flushNow=true end
+local function noted(a,car,text) moveNote(a,car,text); return true end
+-- Refus : une ligne par voiture, genre et raison au plus toutes les K.moveRefuseLog s.
+local function moveRefused(a,s,car,kind,why,now)
+ s.refusedLog=s.refusedLog or {}
+ local key=kind..'|'..why
+ if now<(s.refusedLog[key] or -math.huge) then return end
+ s.refusedLog[key]=now+K.moveRefuseLog
+ note(a,'WARN',string.format('deplacement refuse: %s de %s (%s)',kind,carLabel(car),why),car.index+1); a.flushNow=true
+end
+-- Autre voiture (joueur compris) à moins de K.moveClear m du point visé, en trois dimensions.
+local function crowded(a,car,pos)
+ local frame=a.frame
+ if not frame then return false end
+ local r2=K.moveClear*K.moveClear
+ for j=1,frame.count do
+  local o=frame.cars[j]
+  if o~=car and o.valid and U.finite(o.x) and U.finite(o.z) then
+   local dy=(o.y or pos.y)-pos.y
+   if (o.x-pos.x)^2+(o.z-pos.z)^2+dy*dy<r2 then return true end
+  end
+ end
+ return false
+end
+-- Direction de la trajectoire de l'IA au point visé (CSP aligne la voiture posée sans direction sur elle) : deux points à
+-- K.moveTangent m de part et d'autre, assez écartés à plat et finis.
+local function lineDefined(progress,length)
+ if not U.finite(length) or length<=0 then return false end
+ local d=K.moveTangent/length
+ local ok1,p1=pcall(ac.trackProgressToWorldCoordinate,(progress-d)%1)
+ local ok2,p2=pcall(ac.trackProgressToWorldCoordinate,(progress+d)%1)
+ if not ok1 or not ok2 or not finite3(p1) or not finite3(p2) then return false end
+ return (p2.x-p1.x)^2+(p2.z-p1.z)^2>=(K.moveTangent*0.5)^2
+end
 -- Répartition sur le circuit (Beta 1.26) : IA posée sur la trajectoire de l'IA à la progression voulue, alignée par CSP
 -- sur cette trajectoire (direction absente), attente native d'AC annulée d'abord ; élan de K.spreadSpeed km/h donné
 -- ensuite, une fois le saut de position vu, dans l'axe réel de la voiture (jamais de glissade, jamais arrêtée en
 -- piste) ; nouvel essai toutes les K.spreadRetry s tant que le moteur la demande (pas encore à sa place).
+-- 2.0.9.1 (journaux d'un joueur du 10 décembre : deux plantages « ODE INTERNAL ERROR 1 » quelques secondes après une
+-- repose en piste jamais vue sur la voiture, nouvelle pose toutes les K.spreadRetry s ; ancien CSP) : une seule pose par
+-- demande (jeton cmd.placeFor) ; nouvel essai seulement après un refus des garde-fous. Pose vérifiée sur la voiture :
+-- pas de saut vu ni de déplacement de plus de K.placeMoved m dans les K.placeVerify s : plus aucune pose jusqu'au
+-- prochain lancement (a.poseBroken ; AdvancedIA.lua : secours et repose en piste coupés, dépannage comme en 2.0.6).
+local function poseChecked(a,s,car,now)
+ if not s.poseCheck then return end
+ if not car.valid or car.teleport or (car.x-s.poseCheckX)^2+(car.z-s.poseCheckZ)^2>K.placeMoved*K.placeMoved then s.poseCheck=nil; return end
+ if now<s.poseCheck then return end
+ s.poseCheck=nil
+ if a.poseBroken then return end
+ a.poseBroken=true; a.flushNow=true
+ note(a,'WARN',string.format('deplacement: pose de %s jamais vue sur la voiture, plus aucune pose jusqu au prochain lancement',carLabel(car)),car.index+1)
+end
 local function place(a,s,car,cmd,now)
+ poseChecked(a,s,car,now)
  if s.launchPending and car.valid and (car.teleport or now>=s.launchAt) then
   s.launchPending=false
   -- Beta 1.48 : voiture de sécurité posée en piste : son élan propre (cmd.placeKmh).
@@ -639,16 +749,27 @@ local function place(a,s,car,cmd,now)
   -- élan donné aussi quand la voiture est lue à plus de K.placeMoved m de l'endroit d'où elle a été posée.
   local moved=s.placeX~=nil and (car.x-s.placeX)^2+(car.z-s.placeZ)^2>K.placeMoved*K.placeMoved
   s.placeX=nil; s.placeZ=nil
-  if (car.teleport or moved) and car.kmh<kmh then Caps.call(a.caps,'velocity',car.index,vec3(car.lx,0,car.lz)*(kmh/3.6)) end
+  if (car.teleport or moved) and car.kmh<kmh then
+   local v=vec3(car.lx,0,car.lz)*(kmh/3.6)
+   if not finite3(v) then moveRefused(a,s,car,'elan','valeurs non finies',now)
+   else moveNote(a,car,string.format('deplacement: elan de %s a %.0f km/h',carLabel(car),kmh)); Caps.call(a.caps,'velocity',car.index,v) end
+  end
  end
  if (cmd.place or -1)<0 or not car.valid or not car.control or car.player then return end
- if s.placeFor==cmd.placeFor and now<s.placeAt then return end
- s.placeFor=cmd.placeFor; s.placeAt=now+K.spreadRetry
+ if s.placeFor==cmd.placeFor or now<s.placeAt then return end
+ s.placeAt=now+K.spreadRetry
+ if a.poseBroken then moveRefused(a,s,car,'pose','pose jamais vue plus tot',now); return end
  local ok,pos=pcall(ac.trackProgressToWorldCoordinate,cmd.place)
  if not ok or not pos then if not a.placeWarned then a.placeWarned=true; note(a,'WARN','repartition: position sur le circuit indisponible',car.index+1) end return end
+ if not finite3(pos) then moveRefused(a,s,car,'pose','valeurs non finies',now); return end
+ if not lineDefined(cmd.place,a.frame and a.frame.length) then moveRefused(a,s,car,'pose','trajectoire sans direction',now); return end
+ if crowded(a,car,pos) then moveRefused(a,s,car,'pose','voiture trop proche',now); return end
+ s.placeFor=cmd.placeFor; s.placeAt=-math.huge
  Caps.call(a.caps,'startDelay',car.index,0)
  local fromX,fromZ=car.x,car.z
+ moveNote(a,car,string.format('deplacement: pose de %s a %.0f m (%.0f km/h avant)',carLabel(car),cmd.place*((a.frame and a.frame.length) or 0),car.kmh or 0))
  if Caps.call(a.caps,'position',car.index,pos,nil) then s.launchPending=true; s.launchAt=now+K.spreadLaunchWait; s.launchKmh=cmd.placeKmh; s.placeX=fromX; s.placeZ=fromZ
+  s.poseCheck=now+K.placeVerify; s.poseCheckX=fromX; s.poseCheckZ=fromZ
  elseif not a.placeWarned then a.placeWarned=true; note(a,'WARN','repartition: placement des IA indisponible (CSP)',car.index+1) end
 end
 -- IA accidentée retenue par impulsions courtes du compteur d'arrêt natif : un rechargement ou une coupure
@@ -992,7 +1113,7 @@ local function safety(a,s,car,cmd,now,started)
   -- Ramenée à son emplacement depuis la piste comme depuis la voie des stands (jamais garée en travers) ; de nouveau si
   -- elle en ressort (Beta 1.22 : garée sans pilote, une IA peut quitter son emplacement, Content Manager la placer en
   -- piste), au plus toutes les K.parkReturnPeriod s.
-  if not car.inPitBox and not cmd.scHideWait and now>=s.teleportAt and a.caps.teleport.available and Caps.call(a.caps,'teleport',car.index,'PIT') then s.teleported=true; s.teleportAt=now+K.parkReturnPeriod; note(a,'INFO',cmd.parkReason=='dq' and 'IA disqualifiee: ramenee a son stand' or cmd.parkReason=='retired' and 'IA abandonnee: ramenee a son stand' or cmd.parkReason=='spare' and 'voiture de securite en reserve: ramenee a son stand' or 'voiture de securite: ramenee a son stand',car.index+1) end
+  if not car.inPitBox and not cmd.scHideWait and now>=s.teleportAt and a.caps.teleport.available and noted(a,car,string.format('deplacement: %s ramenee a son stand (garage, %.0f km/h avant)',carLabel(car),car.kmh or 0)) and Caps.call(a.caps,'teleport',car.index,'PIT') then s.teleported=true; s.teleportAt=now+K.parkReturnPeriod; note(a,'INFO',cmd.parkReason=='dq' and 'IA disqualifiee: ramenee a son stand' or cmd.parkReason=='retired' and 'IA abandonnee: ramenee a son stand' or cmd.parkReason=='spare' and 'voiture de securite en reserve: ramenee a son stand' or 'voiture de securite: ramenee a son stand',car.index+1) end
   -- Relecture : une IA disqualifiée n'est garée qu'aux stands (ramenée par le moteur si le déplacement échoue).
   -- Beta 1.48 : voiture de sécurité (ou de réserve) garée seulement à son emplacement (jamais en travers de la piste
   -- après un retour au stand manqué), sauf retour au stand impossible (CSP) ; IA disqualifiée : aux stands.
@@ -1031,7 +1152,30 @@ local function safety(a,s,car,cmd,now,started)
   -- freinage forcé rendus à AC (avant : laissés posés, la voiture restait à son emplacement).
   if s.scHeld then Caps.restoreCall(a.caps,'startDelay',car.index,0); Caps.restoreCall(a.caps,'stop',car.index,0); a.recoveryDirty=true end
   s.teleported=false; s.teleportAt=-math.huge; s.scHeld=false; s.scHoldAt=-math.huge
-  if s.parked and Caps.restoreCall(a.caps,'park',car.index,false) then s.parked=false; s.parkAt=-math.huge; a.recoveryDirty=true end
+  if s.parked and Caps.restoreCall(a.caps,'park',car.index,false) then
+   s.parked=false; s.parkAt=-math.huge; a.recoveryDirty=true
+   -- 2.0.9.1 (journaux d'un joueur, 11 décembre : IA retirées en qualifications, libérées à la course suivante mais restées
+   -- au point mort sur la grille, gaz ouverts ; décision du pilote du 14 décembre) : libérée, elle est aussi réveillée, sans
+   -- freinage forcé ; une fois la course lancée (jamais avant les feux), tant qu'elle n'a pas roulé : réveil et départ
+   -- immédiat toutes les K.scKickPeriod s, au plus K.unparkKickMax fois (comme la voiture de sécurité libérée).
+   if K.unparkWake then
+    Caps.call(a.caps,'stop',car.index,0); Caps.call(a.caps,'awake',car.index)
+    s.unparkPending=true; s.unparkKicks=0; s.unparkKickAt=now+K.scKickPeriod
+    note(a,'INFO',string.format('IA liberee: %s reveillee (attentes levees)',carLabel(car)),car.index+1)
+   end
+  end
+  if s.unparkPending then
+   if (car.kmh or 0)>=K.unparkMovedKmh then s.unparkPending=false
+   -- Relecture du 14 décembre : jamais dès la première image après les feux (elle part souvent seule) ni pendant une
+   -- retenue de l'app (arrêt, emplacement, sortie étalée) : premier réveil K.scKickPeriod s après.
+   elseif not started or cmd.pitHold or cmd.stopHold or (cmd.startDelay or -1)>0 then s.unparkKickAt=now+K.scKickPeriod
+   elseif now>=s.unparkKickAt then
+    s.unparkKickAt=now+K.scKickPeriod; s.unparkKicks=s.unparkKicks+1
+    Caps.call(a.caps,'stop',car.index,0); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'awake',car.index)
+    if s.unparkKicks==1 then note(a,'INFO',string.format('IA liberee: %s encore immobile apres le depart, reveil et depart immediat',carLabel(car)),car.index+1) end
+    if s.unparkKicks>=K.unparkKickMax then s.unparkPending=false end
+   end
+  end
   -- Beta 1.25 : libérée mais encore à son emplacement (en course, elle n'en sortait jamais seule) : réveillée, départ
   -- immédiat, aucun freinage forcé, aucun arrêt demandé, toutes les K.scKickPeriod s tant qu'elle y reste ; sa sortie
   -- est notée.
@@ -1060,8 +1204,11 @@ end
 local function recover(a,s,car,cmd)
  if not cmd.recover then s.redTeleported=false; return end
  if car.valid and car.control and not car.player and not car.pit and not s.redTeleported and a.caps.teleport.available then
+  moveNote(a,car,string.format('deplacement: %s ramenee a son stand (depannage, %.0f km/h avant)',carLabel(car),car.kmh or 0))
   if Caps.call(a.caps,'teleport',car.index,'PIT') then
    s.redTeleported=true
+   -- 2.0.9.1 : dépannages faits, comptés par le bilan de course (src/racestats.lua).
+   cmd.recoveries=(cmd.recoveries or 0)+1
    -- Relecture : une IA lente et endommagée roule encore (jamais « immobile ») ; le déplacement la répare.
    -- 2.0.6 (passe 31) : IA jugée hors d'état de rouler (arrêtée ou roulant au pas) : une ligne par dépannage.
    if cmd.recoverUnfit then note(a,'INFO',cmd.recoverNeutral and string.format('IA hors d etat de rouler: %s retiree de la piste (%s, depannee a son stand)',car.name,cmd.recoverNeutral) or string.format('IA hors d etat de rouler: %s retiree de la piste (depannee a son stand)',car.name),car.index+1)
@@ -1111,6 +1258,7 @@ function M.cooldown(a,frame,t,g,now)
     end
    elseif s.parked and a.caps.teleport.available and (now>=(s.finishReturnAt or -math.huge) or s.finishReturnAt-now>K.parkReturnPeriod) then
     claim(a,s,car,now); s.finishReturnAt=now+K.parkReturnPeriod
+    moveNote(a,car,string.format('deplacement: %s ramenee a son stand (apres l arrivee, %.0f km/h avant)',carLabel(car),car.kmh or 0))
     if Caps.call(a.caps,'teleport',car.index,'PIT') then
      note(a,'INFO',string.format('apres l arrivee: %s sortie de son stand, ramenee et garee',car.name~='' and car.name or tostring(car.index)),car.index+1)
     end
@@ -1323,6 +1471,11 @@ end
 function M.openURL(url)
  if os and callable(os.openURL) and type(url)=='string' and url:sub(1,8)=='https://' then pcall(os.openURL,url); return true end
  return false
+end
+-- 2.1.0 : fichier supprimé (repère de remise des tailles) ; faux si impossible.
+function M.deleteFile(path)
+ if not io or type(io.deleteFile)~='function' or type(path)~='string' then return false end
+ local ok,done=pcall(io.deleteFile,path); return ok and done~=false
 end
 function M.appFile(name)
  local dir=scriptFolder()
@@ -1718,8 +1871,11 @@ function M.aiIniProbe(a,frame)
   aiIniValue(ini,'LOOKAHEAD','BASE'),aiIniValue(ini,'LOOKAHEAD','GAS_BRAKE_LOOKAHEAD'),aiIniValue(ini,'PEDALS','BRAKE_HINT'),aiIniValue(ini,'TYRES','HINT')),i)
 end
 function M.apply(a,frame,commands,g,now)
+ -- Relecture du 14 décembre : contrôle d'une pose en attente oublié au changement de séance (voiture remise à sa place
+ -- par le jeu : jamais prise pour une pose jamais vue).
+ if a.poseSession~=frame.session then a.poseSession=frame.session; for i=1,K.maxCars do local s=a.cars[i]; if s then s.poseCheck=nil end end end
  if not a.allowed or frame.online or frame.replay or frame.paused then return end
- a.g=g; a.offsetSign=g.offsetSign
+ a.g=g; a.offsetSign=g.offsetSign; a.frame=frame
  if g.debugLog and not a.aiIniDone then M.aiIniProbe(a,frame) end
  for i=1,frame.count do
   local car=frame.cars[i]; local cmd=commands[i]; local s=a.cars[i]
@@ -1747,7 +1903,10 @@ function M.apply(a,frame,commands,g,now)
   if snap and s.snapFor~=snap.id and car.valid and car.control and not car.player then
    s.snapFor=snap.id
    local h=math.sqrt(math.max(0,1-snap.ly*snap.ly))
-   Caps.call(a.caps,'position',car.index,vec3(snap.x,snap.y,snap.z),vec3(snap.lx*h,snap.ly,snap.lz*h))
+   local pos,dir=vec3(snap.x,snap.y,snap.z),vec3(snap.lx*h,snap.ly,snap.lz*h)
+   if not finite3(pos) or not finite3(dir) then moveRefused(a,s,car,'recalage','valeurs non finies',now)
+   elseif dir.x*dir.x+dir.z*dir.z<K.moveFlat*K.moveFlat then moveRefused(a,s,car,'recalage','trajectoire sans direction',now)
+   else moveNote(a,car,string.format('deplacement: recalage de %s sur la grille',carLabel(car))); Caps.call(a.caps,'position',car.index,pos,dir) end
   end
   -- 2.0.5 e (relecture) : IA ramenée à son stand dans cette image : l'instantané la croit encore en piste ; aucune commande de
   -- pilotage n'est écrite ensuite (règle D12), elle est rendue à AC dès l'image suivante comme toute voiture des stands.
@@ -1768,10 +1927,12 @@ function M.apply(a,frame,commands,g,now)
   if cmd.redWake and car.valid and car.control and not car.player and car.pit then Caps.call(a.caps,'awake',car.index); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'stop',car.index,0) end
   -- 2.0.7-test6 (décision du pilote du 4 décembre) : IA dépannée arrêtée dans la voie des stands hors de son emplacement
   -- (src/engine.lua, M.towBack) : replacée une seule fois à son emplacement, même déplacement que le dépannage.
-  if cmd.towReplace and car.valid and car.control and not car.player and car.pit and a.caps.teleport.available then Caps.call(a.caps,'teleport',car.index,'PIT') end
+  if cmd.towReplace and car.valid and car.control and not car.player and car.pit and a.caps.teleport.available then
+   moveNote(a,car,string.format('deplacement: %s ramenee a son stand (coincee dans la voie, %.0f km/h avant)',carLabel(car),car.kmh or 0)); Caps.call(a.caps,'teleport',car.index,'PIT')
+  end
   flash(a,s,car,cmd,now)
   local limit=math.min(cmd.speedLimit or K.unlimitedSpeed,cmd.yellowLimit or K.unlimitedSpeed,cmd.crawlKmh or K.unlimitedSpeed)
-  local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or (cmd.crawlKmh or K.unlimitedSpeed)<K.unlimitedSpeed or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
+  local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or (cmd.crawlKmh or K.unlimitedSpeed)<K.unlimitedSpeed or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.lineStrict==true or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
   if not wanted and s.owned and i~=a.caps.probeIndex and i~=a.calibrationIndex then s.reset=true end
   local driven=car.valid and car.control and not car.player and not car.pit and not car.offtrack and cmd.active and wanted and i~=a.caps.probeIndex and not s.reset and not towed
   if driven then
@@ -1780,7 +1941,7 @@ function M.apply(a,frame,commands,g,now)
     local offset=sideScaled(car,U.clamp(cmd.offset,-1,1)*g.offsetSign)
     -- 2.0.4 : chemin de la grille (src/grid.lua, cmd.gridStrict) : consigne suivie strictement (évitement natif ignoré),
     -- même à zéro ; réécrite quand ce mode change (rendu à l'extinction).
-    local strict=offset~=0 and g.overrideAwareness or cmd.gridStrict==true
+    local strict=offset~=0 and g.overrideAwareness or cmd.gridStrict==true or cmd.lineStrict==true
     if math.abs(offset-s.offset)>=K.offsetEpsilon or s.reset or strict~=(s.offsetStrict or false) then
      -- 2.0.6 m (relecture, tour 7, T) : sens latéral de l'écriture gardé (s.offsetSign, voir M.restore).
      if Caps.call(a.caps,'offset',car.index,offset,strict) then
@@ -1815,9 +1976,13 @@ function M.apply(a,frame,commands,g,now)
     if cmd.weatherManaged and (cmd.weatherGrip or 1)>1 then grip=grip*U.number(cmd.weatherGrip,1,K.weatherGripMax,1); gripOwned=true end
     -- 2.1.0 : départ agressif (src/director.lua) : adhérence en plus de la ligne, rendue en douceur.
     if (cmd.launchGrip or 1)~=1 then grip=grip*U.number(cmd.launchGrip,1-K.softGripCut,1+K.launchGripPct,1); gripOwned=true end
+    -- 2.1.0 (demande du pilote du 15 décembre) : grip propre à une IA réglée à la main (tableau des pilotes).
+    if (cmd.driverGrip or 1)~=1 then grip=grip*U.number(cmd.driverGrip,K.driverGripMin/100,K.driverGripMax/100,1); gripOwned=true end
     -- 2.0.8.1 : anti-glissade par-dessus le reste (bonus du joueur, pluie), le produit borné à K.slideTotalMax fois
     -- l'adhérence de base d'AC (jamais sous la valeur sans anti-glissade).
     if slide>1 then grip=math.max(grip,math.min(grip*slide,K.gripBase*K.slideTotalMax)); gripOwned=true end
+    -- 2.1.0 (pilote, 15 décembre : journaux étoffés) : niveau et grip écrits, pour le bilan par pilote (src/racestats.lua).
+    cmd.levelOut=cmd.levelOwned~=false and level or nil; cmd.gripOut=gripOwned and a.caps.grip.available and grip or K.gripBase
     if gripOwned and a.caps.grip.available then
      send(a,s,'grip',car.index,grip,K.gripEpsilon)
     elseif s.grip then if Caps.restoreCall(a.caps,'grip',car.index,K.gripBase) then s.grip=nil; a.recoveryDirty=true end end
@@ -1841,6 +2006,13 @@ function M.apply(a,frame,commands,g,now)
     -- l'accélérateur à 1 pour chaque voiture reprise ; la prise en main marque déjà le point de reprise).
     if Caps.call(a.caps,'throttle',car.index,throttle) then s.throttle=throttle<1 and throttle or nil end
    end
+   -- 2.1.0 : Overtake Mode des IA (mode MGU-K du tour armé).
+   if cmd.ersMode and not cmd.ersRefused or s.ersSent~=nil then ersApply(a,s,car,not cmd.ersRefused and cmd.ersMode or nil,now,cmd.ersTag,cmd) end
+   -- 2.1.0 (règles F1 2026) : mode ligne droite simulé (densité de l'air, src/engine.lua), rendu à 1 dès qu'il n'est plus demandé.
+   if cmd.airDensity~=s.air then
+    if cmd.airDensity then if Caps.call(a.caps,'air',car.index,cmd.airDensity) then s.air=cmd.airDensity end
+    elseif Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil end
+   end
    -- L'instantané précède les écritures : seul un niveau écrit lors d'une image précédente est relu,
    -- et seulement s'il dépasse nettement 1 ; un écrêtage se distingue alors de la tolérance de lecture.
    if now>=s.readAt and s.levelAt~=now then s.readAt=now+K.readbackPeriod
@@ -1862,6 +2034,9 @@ function M.apply(a,frame,commands,g,now)
    if not (a.caps.throttle and a.caps.throttle.available) then s.throttle=nil
    elseif Caps.restoreCall(a.caps,'throttle',car.index,1) then s.throttle=nil end
   end
+  -- 2.1.0 : mode MGU-K d'avant rendu dès que la voiture n'est plus commandée (stands, hors piste).
+  if s.ersSent~=nil and not driven and car.valid and car.control and not car.player then ersApply(a,s,car,nil,now) end
+  if s.air~=nil and not driven and car.valid and not car.player and Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil end
  end
  -- Beta 1.64 : clignotants des IA (src/signals.lua), après toutes les autres commandes de l'image.
  M.Signals.write(a,frame,commands,Caps)
@@ -2080,6 +2255,18 @@ function M.bridgeOpen(layout)
  if ok and type(port)=='table' and port.hello and port.data then return port end
  return nil,tostring(port):sub(1,160)
 end
+-- 2.1.0 (contrat Plan.v1 avec SpotterEngineer) : plan des arrêts, structure à part décrite par src/plan_layout.lua
+-- (en-tête puis cars[0..maxCars-1]) ; sans ac.connect : nil et la raison.
+function M.planOpen(layout)
+ if not ac or not callable(ac.connect) or type(ac.StructItem)~='table' or type(layout)~='table' then return nil,'ac.connect absent' end
+ local ok,port=pcall(function()
+  local data=bridgeStruct(layout.key,layout.fields)
+  data.cars=ac.StructItem.array(ac.StructItem.struct(bridgeStruct(nil,layout.car)),layout.maxCars)
+  return ac.connect(data)
+ end)
+ if ok and type(port)=='table' then return port end
+ return nil,tostring(port):sub(1,160)
+end
 -- Beta 1.59 (export/import) : fichier des préréglages (src/presetfile.lua) dans Documents\Assetto Corsa\AdvancedIA,
 -- repli sur le dossier de l'app dans CSP (cfg\extension\state\lua\app\…) si CSP y refuse l'écriture. Seuls accès aux
 -- fichiers de l'export et de l'import ; aucun autre dossier.
@@ -2235,6 +2422,12 @@ end
 -- Beta 1.64 (overlay par bureau, src/desktops.lua) : bureau d'applications d'AC actuel, valeur brute (0 à 3) ou nil.
 -- 2.1.0 (tableau des pilotes, src/ui.lua) : caméra sur une voiture (index de CSP, à partir de 0) ; sans effet si CSP
 -- n'a pas la fonction.
+-- 2.1.0 : nom de la voiture (affiché dans l'infobulle du tableau des pilotes), nil si illisible.
+function M.carName(index)
+ if not U.finite(index) or not callable(ac.getCarName) then return nil end
+ local ok,name=pcall(ac.getCarName,index,true)
+ return ok and type(name)=='string' and name~='' and name or nil
+end
 function M.focusCar(index) if U.finite(index) and callable(ac.focusCar) then return pcall(ac.focusCar,index) end return false end
 -- Relecture 2.1.0 (C) : niveaux de Content Manager de race.ini ([CAR_n] AI_LEVEL en %, n = index de CSP), lus au clic
 -- du bouton du tableau des pilotes ; table vide si illisible.

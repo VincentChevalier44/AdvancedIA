@@ -87,6 +87,11 @@ function M.update(t,e,frame,now,dt)
    if review then
     local w,rear=-1,-1
     if trusted then w,rear=wearOf(a) end
+    -- Relecture du 14 décembre : seuil de la voiture relevé par la stratégie (usure rapide, c.wearBaseNow de
+    -- src/strategy.lua) : même seuil ici (avant : « pneus au bout » à 30 % pour une voiture qui s'arrête à 60 %).
+    local threshold=threshold
+    local sc=e.strategy.cars and e.strategy.cars[i]
+    if sc and (sc.wearBaseNow or 0)>threshold then threshold=min(sc.wearBaseNow,K.strategyWearMax) end
     local loss=w>=0 and M.curve(w,threshold) or 0
     t.loss[i]=loss
     local model=a.id or ''

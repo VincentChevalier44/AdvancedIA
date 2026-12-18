@@ -86,6 +86,12 @@ local function ruleCategoryOf(v,e)
  if v.ruleEdits~=v.edits or v.ruleRevision~=e.revision or v.ruleTarget~=target then v.ruleEdits=v.edits; v.ruleRevision=e.revision; v.ruleTarget=target; v.ruleCategory=C.ruleCategory(target,e.profiles[target],C.switchKeys) end
  return v.ruleCategory,target
 end
+-- Relecture du 14 décembre (tour 2) : jeu de règles du profil Course (l'arrêt obligatoire ne joue qu'en course : son
+-- époque « sans arrêt » se lit là, quel que soit le profil affiché) ; refait seulement après une modification.
+function D.raceRuleCategory(v,e)
+ if v.raceRuleEdits~=v.edits or v.raceRuleRevision~=e.revision then v.raceRuleEdits=v.edits; v.raceRuleRevision=e.revision; v.raceRuleCat=C.ruleCategory('C',e.profiles.C,C.switchKeys) end
+ return v.raceRuleCat
+end
 -- Textes de la fenêtre dans la langue en cours (Beta 1.16) : infobulles, libellés des choix, des motifs et des
 -- préréglages intégrés ; refaits au changement de langue, avec les textes mémorisés du panneau de drapeaux.
 local function texts(v)
@@ -131,7 +137,7 @@ function M.new(e,host,calibration,dirty)
  local v={e=e,host=host,calibration=calibration,dirty=dirty,open={patternRows=true},controls={},logFilter=1,patternInvalid=false,category='general',keptRules={},
   patternRows={},patternFragments={},patternSource=false,patternProfile='',presetName='',presetMessage='',derived={},signatureValues={},builtinSignatures={},
   builtinConfigs={Nordschleife={J=C.preset('Nordschleife','J',{})},Circuit={J=C.preset('Circuit','J',{})},Essais={P=C.preset('Essais','P',{})},Qualifications={Q=C.preset('Qualifications','Q',{})},Course={C=C.preset('Course','C',{})},Endurance={J=C.preset('Endurance','J',{}),C=C.withRules('Endurance','C',C.preset('Endurance','C',{}))}}}
- v.patternIds={}; v.patternClassIds={}; v.patternClearIds={}
+ v.patternIds={}; v.patternClassIds={}; v.patternClearIds={}; v.models={}; v.modelPatterns={}
  for i=1,K.maxPatterns do v.patternRows[i]={pattern='',class=1}; v.patternIds[i]='pattern_'..i; v.patternClassIds[i]='pattern_class_'..i; v.patternClearIds[i]='pattern_clear_'..i end
  for _,s in ipairs(C.schema) do
   local control={schema=s,labels={},hint={},id='set_'..s.key,idMinus='set_'..s.key..'_minus',idPlus='set_'..s.key..'_plus'}
@@ -205,7 +211,8 @@ local function globalReset(v) if v.globalP then touch(v,v.globalP) else v.dirty(
 -- Valeurs du préréglage de la session du profil (mémorisées tant que préréglages, profil et circuit ne changent pas).
 -- 2.0.9 (relecture : appelé pour chaque réglage affiché, à chaque image) : mémoire par profil, comparée champ par champ
 -- (avant : clé texte refaite à chaque appel).
-local function baseline(v,view)
+-- 2.1.0 (garde LuaJIT, 185 locales de module au plus) : champ de M.
+function M.baseline(v,view)
  local e=v.e; local fr=e.frame
  local marks,by,track,length=e.g.builtinMarks or '',e.g.presetBySession,fr and fr.track,fr and fr.length
  v.baselines=v.baselines or {}
@@ -220,7 +227,7 @@ end
 -- gardées par les préréglages : l'usine.
 local function resetValue(v,view,key,factory)
  if C.ruleKeySet[key] or C.kept(view,key) then return factory end
- local b=baseline(v,view)
+ local b=M.baseline(v,view)
  if b and b[key]~=nil then return b[key] end
  return factory
 end
@@ -401,9 +408,25 @@ local function settingControl(v,control,view,p,x,y,w,locked)
    if mod then W.marker(lx,y+9); lx=lx+12 end
    local vt=control.valueFor==value and control.valueShown or valueText(s,value)
    control.valueFor=value; control.valueShown=vt
+   -- 2.0.9.1 (un joueur croyait que la fenêtre d'arrêt empêchait les arrêts tardifs ; décision du pilote du 14 décembre) :
+   -- fenêtre d'arrêt sans arrêt obligatoire : grisée, « sans effet » à la place de la valeur, infobulle qui le dit.
+   -- Relecture du 14 décembre : « sans arrêt obligatoire » = valeur effective : en course, règles cochées, la distance en
+   -- impose un tant que le pilote n'a pas réglé l'arrêt lui-même (C.distanceDefault), sauf époque sans arrêt
+   -- (C.ruleNoDistanceStop) ; valeur toujours affichée (le curseur reste actif).
+   -- Tour 2 : la distance décide : sans effet seulement une fois la course connue et courte (e.pits.sprint : pas d'arrêt).
+   -- Tour 3 : quand la distance décide, la valeur réglée ne compte pas (un arrêt réglé à 1 est levé pour une course courte).
+   local inert=s.key=='pitWindowOpenPct' or s.key=='pitWindowClosePct'
+   if inert then
+    if view=='C' and C.on(p,'rules') and v.e.g.mandatoryManual~=true and not C.ruleNoDistanceStop[D.raceRuleCategory(v,v.e) or ''] then inert=v.e.profile=='C' and v.e.pits.sprint==true
+    else inert=(p.mandatoryStops or 0)==0 end
+   end
+   if inert then
+    if control.inertFor~=vt or control.inertLang~=Locale.current then control.inertFor=vt; control.inertLang=Locale.current; control.inertShown=vt..' · '..L.windowInert end
+    vt=control.inertShown; tip=v.tips.ui.windowInert
+   end
    local vw=W.width(vt,11,'mono')
-   W.cell(shortLabel(s),lx,y+5,w-vw-14-(lx-x),12,c.body)
-   W.right(vt,x+w,y+6,11,mod and c.cyan or c.text,'mono')
+   W.cell(shortLabel(s),lx,y+5,w-vw-14-(lx-x),12,inert and c.label or c.body)
+   W.right(vt,x+w,y+6,11,inert and c.label or mod and c.cyan or c.text,'mono')
    W.help(tip,x,y,w,20,4)
    local step=control.step
    local result,right=W.slider(control.id,x+26,y+24,w-52,value,s.min,s.max,step,tip,s.defaults[view])
@@ -565,44 +588,110 @@ local function groupColumns(v,key,list,view,p,x,y,w,lockedKey,single,live)
  end
  return math.max(yl,yr)
 end
--- Bloc des règles de championnat (colonne de gauche de l'onglet Règles de course) : une ligne par jeu de règles (nom,
--- caractéristiques, puce « Actif »), puis la réinitialisation.
+-- Bloc des règles de championnat (colonne de gauche de l'onglet Règles de course). Refonte du 14 déc. 2026 (demande du
+-- pilote) : la catégorie d'abord (Base, Formule 1, GT, Endurance), puis la saison du règlement pour une catégorie qui en
+-- a plusieurs (F1 : sept époques, de 1950 à 2027) ; le jeu choisi est appliqué aussitôt et détaillé dans la carte dessous, puis la
+-- réinitialisation. Jeux de règles (C.ruleCategories, C.rulePresets) et boutons (rules_<catégorie>, rules_F1_<année>,
+-- rules_reset) : mêmes identifiants qu'avant pour la catégorie ; une nouvelle saison = un jeu de C.rulePresets ajouté
+-- à sets et son année à years. Époques F1 (14 déc.) : libellé = première année de l'époque, nom complet dans la carte ;
+-- default : jeu appliqué au premier clic sur la catégorie (F1 2015-2025, le jeu F1 d'avant les époques).
+D.ruleFamilies={{id='base',sets={'base'}},{id='F1',sets={'F1_1950','F1_1993','F1_2007','F1_2010','F1','F1_2026','F1_2027'},years={'1950','1993','2007','2010','2015','2026','2027'},default='F1'},{id='GT',sets={'GT'}},{id='Endurance',sets={'Endurance'}}}
+function D.ruleFamilyIndex(name)
+ for i,family in ipairs(D.ruleFamilies) do for _,set in ipairs(family.sets) do if set==name then return i end end end
+ return nil
+end
+-- Libellés, identifiants et infobulles des deux sélecteurs : refaits au changement de langue ou de largeur seulement.
+function D.ruleFamilyTexts(v,w)
+ if v.ruleFamilyLang==Locale.current and v.ruleFamilyWidth==w then return end
+ v.ruleFamilyLang=Locale.current; v.ruleFamilyWidth=w
+ local long,short,ids,tips={},{},{},{}
+ v.ruleSeasonIds={}; v.ruleSeasonTips={}; v.homeRuleIds={}; v.homeSeasonIds={}
+ for i,family in ipairs(D.ruleFamilies) do
+  long[i]=L.ruleFamilies[family.id] or family.id; short[i]=L.ruleFamiliesShort[family.id] or long[i]
+  ids[i]=idOf('rules_',family.id); v.homeRuleIds[i]=idOf('homerule_',family.id); tips[i]=family.years and v.tips.ui.ruleFamilySeasons or v.tips.rules[family.sets[1]]
+  local sids,hids,stips={},{},{}
+  for k,set in ipairs(family.sets) do
+   local tag=family.id..'_'..(family.years and family.years[k] or set)
+   sids[k]=idOf('rules_',tag); hids[k]=idOf('homerule_',tag); stips[k]=v.tips.rules[set]
+  end
+  v.ruleSeasonIds[i]=sids; v.homeSeasonIds[i]=hids; v.ruleSeasonTips[i]=stips
+ end
+ v.ruleFamilyLabels=W.segmentFits(long,w) and long or short; v.ruleFamilyIds=ids; v.ruleFamilyTips=tips
+end
 local function ruleBlock(v,e,x,y,w)
  local c=W.colors()
  local category,target=ruleCategoryOf(v,e)
+ -- Jeu de règles le plus proche : refait seulement après une modification ou pour un autre profil visé.
+ if v.closestEdits~=v.edits or v.closestRevision~=e.revision or v.closestTarget~=target then
+  v.closestEdits=v.edits; v.closestRevision=e.revision; v.closestTarget=target; v.closestName=C.closestRuleCategory(target,e.profiles[target],C.switchKeys)
+ end
+ -- Jeu montré : celui du profil visé, sinon (règles retouchées à droite) le plus proche, signalé « Personnalisées ».
+ local shown=category or v.closestName or 'base'
+ local fi=D.ruleFamilyIndex(shown) or 1
+ local family=D.ruleFamilies[fi]
+ -- Saison retenue par catégorie : un clic sur la catégorie rappelle la dernière saison choisie (la première sinon).
+ v.ruleSeasonPick=v.ruleSeasonPick or {}
+ if category then v.ruleSeasonPick[family.id]=category end
+ local seasons=family.years~=nil and #family.sets>1
+ local iw=w-20
+ D.ruleFamilyTexts(v,iw)
  local top=y
  local note=C.solo(v.view) and L.ruleJ or L.rulePresets
- local nh=#W.lines(note,w-20,12)*W.lineHeight(12)
- local listH=#C.ruleCategories*43
- local tail=#W.lines(L.ruleRaceOnly,w-20,12)*W.lineHeight(12)
- local height=8+24+6+nh+6+listH+6+tail+8+28+10
+ local nh=#W.lines(note,iw,12)*W.lineHeight(12)
+ local desc=T.rules[shown] or ''
+ local dh=#W.lines(desc,iw-20,12)*W.lineHeight(12)
+ local cardH=50+dh+10
+ local tail=#W.lines(L.ruleRaceOnly,iw,12)*W.lineHeight(12)
+ local height=8+24+6+nh+10+16+38+(seasons and 54 or 0)+cardH+8+tail+8+28+10
  W.panel(x,y,w,height)
  y=y+8
  if W.visible(y,24) then W.heading(L.ruleSetsHeading,x+10,y,w-20) end
  y=y+30
- if W.visible(y,nh) then W.paragraph(note,x+10,y,w-20,12,c.label) end
- y=y+nh+6
- for _,name in ipairs(C.ruleCategories) do
-  if W.visible(y,40) then
-   local active=category==name
-   if W.row(idOf('rules_',name),x+10,y,w-20,40,active,v.tips.rules[name]) then
-    C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v)
-   end
-   local cw=active and W.chipWidth(L.chipActive) or 0
-   W.cell(W.upper(L.ruleNames[name]),x+20,y+5,w-44-cw,13,active and c.cyanText or c.text,'cond')
-   W.cell(L.ruleMeta[name] or '',x+20,y+22,w-44-cw,11,c.label,'mono')
-   if active then W.chip(L.chipActive,x+w-20-cw,y+12,'C') end
-  end
-  y=y+43
+ if W.visible(y,nh) then W.paragraph(note,x+10,y,iw,12,c.label) end
+ y=y+nh+10
+ -- 1. Catégorie.
+ if W.visible(y,16) then W.label(L.ruleFamilyLabel,x+10,y) end
+ y=y+16
+ if W.visible(y,28) then
+  local picked=W.segment('rules_family',v.ruleFamilyLabels,x+10,y,iw,28,category and fi or 0,nil,v.ruleFamilyIds,v.ruleFamilyTips)
+  local pick=picked and D.ruleFamilies[picked]
+  local name=pick and (v.ruleSeasonPick[pick.id] or pick.default or pick.sets[1])
+  if name and name~=category then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
  end
- y=y+3
- if W.visible(y,tail) then W.paragraph(L.ruleRaceOnly,x+10,y,w-20,12,c.label) end
+ y=y+38
+ -- 2. Saison du règlement (catégorie à plusieurs saisons) : segment, ou bouton à défilement s'il y en a trop.
+ if seasons then
+  if W.visible(y,16) then W.label(L.ruleSeasonLabel,x+10,y) end
+  y=y+16
+  if W.visible(y,28) then
+   local at=0; for k,set in ipairs(family.sets) do if set==category then at=k end end
+   local picked
+   if W.segmentFits(family.years,iw) then
+    picked=W.segment('rules_season',family.years,x+10,y,iw,28,at,nil,v.ruleSeasonIds[fi],v.ruleSeasonTips[fi])
+   else
+    local k=0; for j,set in ipairs(family.sets) do if set==shown then k=j end end
+    if W.cycle('rules_season',family.years[k] or '',x+10,y,iw,28,v.tips.ui.ruleFamilySeasons) then picked=k%#family.sets+1 end
+   end
+   local name=picked and family.sets[picked]
+   if name and name~=category then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
+  end
+  y=y+38
+ end
+ -- 3. Carte du jeu de règles appliqué : nom, caractéristiques, détail.
+ if W.visible(y,cardH) then
+  W.rect(x+10,y,iw,cardH,category and c.select or c.block)
+  if category then W.frameRect(x+10,y,iw,cardH,c.selectLine); W.rect(x+10,y,2,cardH,c.cyan) end
+  local chip=category and L.chipActive or L.ruleCustomShort
+  local cw=W.chipWidth(chip)
+  W.cell(W.upper(L.ruleNames[shown]),x+20,y+8,iw-30-cw,13,category and c.cyanText or c.text,'cond')
+  W.chip(chip,x+iw-cw,y+7,category and 'C' or 'a')
+  W.cell(L.ruleMeta[shown] or '',x+20,y+30,iw-20,11,c.label,'mono')
+  W.paragraph(desc,x+20,y+50,iw-20,12,c.muted)
+ end
+ y=y+cardH+8
+ if W.visible(y,tail) then W.paragraph(L.ruleRaceOnly,x+10,y,iw,12,c.label) end
  y=y+tail+8
  if W.visible(y,28) then
-  -- Jeu de règles le plus proche : refait seulement après une modification ou pour un autre profil visé.
-  if v.closestEdits~=v.edits or v.closestRevision~=e.revision or v.closestTarget~=target then
-   v.closestEdits=v.edits; v.closestRevision=e.revision; v.closestTarget=target; v.closestName=C.closestRuleCategory(target,e.profiles[target],C.switchKeys)
-  end
   local name=v.closestName
   if v.rulesResetFor~=name then v.rulesResetFor=name; v.rulesResetText=string.format(L.rulesResetTo,L.ruleNames[name]) end
   if W.button('rules_reset',v.rulesResetText,x+10,y,w-20,28,false,v.tips.ui.rulesReset,'outline') then
@@ -699,6 +788,73 @@ local function safetyBlock(v,e,x,y,w)
  y=y+4
  return y+W.message(L.safetyGridNote,x,y,w,'mut')+8
 end
+-- 2.0.9.1 (demande du pilote du 11 décembre) : modèles de la session (dossiers des voitures, chacun une fois), relus
+-- toutes les K.modelListPeriod s, triés par nom.
+-- (champs de D : plus de place pour des locales du module, limite de LuaJIT.)
+function D.sessionModels(v)
+ local e=v.e; local now=e.time or 0
+ if v.modelsAt and now>=v.modelsAt and now<v.modelsAt+K.modelListPeriod then return v.models end
+ v.modelsAt=now
+ local list=v.models; local n=0
+ if e.frame then
+  for i=1,e.frame.count do
+   local a=e.frame.cars[i]
+   local key=a.valid and C.modelKey(a.id)
+   if key then
+    local found=false
+    for j=1,n do if list[j].key==key then list[j].count=list[j].count+1; found=true; break end end
+    if not found and n<K.modelListMax then
+     n=n+1; local m=list[n] or {}; list[n]=m; m.key=key; m.id=a.id; m.count=1
+    end
+   end
+  end
+ end
+ for j=#list,n+1,-1 do list[j]=nil end
+ table.sort(list,function(a,b) return a.key<b.key end)
+ for j=1,n do local m=list[j]; m.label=string.format(L.patternModelCount,m.key,m.count); m.segId='pattern_model_'..j end
+ return list
+end
+-- Modèles de la session : une ligne par modèle, AUTO (classe à l'allure) ou classe 1 à 4 fixée (motif écrit pour lui).
+function D.modelBlock(v,p,x,y,w)
+ local models=D.sessionModels(v)
+ if #models==0 then return y end
+ if W.visible(y,20) then W.label(L.patternModelsColumn,x,y+4); W.label(L.classColumn,x+w-216,y+4) end
+ y=y+22
+ -- Relecture du 14 décembre : message de refus oublié dès que les motifs ou le profil affiché changent.
+ if v.modelPatternSource~=p.classPatterns or v.modelView~=v.view then
+  if v.modelPatternSource~=p.classPatterns then C.patterns(p.classPatterns,v.modelPatterns); v.modelPatternSource=p.classPatterns end
+  v.modelView=v.view; v.modelRefused=nil
+ end
+ local current=v.modelPatterns
+ for j=1,#models do
+  local m=models[j]
+  if W.visible(y,28) then
+   W.cell(m.label,x,y+7,w-226,12,W.colors().text)
+   local class=C.modelClass(current,m.id)
+   local picked=W.segment(m.segId,v.classAutoLabels,x+w-216,y+3,210,22,class and class+1 or 1,v.tips.ui.modelClass)
+   if picked and picked~=(class and class+1 or 1) then
+    local text,why=C.setModelClass(p.classPatterns,m.id,picked>1 and picked-1 or nil)
+    -- Relecture du 14 décembre : classe héritée du motif d'un autre modèle (dossier contenu dans celui-ci) ou d'un motif
+    -- saisi : AUTO ne change rien ici ; dit, avec le motif, au lieu d'un clic sans effet.
+    -- Tour 2 : jugé sur le résultat (AUTO choisi et une classe encore donnée par un motif), dès le premier clic.
+    v.modelRefused=why
+    if text then
+     if text~=p.classPatterns then
+      p.classPatterns=text; v.patternInvalid=false; p.configured=true; Engine.changed(v.e); v.dirty()
+      C.patterns(text,current); v.modelPatternSource=text
+     end
+     if picked==1 then local _,by=C.modelClass(current,m.id); if by then v.modelRefused='inherited'; v.modelRefusedBy=by end end
+    end
+   end
+  end
+  y=y+30
+ end
+ if v.modelRefused=='inherited' and (v.modelInheritedBy~=v.modelRefusedBy or v.modelInheritedLang~=Locale.current) then
+  v.modelInheritedBy=v.modelRefusedBy; v.modelInheritedLang=Locale.current; v.modelInheritedText=string.format(L.patternModelInherited,v.modelRefusedBy or '?')
+ end
+ if v.modelRefused then y=y+W.message(v.modelRefused=='full' and string.format(L.patternModelsFull,K.maxPatterns) or v.modelRefused=='inherited' and v.modelInheritedText or L.patternInvalid,x,y,w,'er')+6 end
+ return y+W.message(L.patternModelsHelp,x,y,w,'mut')+10
+end
 -- Motifs de classes : saisie libre, ou les huit associations motif → classe (segment des classes, effacement).
 local function patternBlock(v,p,x,y,w)
  local c=W.colors()
@@ -711,6 +867,7 @@ local function patternBlock(v,p,x,y,w)
  if v.patternCountFor~=used then v.patternCountFor=used; v.patternCountText=string.format(L.patternCount,used,K.maxPatterns) end
  if W.visible(y,24) then W.heading(L.patternsHeading,x,y,w,v.patternCountText,'mono') end
  y=y+30
+ y=D.modelBlock(v,p,x,y,w)
  if W.visible(y,28) and W.toggle('pattern_rows',L.patternRows,x,y,w,v.open.patternRows==true,v.tips.ui.patternRows) then v.open.patternRows=not v.open.patternRows end
  y=y+34
  if not v.open.patternRows then
@@ -880,7 +1037,7 @@ local function statusLines(v,e,group,view,p,out)
   local t=e.incidents
   out[#out+1]=fmt(v,'accidents',L.accidentStatus,t.activeCount,t.zoneCount,t.holdCount,L.neutralNames[t.neutral and t.neutralMode or 'none'])
   if t.red then out[#out+1]=fmt(v,'red',L.redStatus,t.redInPits,t.redTotal) end
- elseif group=='rules' and v.rulesView=='stops' and view=='C' and (p.mandatoryStops>0 or e.g.mandatoryManual~=true and C.on(p,'rules')) then
+ elseif group=='rules' and v.rulesView=='stops' and view=='C' and (p.mandatoryStops>0 or e.g.mandatoryManual~=true and not C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] and C.on(p,'rules')) then
   local pits=e.pits
   out[#out+1]=fmt(v,'pits',L.pitStatus,L.pitStates[pits.state],pits.csp and L.pitSourceCsp or L.pitSourceRules,pits.done,pits.total)
   if pits.progress<0 and not pits.csp then out[#out+1]=L.pitProgressUnknown end
@@ -889,6 +1046,8 @@ local function statusLines(v,e,group,view,p,out)
  if group=='rules' and v.rulesView=='stops' and view=='C' and C.on(p,'rules') then
   local pits=e.pits
   if e.g.mandatoryManual==true then out[#out+1]=L.mandatoryManualNote
+  -- Relecture du 14 déc. : époque F1 sans arrêt obligatoire (C.ruleNoDistanceStop) : jamais selon la distance.
+  elseif C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] then out[#out+1]=L.mandatoryEraNote
   elseif pits.sprint~=nil and pits.sprintKm>=0 then out[#out+1]=string.format(pits.sprint and L.mandatoryAutoOff or L.mandatoryAutoOn,pits.sprintKm,C.K.sprintMaxKm)
   else out[#out+1]=string.format(L.mandatoryAuto,C.K.sprintMaxKm) end
  end
@@ -1174,7 +1333,10 @@ end
 -- agressivité, prudence, gardés par nom de pilote pour tous les profils, src/drivers.lua). Clic sur un nom : caméra sur
 -- ce pilote (ac.focusCar) ; votre voiture en tête, pour revenir à elle. Textes refaits seulement quand une valeur
 -- affichée change (aucune chaîne neuve à chaque image).
-local driverFields={{'lv','levelPct',1,'%d %%'},{'ag','aggressionPct',1,'%d %%'},{'ca','caution',0.1,'%.1f'}}
+-- 2.1.0 (demande du pilote du 15 décembre) : colonne Grip après Prudence (% de l'adhérence normale ; pas de réglage de
+-- profil : 100 % par défaut et au clic droit).
+local driverFields={{'lv','levelPct',1,'%d %%'},{'ag','aggressionPct',1,'%d %%'},{'ca','caution',0.1,'%.1f'},{'gr',nil,1,'%d %%'}}
+local function fieldDefault(p,f) return f[2] and p[f[2]] or 100 end
 local function driverIds(v,i)
  v.driverIds=v.driverIds or {}
  local ids=v.driverIds[i]
@@ -1199,7 +1361,14 @@ local function driverLayout(v,frame,T,w,now,anyManual)
  v.driverLayoutAt=now+2
  L8=L8 or {cols={}}; L8.key=key; v.driverLayout=L8
  local gapPx=12
- local function head(k) return W.labelWidth(T.cols[k]) end
+ -- 2.0.9.1 (demande du pilote du 10 décembre) : colonne de la position en tête, les autres décalées d'autant.
+ -- Titres mesurés ici (pas à chaque image), avec la place de la flèche du tri (10 px).
+ L8.headW=L8.headW or {}
+ L8.headW[0]=W.labelWidth(T.pos)
+ for k=1,9 do L8.headW[k]=W.labelWidth(T.cols[k]) end
+ L8.posW=math.max(L8.headW[0]+10,W.width('22',11,'mono'))+6
+ w=w-L8.posW-gapPx
+ local function head(k) return L8.headW[k]+10 end
  local nameMax=head(1)
  if frame then
   for i=1,frame.count do
@@ -1216,28 +1385,85 @@ local function driverLayout(v,frame,T,w,now,anyManual)
  -- Valeur, et pour une IA à la main (même ligne, demande du pilote du 10 décembre) : −, curseur, +, valeur.
  L8.valueW=W.width('100>107 %',11,'mono')+6
  local num=anyManual and 24+48+24+L8.valueW or math.max(L8.valueW,76)
+ -- 2.1.0 (demande du pilote du 15 décembre, colonne Grip : « ça cache les dernières colonnes alors qu'il reste de la
+ -- place ») : place manquante prise d'abord sur les colonnes elles-mêmes (curseurs jusqu'à 40 px, nom jusqu'à 90 px, état
+ -- jusqu'à 60 px) ; ensuite seulement écart puis décalage masqués ; enfin, fenêtre très étroite : curseurs retirés (− et +
+ -- seuls). Une colonne n'est donc masquée que si toutes, réduites, ne tiennent pas (L8.least : ces largeurs réduites).
+ local numMid=anyManual and 24+40+24+L8.valueW or L8.valueW
+ local numMin=anyManual and 24+24+L8.valueW or L8.valueW
  local want={nameMax+10,math.max(head(2),40+math.max(W.width(T.auto,11,'cond'),W.width(T.manual,11,'cond'))),
-  math.max(head(3),num),math.max(head(4),num),math.max(head(5),num),stateMax,
-  math.max(head(7),W.width('+0.00',11,'mono')),math.max(head(8),W.width('999 m',11,'mono'))}
- local on={true,true,true,true,true,true,true,true}
- local function total() local s=0; local n=0; for k=1,8 do if on[k] then s=s+want[k]; n=n+1 end end return s+gapPx*(n-1) end
- -- Place manquante : écart, puis décalage masqués ; puis nom réduit (90 px au moins), état tronqué.
+  math.max(head(3),num),math.max(head(4),num),math.max(head(5),num),math.max(head(6),num),stateMax,
+  math.max(head(8),W.width('+0.00',11,'mono')),math.max(head(9),W.width('999 m',11,'mono'))}
+ local least={math.min(want[1],90),want[2],0,0,0,0,math.min(want[7],60),want[8],want[9]}
+ for k=3,6 do least[k]=math.min(want[k],math.max(head(k),numMid)) end
+ L8.least=least; L8.manual=anyManual==true; L8.nameWant=want[1]
+ local on={true,true,true,true,true,true,true,true,true}
+ local function total() local s=0; local n=0; for k=1,9 do if on[k] then s=s+want[k]; n=n+1 end end return s+gapPx*(n-1) end
+ -- Curseurs (niveau, agressivité, prudence, grip) réduits ensemble jusqu'à floor[k].
+ local function sliders(floor)
+  local over=total()-w; if over<=0 then return end
+  local room=0; for k=3,6 do room=room+math.max(0,want[k]-floor[k]) end
+  if room>0 then local share=math.min(1,over/room); for k=3,6 do want[k]=want[k]-math.ceil(math.max(0,want[k]-floor[k])*share) end end
+ end
+ local function shrink(k) local over=total()-w; if over>0 then want[k]=math.max(least[k],want[k]-over) end end
+ sliders(least)
+ shrink(1); shrink(7)
+ -- 2.1.0 (demande du pilote du 17 déc. : « toutes les colonnes doivent s'afficher ») : place manquante prise ensuite
+ -- sur les curseurs (− et + seuls), puis sur la colonne du nom, retirée (nom et voiture dans l'infobulle de la
+ -- position, clic sur la position : caméra) ; écart et décalage ne sont masqués qu'après, en dernier recours.
+ if total()>w then local floor={}; for k=3,6 do floor[k]=math.max(head(k),numMin) end; sliders(floor) end
+ if total()>w then on[1]=false end
+ -- Puis écart entre colonnes resserré (12 -> 6 px), avant de masquer quoi que ce soit.
+ if total()>w then gapPx=6 end
+ -- Puis colonne du mode réduite à l'interrupteur (AUTO / MAIN dans son infobulle).
+ if total()>w then want[2]=40 end
+ if total()>w then on[9]=false end
  if total()>w then on[8]=false end
+ -- 2.1.0 (méthode responsive commune) : fenêtre très étroite, état, grip, prudence puis agressivité masqués plutôt
+ -- que coupés (agrandir la fenêtre ou la vue en jeu les rend).
  if total()>w then on[7]=false end
- if total()>w then want[1]=math.max(90,want[1]-(total()-w)) end
- if total()>w then want[6]=math.max(60,want[6]-(total()-w)) end
+ if total()>w then on[6]=false end
+ if total()>w then on[5]=false end
+ if total()>w then on[4]=false end
  -- Place en trop : répartie selon la largeur de chaque colonne.
  local spare=math.max(0,w-total()); local sum=0
- for k=1,8 do if on[k] then sum=sum+want[k] end end
- local xx=0
- for k=1,8 do
+ for k=1,9 do if on[k] then sum=sum+want[k] end end
+ local xx=L8.posW+gapPx
+ for k=1,9 do
   local col=L8.cols[k] or {}; L8.cols[k]=col
   if on[k] then
    col.w=math.floor(want[k]+spare*want[k]/math.max(1,sum)); col.x=xx; xx=xx+col.w+gapPx
   else col.w=0; col.x=xx end
-  col.right=k>=3 and k~=6
+  col.right=k>=3 and k~=7
  end
  return L8
+end
+-- 2.0.9.1 : valeur de tri d'une ligne du tableau des pilotes (colonne k, 0 : position), celle que la ligne affiche ;
+-- nil : rien à trier (position inconnue, colonnes des IA pour votre voiture, IA pas encore prise en main).
+function D.driverKey(e,d,p,k,i)
+ local a=e.frame.cars[i]
+ if not a then return nil end
+ if k==0 then return (a.position or 0)>0 and a.position or nil end
+ local name=Drivers.nameOf(a)
+ if k==1 then return (name or ''):lower() end
+ if a.player then return nil end
+ local key=Drivers.key(name); local m=key and d.map[key] or nil
+ if k==2 then return m and 1 or 0 end
+ local s,cmd=e.states[i],e.commands[i]
+ local live=s and cmd and cmd.active
+ if k==3 then return m and m.lv or live and cmd.level*100/K.levelLift or p.levelPct end
+ if k==4 then
+  if m then return m.ag end
+  if not live then return p.aggressionPct end
+  local an=cmd.aggression
+  return an<=K.maxAggression and an/K.maxAggression*100 or 100+(an-K.maxAggression)/math.max(1e-6,K.aggrCeil-K.maxAggression)*5
+ end
+ if k==5 then return m and m.ca or live and cmd.caution or p.caution end
+ if k==6 then return m and (m.gr or 100) or 100 end
+ if not live then return nil end
+ if k==7 then return L.states[s.state] or s.state or '' end
+ if k==8 then return cmd.offset end
+ return s.gap<math.huge and s.gap or nil
 end
 local function driversBlock(v,e,p,x,y,w,compact)
  local c=W.colors(); local T=L.drivers; local d=e.drivers; local frame=e.frame
@@ -1279,9 +1505,32 @@ local function driversBlock(v,e,p,x,y,w,compact)
  local L8=driverLayout(v,frame,T,w,now,v.drvAnyManual==true)
  local anyManual=false
  local cols=L8.cols
- for k,col in ipairs(cols) do
-  if col.w>0 then
-   if col.right then W.right(W.upper(T.cols[k]),x+col.x+col.w,y,11,c.label,'label') else W.label(T.cols[k],x+col.x,y) end
+ -- 2.0.9.1 (demandes du pilote du 10 décembre) : position au classement en tête ; clic sur le titre d'une colonne :
+ -- lignes triées par cette colonne (position : comme un classement), nouveau clic : sens inverse, troisième clic : ordre
+ -- habituel ; petite flèche du sens à côté du titre.
+ v.drvSortIds=v.drvSortIds or {[0]='drv_sort'}
+ for k=0,9 do
+  local col=k>0 and cols[k] or nil
+  local cx,cw=k>0 and col.x or 0,k>0 and col.w or L8.posW
+  if cw>0 then
+   local id=v.drvSortIds[k]; if not id then id='drv_sort_'..k; v.drvSortIds[k]=id end
+   local click,hover=W.hit(id,x+cx,y-2,cw,18)
+   if click then
+    if v.drvSortCol~=k then v.drvSortCol=k; v.drvSortDir=1 elseif v.drvSortDir==1 then v.drvSortDir=-1 else v.drvSortCol=nil end
+    v.drvOrderBy=nil
+   end
+   local active=v.drvSortCol==k
+   local right=k==0 or col.right
+   local tc=(active or hover) and c.cyanText or c.label
+   if k==0 then W.right(W.upper(T.pos),x+cw,y,11,tc,'label')
+   elseif right then W.right(W.upper(T.cols[k]),x+cx+cw,y,11,tc,'label')
+   else W.text(W.upper(T.cols[k]),x+cx,y,11,tc,'label') end
+   if active then
+    -- Flèche contre le titre, du côté libre (à gauche d'un titre aligné à droite, à droite d'un titre aligné à gauche).
+    local ax=right and x+cx+cw-L8.headW[k]-10 or x+cx+L8.headW[k]+4
+    if v.drvSortDir==1 then W.tri(ax,y+9,ax+7,y+9,ax+3.5,y+3,c.cyanText) else W.tri(ax,y+3,ax+7,y+3,ax+3.5,y+9,c.cyanText) end
+   end
+   W.help(T.tipSort,x+cx,y-2,cw,18,4)
   end
  end
  y=y+18
@@ -1291,7 +1540,30 @@ local function driversBlock(v,e,p,x,y,w,compact)
  local refresh=v.drvRowsAt==nil or now>=v.drvRowsAt or now<v.drvRowsAt-1
  if refresh then v.drvRowsAt=now+0.2 end
  if frame then
-  for i=1,frame.count do
+  -- 2.0.9.1 : ordre des lignes, trié au plus cinq fois par seconde, au clic ou quand la grille change, sur la valeur
+  -- affichée de la colonne (D.driverKey) ; valeur absente (position inconnue, votre voiture pour les colonnes des IA, IA
+  -- pas encore prise en main) en fin dans les deux sens ; égalités dans l'ordre habituel.
+  local order=v.drvOrder or {}; v.drvOrder=order
+  local by=v.drvSortCol and v.drvSortCol*2+(v.drvSortDir==1 and 0 or 1) or -1
+  if refresh or v.drvOrderN~=frame.count or v.drvOrderBy~=by then
+   v.drvOrderN=frame.count; v.drvOrderBy=by
+   for n=1,frame.count do order[n]=n end
+   for n=#order,frame.count+1,-1 do order[n]=nil end
+   if v.drvSortCol then
+    local keys=v.drvKeys or {}; v.drvKeys=keys
+    for n=1,frame.count do keys[n]=D.driverKey(e,d,p,v.drvSortCol,n) end
+    for n=#keys,frame.count+1,-1 do keys[n]=nil end
+    v.drvLess=v.drvLess or function(i,j)
+     local ka,kb=v.drvKeys[i],v.drvKeys[j]
+     if ka==nil or kb==nil then if ka==nil and kb==nil then return i<j end; return kb==nil end
+     if ka~=kb then if v.drvSortDir==1 then return ka<kb end; return ka>kb end
+     return i<j
+    end
+    table.sort(order,v.drvLess)
+   end
+  end
+  for n=1,frame.count do
+   local i=order[n]
    local a=frame.cars[i]
    -- Relecture 2.1.0 : nom de base (sans le niveau que l'app réécrit chaque seconde dans a.name).
    local name=a and Drivers.nameOf(a)
@@ -1311,9 +1583,14 @@ local function driversBlock(v,e,p,x,y,w,compact)
      -- choisi des listes), pour savoir sur lequel on est une fois la souris partie.
      local focused=frame.focus==i
      if focused then W.rect(x,y,w,h,c.select); W.rect(x,y,2,h,c.cyan) elseif shown%2==0 then W.rect(x,y,w,h,c.rowAlt) end
+     if row.pos~=a.position then row.pos=a.position; row.posT=(a.position or 0)>0 and tostring(a.position) or '—' end
+     W.right(row.posT,x+L8.posW,y+4,11,focused and c.cyanText or c.soft,'mono')
      local nc=cols[1]
-     local clicked,hover=W.hit(ids.name,x,y,nc.w,h)
-     W.cell(row.label,x+nc.x+6,y+4,nc.w-8,12,(hover or focused) and c.cyanText or a.player and c.soft or c.text,'sb')
+     -- Relecture du 14 décembre : position et nom entier (colonne décalée). 2.1.0 (17 déc.) : nom retiré, position seule
+     -- (zone arrêtée avant l'interrupteur du mode, qui déborde de 4 px à gauche).
+     local nameW=nc.w>0 and nc.x+nc.w or L8.posW
+     local clicked,hover=W.hit(ids.name,x,y,nameW,h)
+     if nc.w>0 then W.cell(row.label,x+nc.x+6,y+4,nc.w-8,12,(hover or focused) and c.cyanText or a.player and c.soft or c.text,'sb') end
      local s,cmd=e.states[i],e.commands[i]
      local live=not a.player and s and cmd and cmd.active
      -- Décision du pilote (9 décembre) : au survol du nom, état de l'IA, raison et valeurs qu'elle reçoit vraiment ; texte
@@ -1339,7 +1616,16 @@ local function driversBlock(v,e,p,x,y,w,compact)
        tip=row.tip
       else tip=T.tipIdle end
      end
-     W.help(tip,x,y,nc.w,h,4)
+     -- Colonne du nom retirée (place manquante, 2.1.0) : nom et voiture en tête de l'infobulle de la position.
+     if nc.w<=0 then
+      if row.carFor~=a.id then row.carFor=a.id; row.car=Adapter.carName(a.index) or a.id or '' end
+      if row.tipFull~=tip or row.tipLabel~=row.label or row.tipCar~=row.car then
+       row.tipFull=tip; row.tipLabel=row.label; row.tipCar=row.car
+       row.tipNamed=row.label..(row.car~='' and ' · '..row.car or '')..'\n'..tip
+      end
+      tip=row.tipNamed
+     end
+     W.help(tip,x,y,nameW,h,4)
      if clicked then Adapter.focusCar(a.index) end
      if not a.player then
       local mc=cols[2]
@@ -1349,12 +1635,15 @@ local function driversBlock(v,e,p,x,y,w,compact)
        if manual then Drivers.auto(d,name) elseif not Drivers.manual(d,name,p) then v.driverMessage=string.format(T.full,K.driverMax) end
        v.driverMessage=''; v.dirty()
       end
-      W.text(manual and T.manual or T.auto,x+mc.x+40,y+4,11,manual and c.cyanText or c.label,'cond')
+      if mc.w>44 then W.text(manual and T.manual or T.auto,x+mc.x+40,y+4,11,manual and c.cyanText or c.label,'cond') end
       for k,f in ipairs(driverFields) do
        local fc=cols[k+2]
        local cx=x+fc.x; local cw=fc.w
+       if cw>0 then
        -- À la main : valeur réglée ; en automatique : valeur reçue (sinon celle du profil, IA pas encore prise en main).
-       local value=manual and m[f[1]] or live and (k==1 and lv or k==2 and ag or ca/10) or p[f[2]]
+       -- Grip (2.1.0) : en automatique, adhérence que l'app écrit vraiment (bonus, pluie, anti-glissade compris), 100 % sinon.
+       local hs=k==4 and v.host and v.host.cars[i]
+       local value=manual and (m[f[1]] or 100) or k==4 and (live and hs and hs.owned and hs.grip and hs.grip/K.gripBase*100 or 100) or live and (k==1 and lv or k==2 and ag or ca/10) or fieldDefault(p,f)
        local vt
        if k==1 and live and not manual and la~=lv then
         if row.lvs~=lv*1000+la then row.lvs=lv*1000+la; row.lvPair=string.format('%d>%d %%',lv,la) end
@@ -1364,15 +1653,20 @@ local function driversBlock(v,e,p,x,y,w,compact)
        if manual then
         local b=Drivers.bounds[f[1]]
         local vw=L8.valueW
-        local result,right2=W.slider(ids[f[1]],cx+24,y+4,math.max(10,cw-vw-48),value,b[1],b[2],f[3],T.tips[k],p[f[2]])
+        -- 2.1.0 (fenêtre étroite) : curseur seulement s'il reste au moins 16 px entre − et + ; sinon − et + seuls. Première
+        -- image d'une ligne passée à la main (largeurs encore faites sans IA à la main) : curseur comme avant.
+        local sw=cw-vw-48
+        local result,right2
+        if sw>=16 or not L8.manual then result,right2=W.slider(ids[f[1]],cx+24,y+4,math.max(10,sw),value,b[1],b[2],f[3],T.tips[k],fieldDefault(p,f)) end
         local minus=W.pm(ids[f[1]..'m'],'−',cx,y+3,T.tips[k])
         local plus=W.pm(ids[f[1]..'p'],'+',cx+cw-vw-20,y+3,T.tips[k])
-        if right2 then result=p[f[2]] elseif minus then result=value-f[3] elseif plus then result=value+f[3] end
+        if right2 then result=fieldDefault(p,f) elseif minus then result=value-f[3] elseif plus then result=value+f[3] end
         if result and Drivers.set(d,name,f[1],math.floor(result/f[3]+0.5)*f[3]) then v.dirty() end
+       end
        end
       end
       -- État (couleurs de l'ancienne liste), raison au survol ; décalage latéral et écart.
-      local sc=cols[6]
+      local sc=cols[7]
       if sc.w>0 then
        local stateText=live and (L.states[s.state] or s.state) or '—'
        local stateCol=not live and c.off or s.state=='DRIVE' and c.label or (s.state=='AVOID' or s.state=='CALM') and c.warn or c.cyanText
@@ -1384,7 +1678,7 @@ local function driversBlock(v,e,p,x,y,w,compact)
        if row.off~=off then row.off=off; row.offT=string.format('%+.2f',off/100) end
        if row.gp~=gp then row.gp=gp; row.gapT=gp>=0 and string.format('%d m',gp) or '—' end
       end
-      local oc,gc=cols[7],cols[8]
+      local oc,gc=cols[8],cols[9]
       if oc.w>0 then W.right(live and row.offT or '—',x+oc.x+oc.w,y+4,11,c.soft,'mono') end
       if gc.w>0 then W.right(live and row.gapT or '—',x+gc.x+gc.w,y+4,11,c.soft,'mono') end
      end
@@ -1887,8 +2181,10 @@ local function homeTab(v,e,host)
  local top=HEADER+10
  top=top+banner(v,e,PAD,top,fw-2*PAD)
  local height=fh-top-12
- local cw=(fw-2*PAD-GAP)/2
- local lx,rx=PAD,PAD+cw+GAP
+ -- 2.1.0 (responsive) : sous 760 px virtuels, une seule colonne qui défile (gauche puis droite).
+ local one=W.frame().tier==1
+ local cw=one and fw-2*PAD or (fw-2*PAD-GAP)/2
+ local lx,rx=PAD,one and PAD or PAD+cw+GAP
  -- Préréglage actif (intégré ou personnel), connu avant le dessin : une seule ligne d'état, sous les intégrés.
  v.activePreset=nil
  for _,item in ipairs(v.builtinList) do builtinActive(v,item[2],item[4](view),item[1]) end
@@ -1900,7 +2196,7 @@ local function homeTab(v,e,host)
   if custom[i] and not v.activePreset then v.activePreset=entry.name end
  end
  -- Colonne de gauche : session, puis préréglages intégrés.
- local offset=W.scroll(v.scrolls,'home_left',lx,top,cw,height,v.contentHeights.homeLeft or 0)
+ local offset=W.scroll(v.scrolls,'home_left',lx,top,cw,height,(one and v.contentHeights.homeOne or v.contentHeights.homeLeft) or 0)
  W.clip(lx,top,cw,height)
  local y=top-offset; local x=lx; local w=cw-6
  local frame=e.frame
@@ -1989,32 +2285,50 @@ local function homeTab(v,e,host)
  -- (C.applyRules) ; figé pendant une course lancée.
  local ruleNow=ruleCategoryOf(v,e)
  local locked=C.rulesLocked(e.profile,e.frame)
- if not v.homeRuleLabels or v.homeRuleLang~=Locale.current then
-  v.homeRuleLang=Locale.current; v.homeRuleLabels={}; v.homeRuleIds={}; v.homeRuleTips={}
-  for i,name in ipairs(C.ruleCategories) do v.homeRuleLabels[i]=L.ruleShort[name] or name; v.homeRuleIds[i]=idOf('homerule_',name); v.homeRuleTips[i]=v.tips.rules[name] end
- end
- local ruleAt=0; for i,name in ipairs(C.ruleCategories) do if name==ruleNow then ruleAt=i end end
+ -- Refonte du 14 déc. 2026 (décision du pilote) : même présentation que l'onglet Règles de course, la catégorie puis la
+ -- saison du règlement quand la catégorie en a plusieurs (D.ruleFamilies) ; la dernière saison choisie est rappelée.
+ D.ruleFamilyTexts(v,w-24)
+ local hfi=ruleNow and D.ruleFamilyIndex(ruleNow) or 0
+ local hfam=D.ruleFamilies[hfi]
+ v.ruleSeasonPick=v.ruleSeasonPick or {}
+ if hfam then v.ruleSeasonPick[hfam.id]=ruleNow end
+ local hseasons=not locked and hfam~=nil and hfam.years~=nil and #hfam.sets>1
  local ruleLine=locked and L.homeRulesLocked or L.homeRulesNote
  local rlh=#W.lines(ruleLine,w-24,12)*W.lineHeight(12)
- local rph=8+24+8+(locked and 0 or 28)+rlh+12
+ local rph=8+24+8+(locked and 0 or 28)+(hseasons and 28 or 0)+rlh+12
  W.panel(x,y,w,rph)
  if W.visible(y+8,24) then W.heading(L.homeRulesHeading,x+12,y+8,w-24,ruleNow and L.ruleNames[ruleNow] or L.ruleCustomShort) end
  local ry=y+40
  if not locked then
   if W.visible(ry,22) then
-   local picked=W.segment('homerules',v.homeRuleLabels,x+12,ry,w-24,22,ruleAt,nil,v.homeRuleIds,v.homeRuleTips)
-   local name=picked and C.ruleCategories[picked]
+   local picked=W.segment('homerules',v.ruleFamilyLabels,x+12,ry,w-24,22,hfi,nil,v.homeRuleIds,v.ruleFamilyTips)
+   local pick=picked and D.ruleFamilies[picked]
+   local name=pick and (v.ruleSeasonPick[pick.id] or pick.default or pick.sets[1])
    if name and name~=ruleNow then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
   end
   ry=ry+28
+  if hseasons then
+   if W.visible(ry,22) then
+    local at=0; for k,set in ipairs(hfam.sets) do if set==ruleNow then at=k end end
+    local picked
+    if W.segmentFits(hfam.years,w-24) then
+     picked=W.segment('homeseason',hfam.years,x+12,ry,w-24,22,at,nil,v.homeSeasonIds[hfi],v.ruleSeasonTips[hfi])
+    elseif W.cycle('homeseason',hfam.years[at] or '',x+12,ry,w-24,22,v.tips.ui.ruleFamilySeasons) then picked=at%#hfam.sets+1 end
+    local name=picked and hfam.sets[picked]
+    if name and name~=ruleNow then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
+   end
+   ry=ry+28
+  end
  end
  if W.visible(ry,rlh) then W.paragraph(ruleLine,x+12,ry,w-24,12,locked and c.warn or c.label) end
  y=y+rph+GAP
- W.clip(); v.contentHeights.homeLeft=y+offset-top
- -- Colonne de droite : état en direct, points à vérifier, préréglages personnels.
- offset=W.scroll(v.scrolls,'home',rx,top,cw,height,v.contentHeights.home or 0)
- W.clip(rx,top,cw,height)
- x=rx; y=top-offset
+ -- Colonne de droite : état en direct, points à vérifier, préréglages personnels (à la suite, en une colonne).
+ if one then x=rx else
+  W.clip(); v.contentHeights.homeLeft=y+offset-top
+  offset=W.scroll(v.scrolls,'home',rx,top,cw,height,v.contentHeights.home or 0)
+  W.clip(rx,top,cw,height)
+  x=rx; y=top-offset
+ end
  local t=e.incidents; local liveNow=live(e)
  local on,total=sectionsOn(p)
  if v.sectionsFor~=on then v.sectionsFor=on; v.sectionsText=string.format(L.sectionsActive,on,total) end
@@ -2230,7 +2544,7 @@ local function homeTab(v,e,host)
  v.customPanelH=y-py
  -- 2.0.8 (décision du pilote du 6 décembre) : section WHK Racing, compacte, sous les préréglages personnels.
  y=whkBlock(v,x,y+GAP,w)
- W.clip(); v.contentHeights.home=y+offset-top+GAP
+ W.clip(); if one then v.contentHeights.homeOne=y+offset-top+GAP else v.contentHeights.home=y+offset-top+GAP end
 end
 -- Partie droite des onglets Réglages et Règles de course : titre, puces, réinitialisation, description, état, puis les
 -- réglages qui défilent à la molette.
@@ -2326,7 +2640,7 @@ D.resetProfile=resetProfile
 local function settingsTab(v,e)
  local c=W.colors(); local view=v.view; local p=e.profiles[view]
  local fh=W.frame().h
- local top=HEADER+10; local navW=228
+ local top=HEADER+10; local navW=W.frame().tier==3 and 228 or 188
  W.panel(PAD,top,navW,fh-12-top)
  -- En-tête de la liste : profil affiché, sections actives.
  local on,total=sectionsOn(p)
@@ -2393,7 +2707,7 @@ end
 local function rulesTab(v,e)
  local c=W.colors(); local view=v.view; local p=e.profiles[view]
  local fh=W.frame().h
- local top=HEADER+10; local lw=252
+ local top=HEADER+10; local lw=W.frame().tier==3 and 252 or 212
  local height=fh-12-top
  local offset=W.scroll(v.scrolls,'rules_left',PAD,top,lw,height,v.contentHeights.rulesLeft or 0)
  W.clip(PAD,top,lw,height)
@@ -2412,12 +2726,16 @@ local function rulesTab(v,e)
  -- ensemble pour les Essais, Qualifications et Course ; chaque jeu de règles les règle aussi. Beta 1.29 : en journée
  -- circuit et en hotlap, où rien de cela n'agit, interrupteurs éteints et sans effet, réglages de course non affichés.
  -- 2.0.3 a : pas réglé par le pilote, course décidée par la distance : état de cette course ; sinon la valeur réglée.
- local stops=not solo and (e.g.mandatoryManual~=true and e.pits.sprint~=nil and e.pits.sprint==false or (e.g.mandatoryManual==true or e.pits.sprint==nil) and race.mandatoryStops>0)
+ -- Relecture du 14 déc. : époque F1 sans arrêt obligatoire : choix fixe, comme un réglage du pilote (jamais la distance).
+ local fixed=e.g.mandatoryManual==true or C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or '']==true
+ local stops=not solo and (not fixed and e.pits.sprint~=nil and e.pits.sprint==false or (fixed or e.pits.sprint==nil) and race.mandatoryStops>0)
  shown,toggled,right=ruleRow(v,'stops','mandatory_stop',L.mandatorySwitch,PAD,ny+28,lw-6,stops,v.tips.ui.rulesViewStops,v.tips.ui.mandatoryStop,solo)
  if not solo then
   -- 2.1.0 : clic droit : arrêt obligatoire rendu à la règle automatique (selon la distance de la course).
   if toggled then C.weekendSwitch(e.profiles,'mandatoryStops',not stops); e.g.mandatoryManual=true; mark(v)
-  elseif right then e.g.mandatoryManual=false; mark(v) elseif shown then v.rulesView='stops' end
+  -- Tour 2 de la relecture : dans une époque sans arrêt obligatoire, la règle automatique est « aucun arrêt » : valeur remise.
+  elseif right then e.g.mandatoryManual=false; if C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] then C.weekendSwitch(e.profiles,'mandatoryStops',false) end; mark(v)
+  elseif shown then v.rulesView='stops' end
  end
  local safety=not solo and race.safetyCarEscalation==true
  shown,toggled,right=ruleRow(v,'safety','safety_switch',L.safetySwitch,PAD,ny+56,lw-6,safety,v.tips.ui.rulesViewSafety,v.tips.ui.safetySwitch,solo)
@@ -2664,9 +2982,11 @@ local function diagnosticTab(v,e,host)
  local rx=PAD+lw+GAP; local rw=fw-PAD-rx
  -- Performances : quatre tuiles.
  local py=top
- W.panel(rx,py,rw,82)
+ -- 2.1.0 (responsive) : colonne étroite, tuiles sur deux rangées de deux.
+ local per=rw>=440 and 4 or 2; local ph=per==4 and 82 or 128; v.perfPer=per
+ W.panel(rx,py,rw,ph)
  W.heading(L.performance,rx+12,py+7,rw-24,L.perfScope)
- local tile=(rw-24-15)/4
+ local tile=(rw-24-5*(per-1))/per
  -- Valeurs affichées (au millième) comparées une à une : textes refaits seulement quand l'une change.
  local mean,peak=math.floor(e.meanFrame*1000+0.5),math.floor(e.maxFrame*1000+0.5); local rejected=host.rejected+(frame and frame.invalid or 0)+(frame and frame.errors or 0)
  if v.perfFor~=mean or v.perfPeak~=peak or v.perfErr~=e.errors or v.perfHost~=host.errors or v.perfRej~=rejected or v.perfTimer~=(host.timer~=nil) then
@@ -2679,16 +2999,16 @@ local function diagnosticTab(v,e,host)
  local items=v.perfItems
  items[1][2]=v.perfMean; items[2][2]=v.perfMax; items[3][2]=v.perfErrors; items[4][2]=v.perfRejected
  for i,item in ipairs(items) do
-  local tx=rx+12+(i-1)*(tile+5)
-  W.rect(tx,py+36,tile,40,c.block)
-  W.label(item[1],tx+8,py+41)
-  W.text(item[2],tx+8,py+55,15,i==3 and (e.errors+host.errors==0 and c.ok or c.danger) or c.text,'mono')
+  local tx=rx+12+((i-1)%per)*(tile+5); local ty=py+36+math.floor((i-1)/per)*46
+  W.rect(tx,ty,tile,40,c.block)
+  W.cell(W.upper(item[1]),tx+8,ty+5,tile-12,11,c.label,'label')
+  W.text(item[2],tx+8,ty+19,15,i==3 and (e.errors+host.errors==0 and c.ok or c.danger) or c.text,'mono')
   -- Unité des temps (maquette) : « ms » en petit après la moyenne et le maximum.
-  if i<=2 and host.timer then W.text(L.perfUnit,tx+8+W.width(item[2],15,'mono'),py+59,11,c.label,'mono') end
+  if i<=2 and host.timer then W.text(L.perfUnit,tx+8+W.width(item[2],15,'mono'),ty+23,11,c.label,'mono') end
  end
- W.help(host.timer and v.tips.ui.performance or L.runtimeTiming,rx,py,rw,82,2)
+ W.help(host.timer and v.tips.ui.performance or L.runtimeTiming,rx,py,rw,ph,2)
  -- Journal circulaire, filtrable par niveau.
- local ly=py+82+GAP
+ local ly=py+ph+GAP
  local lh=bottom-ly
  W.panel(rx,ly,rw,lh)
  W.heading(L.logs,rx+12,ly+7,rw-24-210)
@@ -2754,6 +3074,7 @@ local function windowSetup(v)
  v.diagCols={{L.colCar,0,0},{L.colState,0,0},{L.colOffset,0,0},{L.colNAP,0,0},{L.colGap,0,0}}
  v.perfItems={{L.perfLabels[1],''},{L.perfLabels[2],''},{L.perfLabels[3],''},{L.perfLabels[4],''}}
  v.classLabels={}; for i=1,K.classPatternClassMax do v.classLabels[i]=intText(i) end
+ v.classAutoLabels={L.classAuto}; for i=1,K.classPatternClassMax do v.classAutoLabels[i+1]=intText(i) end
  v.lightColors={[K.flagStart]=c.ok,[K.flagCaution]=c.flagYellow,[K.flagSlippery]=c.orangeDot,[K.flagStop]=c.flagRed,[K.flagSlowVehicle]=c.flagWhite,[K.flagFasterCar]=c.flagBlue}
  v.legendColors={c.ok,c.flagYellow,c.flagRed,c.flagWhite,c.orangeDot,c.flagBlue}
  -- Noms courts des capacités (maquette, Beta 1.38) ; les états longs restent dans l'infobulle.
@@ -2885,7 +3206,7 @@ function M.main(v)
   if kind=='builtin' then name=v.builtinNames[name] or name end
   v.loadedName=name or e.g.loadedPreset
  end
- W.userScale=e.g.windowScale or 1
+ W.userScale=e.g.windowScale or W.defaultScale
  W.begin('main')
  -- Erreur de dessin : polices et découpes refermées dans la même image, puis l'erreur remonte (journalisée une fois).
  local ok,err=pcall(drawWindow,v,e,host)
@@ -2935,10 +3256,12 @@ local function box(t,x1,y1,x2,y2) t[1]=x1; t[2]=y1; t[3]=x2; t[4]=y2; return t e
 -- Alignements DWrite (ui.Alignment) : début, centre, fin.
 local START,CENTER,FINISH=-1,0,1
 -- Texte dans un cadre {x1,y1,x2,y2}, aligné, éventuellement replié ; sans DWrite : texte simple en haut à gauche.
+-- 2.1.0 (méthode responsive commune) : taille entière et cadre arrondi au pixel (texte net à toute taille d'overlay).
 local function write(text,size,r,color,align,wrap)
+ size=math.floor(size+0.5)
  if callable(ui.dwriteDrawTextClipped) then
-  ui.dwriteDrawTextClipped(text,size,pv(r[1],r[2]),pv(r[3],r[4]),align,wrap and START or CENTER,wrap==true,color)
- else ui.drawText(text,pv(r[1],r[2]),color) end
+  ui.dwriteDrawTextClipped(text,size,pv(math.floor(r[1]+0.5),math.floor(r[2]+0.5)),pv(math.floor(r[3]+0.5),math.floor(r[4]+0.5)),align,wrap and START or CENTER,wrap==true,color)
+ else ui.drawText(text,pv(math.floor(r[1]+0.5),math.floor(r[2]+0.5)),color) end
 end
 -- Polices de l'overlay : celles de la fenêtre (src/widgets), poussées seulement si DWrite est complet, et seulement
 -- quand la police change (une seule poussée à la fois) ; tout est dépilé en fin de dessin, même après une erreur.
@@ -2957,6 +3280,7 @@ local function fontRelease() while overlayDepth>0 do ui.popDWriteFont(); overlay
 -- Largeurs mesurées par police poussée, taille et texte : mémorisées (vidées au-delà de K.uiMeasureCache), comme celles du kit.
 local measured,measuredCount={},0
 local function textWidth(text,size)
+ size=math.floor(size+0.5)
  local key=overlayFont or ''
  local byFont=measured[key]
  if not byFont then byFont={}; measured[key]=byFont end
@@ -2974,7 +3298,7 @@ end
 -- Plus grande taille (au plus size) qui fait tenir le texte sur une ligne de la largeur donnée.
 local function fitSize(text,size,width)
  local w=textWidth(text,size)
- return w>width and math.max(10,size*width/w) or size
+ return w>width and math.max(10,math.floor(size*width/w)) or size
 end
 -- Disposition du bandeau (pure, testée) : une bande à hauteur de fenêtre (drapeau, titre et consigne courte sur une
 -- ligne, delta à droite), la version en petit dans le coin haut droit ; la ligne des pastilles n'est réservée que si

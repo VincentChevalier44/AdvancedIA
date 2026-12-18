@@ -149,7 +149,9 @@ function M.update(t,e,frame,now)
     -- Sortie : dépannage, drapeau rouge, pénalité sans service (aucun arrêt à l'emplacement) : pas un échantillon.
     if c.served and not c.bad and not a.teleport and not towed then
      local before=M.loss(t,fieldLap(e,frame))
-     sample(t,now-c.at,((a.spline or 0)-c.spline)%1)
+     -- 2.1.0 : temps ajouté par les aléas aux stands (src/pits.lua) jamais appris.
+     local pc=e.pits.cars[i]
+     sample(t,now-c.at-(pc and pc.extraDone or 0),((a.spline or 0)-c.spline)%1)
      local after=M.loss(t,fieldLap(e,frame))
      if t.known and after>=0 and (before<0 or abs(after-t.logged)>K.pitLossLogStep) then
       t.logged=after

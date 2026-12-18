@@ -3,16 +3,20 @@
 -- parallélogramme, onglets inclinés, interrupteurs, puces, curseurs avec repère du défaut. Aplats seulement : aucun
 -- dégradé, filtre, espacement de lettres ni animation, chaque état a sa couleur fixe. Polices livrées avec l'app
 -- (fonts/, licence OFL) : Barlow (texte), Barlow Condensed (libellés, titres, boutons, onglets), JetBrains Mono (valeurs) ;
--- sans elles, Segoe UI et Consolas. Canevas virtuel : 900 px de large au minimum (réduit à l'échelle en dessous), plus
--- large ensuite (les colonnes s'élargissent, le texte garde sa taille). Une seule infobulle par image, la plus précise
+-- sans elles, Segoe UI et Consolas. 2.1.0 (méthode responsive commune, 16 déc.) : échelle = taille de texte choisie
+-- seulement, tailles de police et positions arrondies au pixel ; la mise en page suit la largeur (paliers 900 et 760,
+-- W.tier) ; sous 640 px virtuels, l'échelle descend juste assez (par pas de 0,05). Une seule infobulle par image, la plus précise
 -- l'emporte ; zones qui défilent découpées, à la molette ; aucun texte reconstruit d'une image à l'autre sans changement.
 -- Beta 1.52 (relecture) : plafonds des mémoires et tolérance du curseur dans K (src/config).
 local K=require('src/config').K
 local W={}
 -- active : dernier état allumé de chaque commande dessinée (surbrillance vérifiable).
 local f={ox=0,oy=0,s=1,w=900,h=700,tip=nil,tipPriority=-1,fontDepth=0,clip=nil,id='aai',active={}}
-W.minWidth=900
--- 2.0.2 j : taille du texte choisie par le joueur (réglage global windowScale, 1 à 1,5) ; posée par ui.lua avant W.begin.
+W.minWidth=640
+-- 2.1.0, méthode v5 : largeur de la mise en page complète à 1x (zoom en dessous) et taille du texte par défaut.
+W.designWidth=900; W.defaultScale=0.85
+-- 2.0.2 j : taille du texte choisie par le joueur (réglage global windowScale ; 2.1.0, méthode v4 : 0,75 à 1,5) ;
+-- posée par ui.lua avant W.begin.
 W.userScale=1
 local function hex(h,a)
  local r,g,b=h:match('^#(%x%x)(%x%x)(%x%x)$')
@@ -103,7 +107,9 @@ local function vec(x,y)
  if not p then p=vec2(x,y); pool[poolAt]=p else p.x=x; p.y=y end
  return p
 end
-function W.point(x,y) return vec(f.ox+x*f.s,f.oy+y*f.s) end
+-- 2.1.0 : arrondi au pixel (texte net, rectangles voisins jointifs : chaque bord arrondi séparément).
+local floor=math.floor
+function W.point(x,y) return vec(floor(f.ox+x*f.s+0.5),floor(f.oy+y*f.s+0.5)) end
 -- Point réutilisé en coordonnées de fenêtre (overlay) : consommé aussitôt par l'appel de dessin.
 W.vec=vec
 local point=W.point
@@ -114,25 +120,32 @@ function W.begin(id)
  f.fontDepth=0; f.fontRole=nil; f.fontName=nil; f.clip=nil
  local raw=ui.getCursor(); local space=ui.availableSpace()
  f.id=id; f.ox=raw.x; f.oy=raw.y
- -- 2.0.2 j : échelle plafonnée par la taille choisie (W.userScale) ; fenêtre trop étroite : réduite comme avant.
- local u=W.userScale; if type(u)~='number' or u~=u or u<1 then u=1 elseif u>1.5 then u=1.5 end
- f.s=math.max(0.5,math.min(u,space.x/W.minWidth))
+ -- 2.0.2 j : taille choisie (W.userScale). 2.1.0, méthode v5 (décisions du pilote du 17 déc. : apps énormes même
+ -- réduites) : la fenêtre est un zoom net ; plus étroite que W.designWidth x taille, tout est réduit en proportion
+ -- (pas de 0,05, jamais sous 0,5) et la mise en page complète est gardée. Les paliers ne servent que sous 0,5.
+ local u=W.userScale; if type(u)~='number' or u~=u then u=W.defaultScale elseif u<0.5 then u=0.5 elseif u>1.5 then u=1.5 end
+ local z=floor(space.x/W.designWidth*20+1e-6)/20
+ if z<u then u=math.max(0.5,z) end
+ if space.x<W.minWidth*u then u=math.max(0.25,floor(space.x/W.minWidth*20+1e-6)/20) end
+ f.s=u
  if cacheScale~=f.s then cacheScale=f.s; forget() end
- f.w=math.max(W.minWidth,space.x/f.s); f.h=math.max(400,space.y/f.s)
+ f.w=math.max(W.minWidth,space.x/f.s); f.h=math.max(260,space.y/f.s)
+ -- Palier de mise en page : 3 (≥ 900), 2 (760 à 899), 1 (< 760).
+ f.tier=f.w>=900 and 3 or f.w>=760 and 2 or 1
  f.tip=nil; f.tipPriority=-1; f.clip=nil
  ui.drawRectFilled(vec(raw.x,raw.y),vec(raw.x+space.x,raw.y+space.y),W.colors().bg,0)
  return f
 end
 function W.frame() return f end
 function W.rect(x,y,w,h,col,r)
- if w>0 and h>0 then ui.drawRectFilled(point(x,y),point(x+w,y+h),col,(r or 0)*f.s) end
+ if w>0 and h>0 then ui.drawRectFilled(point(x,y),point(x+w,y+h),col,r and floor(r*f.s+0.5) or 0) end
 end
 -- Cadre intérieur d'un pixel (box-shadow: inset 0 0 0 1px).
 function W.frameRect(x,y,w,h,col,th)
  th=th or 1
  W.rect(x,y,w,th,col); W.rect(x,y+h-th,w,th,col); W.rect(x,y+th,th,h-2*th,col); W.rect(x+w-th,y+th,th,h-2*th,col)
 end
-function W.line(x,y,x2,y2,col,th) ui.drawLine(point(x,y),point(x2,y2),col,(th or 1)*f.s) end
+function W.line(x,y,x2,y2,col,th) ui.drawLine(point(x,y),point(x2,y2),col,math.max(1,floor((th or 1)*f.s+0.5))) end
 function W.circle(x,y,r,col) ui.drawCircleFilled(point(x,y),r*f.s,col,20) end
 local quadFilled=nil
 local function canQuad()
@@ -169,15 +182,17 @@ end
 -- Texte : rôle de police (body, sb, label, cond, display, mono ; true = sb).
 function W.text(str,x,y,size,col,r)
  use(role(r))
- ui.dwriteDrawText(str,(size or 12)*f.s,point(x,y),col or W.colors().text)
+ ui.dwriteDrawText(str,W.px(size or 12),point(x,y),col or W.colors().text)
 end
+-- 2.1.0 : taille de police en pixels entiers (jamais fractionnaire : texte net).
+function W.px(size) local px=floor(size*f.s+0.5); return px<1 and 1 or px end
 local function count() cacheCount=cacheCount+1; if cacheCount>K.uiDrawCache then forget() end end
 local function width(str,size,r)
  r=role(r)
  local t=level(level(widths,r),size)
  local hit=t[str]
  if hit then return hit end
- use(r); local v=ui.measureDWriteText(str,size*f.s).x/f.s
+ use(r); local v=ui.measureDWriteText(str,W.px(size)).x/f.s
  count(); t[str]=v
  return v
 end

@@ -44,6 +44,13 @@ tests.FIRST_LAP_STRAIGHT_150=function()
   return e3.commands[2].caution
  end
  local near,far=settled(12),settled(400); assert(math.abs(near-far)<1e-6,'no follow caution on the straight ('..near..' vs '..far..')')
+ -- 2.0.9 (mutations) : même règle sans K.raceNoLift (côté libre) : l'exemption de la ligne droite tient seule.
+ do
+  local keep=K.raceNoLift; K.raceNoLift=false
+  local okA,n2=pcall(settled,12); local okB,f2=pcall(settled,400)
+  K.raceNoLift=keep; assert(okA,n2); assert(okB,f2)
+  assert(math.abs(n2-f2)<1e-6,'straight without the side-open rule: no follow caution ('..n2..' vs '..f2..')')
+ end
  cmd=straight(12,100,nil,nil,true); assert(cmd.brake==0 and cmd.throttleLimit<1 and cmd.throttleLimit>K.radarStartLift,'no lane: graded lift')
  cmd=straight(15,100,nil,nil,true); assert(cmd.brake==0 and (cmd.throttleLimit or 1)>=1-1e-9,'no lane, 0.76 s: foot kept down (beyond K.radarStraightTTC s)')
  -- Voiture de derrière plus près de son contact que soi du sien (4 m à +50 km/h) : jamais de levée, jamais de frein.
@@ -250,7 +257,9 @@ tests.SC_EXIT_FALLBACK_150=function()
  F.tick(e2,f2,K.scCallTime+0.1); f2.cars[5].inPitBox=false; F.tick(e2,f2,K.scLaneMax+0.5)
  assert(t2.safetyPhase=='place' and count(e2,'restee dans la voie des stands, posee en piste hors de la vue du joueur')==1,'stuck in the pit lane: fallback')
 end
-tests.SC_EXIT_TIMING_150=function()
+-- 2.1.0 (décision du pilote du 15 décembre) : attente du meneur gardée, interrupteur interne K.scAlwaysOut coupé ;
+-- allumé (défaut), sortie après le temps d'appel : tests/review210q.lua LOCK_SC_ALWAYS_OUT_210.
+local function exitTiming()
  -- Jonction connue : libérée quand le meneur est à moins de K.scExitLead s de la sortie des stands.
  local e,f=scScene(); local t=e.incidents
  e.merge.spline=6000/f.length; f.cars[2].position=1
@@ -262,6 +271,12 @@ tests.SC_EXIT_TIMING_150=function()
  local e2,f2=scScene(); local t2=e2.incidents
  e2.merge.spline=6000/f2.length; f2.cars[2].position=1; F.place(f2,2,200,0)
  F.tick(e2,f2,K.scCallMaxWait+0.5); assert(t2.safetyPhase=='exit','released after the longest wait')
+end
+tests.SC_EXIT_TIMING_150=function()
+ local old=K.scAlwaysOut; K.scAlwaysOut=false
+ local ok,err=pcall(exitTiming)
+ K.scAlwaysOut=old
+ assert(ok,tostring(err))
 end
 tests.SC_RETURN_HIDDEN_150=function()
  -- Ligne franchie sans rentrer : ramenée à son stand seulement hors de la vue du joueur.

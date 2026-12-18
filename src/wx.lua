@@ -178,7 +178,13 @@ function M.update(w,e,frame,now)
    -- Rythme : humidité effective suivie progressivement.
    local value=wet
    if p.weatherAdaptation then
-    local target=M.carWet(wet,most>=K.weatherHeavy,onDry,onInter,onRain,M.skill(seed,a.index),onset)
+    -- 2.1.0 (axe 6) : pneu sculpté monté : rythme comme des intermédiaires sous la pluie (jamais la pénalité des slicks).
+    -- Relecture du 14 décembre : seulement sur piste mouillée (au moins K.wxDryLine) : sur le sec, un pneu sculpté reste un
+    -- pneu sec (sinon il était ralenti comme un pneu pluie sur piste sèche, K.wxWetOnDry).
+    -- Sous K.wxDryLine : ni pénalité des slicks ni « pneu pluie sur le sec » (humidité de la piste telle quelle).
+    local treadTyre=K.treadTyres and known and a.tyreTread~=nil and a.tyreTread[a.compoundIndex]==true
+    local tread=treadTyre and wet>=K.wxDryLine
+    local target=M.carWet(wet,most>=K.weatherHeavy,onDry and not treadTyre,onInter or tread,onRain or tread,M.skill(seed,a.index),onset)
     local prev=s.wxWet or wet
     value=step>0 and U.ema(prev,target,step,K.wxPaceTau) or prev
     if target==0 and value<0.001 then value=0 end

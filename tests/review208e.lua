@@ -283,8 +283,9 @@ end
 -- 388,8 → 402,6 s, 469,0 → 472,9 s) ; décision du pilote du 6 décembre, questionnaire 4. Bancs de tests/review207a.lua.
 local J=require('src/journal')
 local function lines(e,text) local out={}; for k=1,e.log.limit do local r=e.log[k]; if r and r.message and r.message:find(text,1,true) then out[#out+1]=r.message end end return out end
-local function raceScene(profile)
+local function raceScene(profile,sessionType)
  local e,f=F.scene(profile or 'C',4); local p=e.profiles[profile or 'C']
+ if sessionType then f.type=sessionType; e.g.autoProfile=false; e.g.manualProfile=profile or 'C' end -- 2.0.9.1 : séance d'un autre type, profil Course choisi à la main
  p.neutralization='fcy'; p.redFlagEnabled=false; p.pitRepair=true
  E.changed(e); e.startedAt=-1000; e.teleportCap=true
  F.place(f,1,-6000,150); F.place(f,2,-4000,150); F.place(f,3,1000,150); F.place(f,4,-2000,150)
@@ -305,6 +306,8 @@ local function applier()
  local host=require('tests/host').create(true)
  physics.preventAIFromRetiring=function(index) host.noRetires=host.noRetires or {}; host.noRetires[index]=(host.noRetires[index] or 0)+1 end
  local A=require('src/applier'); local a=A.new(); assert(A.access(a))
+ -- 2.0.9.1 : lignes de l'applicateur gardées à part (host.notes), jamais dans le journal du moteur.
+ host.notes={}; a.note=function(level,text) host.notes[#host.notes+1]=text end
  local function apply(e,f,now)
   local saved={}; for i=1,f.count do saved[i]=e.commands[i].active; if i~=3 then e.commands[i].active=false end end
   A.apply(a,f,e.commands,e.g,now)
@@ -946,4 +949,38 @@ tests.LOCK_PUSH_BRAKE_IN_FILE_208_temoins=function()
  end
 end
 
+-- 2.0.9.1 (journaux d'un joueur, 11 décembre : profil Course choisi à la main en qualifications ; IA qui attendaient à
+-- leur stand replacées 203 à 760 s après, retirées 20 s plus tard, puis immobiles au point mort sur la grille de la course ;
+-- décision du pilote du 14 décembre) : hors d'une vraie séance de course (essais, qualifications), ni réveil, ni
+-- replacement, ni retrait, même avec le profil Course ; une IA retirée puis libérée est réveillée, et relancée une fois la
+-- course partie tant qu'elle n'a pas roulé (une ligne de chaque).
+tests.LOCK_TOW_RACE_ONLY_2091=function()
+ assert(C.realRace({profile='C'},{type=3}) and not C.realRace({profile='C'},{type=2}) and not C.realRace({profile='C'},{type=1}) and not C.realRace({profile='Q'},{type=3}),'real race: Race profile and neither practice nor qualifying')
+ local e,f,t=raceScene('C',2); local host,apply,done=applier()
+ local ok,err=pcall(function()
+  -- Comme dans son journal : revenue à son emplacement à la fin d'un tour, immobile (« apres son retour a l emplacement »).
+  local a=F.place(f,3,1000,0,3.7); a.pit=true; a.inPitBox=true; a.damageSuspension=0; F.tick(e,f,1/60)
+  local pc=e.pits.cars[3]; pc.backAt=t.now; pc.backFree=t.now; pc.backNoted=false; pc.backTow=false; pc.laneMoveAt=t.now; pc.stillAt=t.now
+  local before=host.teleports; local woke=host.awakes[2] or 0
+  for _=1,math.floor((K.towReplaceAfter+K.towReplaceRetire+10)*60) do a.pit=true; a.inPitBox=true; a.kmh=0; F.tick(e,f,1/60); apply(e,f,t.now) end
+  assert(host.teleports==before and count(e,'replacee')==0 and (host.awakes[2] or 0)==woke and count(e,'IA reveillee a son stand')==0,'qualifying: never woken nor put back')
+  assert(not e.states[3].retired and e.states[3].retirePending==nil,'qualifying: never retired')
+  -- Retirée (garée), puis libérée : réveillée, une ligne ; course lancée, toujours immobile : relancée, une ligne.
+  e.states[3].retired=true; e.states[3].retiredId=f.cars[3].identity or f.cars[3].id
+  stay(e,f,t,apply,K.scKickPeriod+1)
+  assert(e.commands[3].scPark,'parked')
+  local w0=host.awakes[2] or 0
+  e.states[3].retired=false; e.states[3].retiredId=nil
+  f.started=false; stay(e,f,t,apply,K.scKickPeriod+1) -- relecture du 14 décembre : plus long que le délai de la première relance
+  local function noted(text) local n=0; for _,x in ipairs(host.notes) do if x:find(text,1,true) then n=n+1 end end return n end
+  assert(noted('IA liberee: Driver_3 reveillee (attentes levees)')==1 and (host.awakes[2] or 0)>w0,'released: woken, one line')
+  assert(noted('encore immobile apres le depart')==0,'never sent off before the start')
+  -- Relecture du 14 décembre : jamais dès la première image après les feux (premier réveil K.scKickPeriod s après).
+  f.started=true; stay(e,f,t,apply,K.scKickPeriod*0.5)
+  assert(noted('encore immobile apres le depart')==0,'not on the first frames after the lights')
+  stay(e,f,t,apply,K.scKickPeriod*3)
+  assert(noted('IA liberee: Driver_3 encore immobile apres le depart, reveil et depart immediat')==1,'after the start, still stationary: sent off, one line')
+ end)
+ done(); assert(ok,err)
+end
 return tests

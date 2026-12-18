@@ -119,7 +119,13 @@ tests.LOCK_FL_HALF_OFFSET_ABORT_206=function()
   armed,reason=halfOffset({lap1=true,noWidths=true,pointAt=100,sign=sign}); assert(armed and reason~='fl_half',sign..': unknown widths: never')
   -- 2.0.6 t (passe 17, relecture du tour 12) : courbe rapide (0,08 rad/s, décalage voulu réduit en virage) : côté libre,
   -- l'attaque continue (avant : abandonnée, la borne était prise pour le décalage réduit) ; côté fermé : abandonnée.
-  armed,reason=halfOffset({lap1=true,pointAt=100,sign=sign,yaw=0.08}); assert(armed and reason~='fl_half',sign..': free side in a fast curve: attack goes on ('..tostring(reason)..')')
+  -- 2.0.9.1 : dépassement jusqu'au bord (K.passToEdge, 2.0.9) coupé le temps de ce cas : il relève le décalage voulu
+  -- en courbe et la scène ne distinguerait plus la borne du décalage entier de celle du décalage réduit.
+  local edge=K.passToEdge; K.passToEdge=false
+  local okEdge,errEdge=pcall(function()
+   armed,reason=halfOffset({lap1=true,pointAt=100,sign=sign,yaw=0.08}); assert(armed and reason~='fl_half',sign..': free side in a fast curve: attack goes on ('..tostring(reason)..')')
+  end)
+  K.passToEdge=edge; assert(okEdge,errEdge)
   armed,reason=halfOffset({lap1=true,narrow=true,pointAt=100,sign=sign,yaw=0.08}); assert(armed and reason=='fl_half',sign..': side closed in a fast curve: given up ('..tostring(reason)..')')
  end
 end

@@ -141,7 +141,10 @@ function M.create(native110,options)
  io.move=function(from,to) h.files[to]=h.files[from]; h.files[from]=nil; return true end
  ac.readDataFile=function(path) assert(path=='local/tracks/test.lua'); return 'return {zones={}}' end
  -- Comme CSP : une clé absente du stockage vaut la valeur du gabarit.
+ -- 2.1.0, méthode v5 : tailles par défaut passées à 0,85 ; les tests simulent un joueur déjà installé (taille du texte
+ -- et de l'overlay à 1, comme avant), sauf h.freshSizes (nouvelle installation : défauts 0,85).
  ac.storage=function(layout,prefix)
+  if not h.storage[prefix] and prefix=='humanai:g:' and not h.freshSizes and layout.windowScale~=nil then layout.windowScale=1; layout.overlayScale=1 end
   if not h.storage[prefix] then h.storage[prefix]=layout
   elseif h.storage[prefix]~=layout and getmetatable(h.storage[prefix])==nil then setmetatable(h.storage[prefix],{__index=layout}) end
   return h.storage[prefix]
@@ -169,6 +172,10 @@ function M.create(native110,options)
  physics.setAITopSpeed=function(index,value) verify(index,value,value>=1e9); h.speedLimits[index]=value end
  -- Beta 1.42 : limite d'accélérateur et distance virtuelle d'un pneu.
  physics.setAIThrottleLimit=function(index,value) verify(index,value,value==1); assert(value>=0 and value<=1); h.throttleLimits[index]=value; h.throttleWrites=h.throttleWrites+1 end
+ -- 2.1.0 : mode de déploiement MGU-K d'une IA (Overtake Mode des IA).
+ physics.setMGUKDelivery=function(index,mode) local b=base(index,'ers',h.cars[index].mgukDelivery or 0); verify(index,mode,mode==b); h.ersWrites=(h.ersWrites or 0)+1; h.cars[index].mgukDelivery=mode end
+ -- 2.1.0 : densité de l'air d'une voiture (mode ligne droite simulé, règles F1 2026).
+ physics.setAirDensityMultiplier=function(index,value) verify(index,value,value==1); assert(value>0 and value<=1); h.airDensity=h.airDensity or {}; h.airDensity[index]=value end
  physics.setTyresVirtualKM=function(index,wheel,km) verify(index,km); assert(wheel>=0 and wheel<=3); h.tyreKmWrites[#h.tyreKmWrites+1]={index=index,wheel=wheel,km=km} end
  local function weatherVerify(index)
   assert(index~=0 and h.cars[index].isAIControlled and not h.cars[index].isUserControlled)

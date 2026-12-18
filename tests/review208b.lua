@@ -309,7 +309,21 @@ end
 tests.LOCK_DUEL_DEFEND_CONCEDE_208=function()
  for _,sign in ipairs({1,-1}) do
   local e=corner(sign); local s2,s3=e.states[2],e.states[3]
-  assert(e.time<(s2.duelConcedeUntil or 0) and e.time<(s3.duelDefUntil or 0),sign..': scene: car 2 concedes, car 3 defends')
+  -- Décision du pilote du 16 déc. (Laguna Seca ; mise à jour du verrou acceptée le même jour) : la voiture 2 cède aussi
+  -- la priorité au virage à la voiture 3 : pas de défense au freinage contre elle (avant : la voiture 3 défendait).
+  assert(e.time<(s2.duelConcedeUntil or 0) and s2.cornerGiveTo==3,sign..': scene: car 2 concedes and gives way to car 3')
+  assert(not (e.time<(s3.duelDefUntil or 0)),sign..': no braking defence against the car that gives way')
+  -- Contrôle d'origine gardé : la voiture 3 défend à ce moment contre une autre voiture (la 4) : la prudence de celle qui
+  -- cède reste plus forte que celle du défenseur.
+  local f=e.frame
+  for _=1,30 do
+   s3.duelDefUntil=e.time+5; s3.duelDefVs=4; s3.duelDefAt=e.time
+   F.place(f,2,0,150,-2.5*sign); F.place(f,3,2,150,0)
+   f.cars[2].brake=0.95; f.cars[3].brake=0.95; f.cars[2].yawRate=0.3*sign; f.cars[3].yawRate=0.3*sign
+   F.tick(e,f,1/60)
+  end
+  assert(e.time<(s2.duelConcedeUntil or 0),sign..': car 2 still conceding')
+  assert(e.time<s3.duelDefUntil,sign..': defence against car 4 kept')
   assert(e.commands[2].caution>e.commands[3].caution+0.1,sign..': the conceding car keeps the larger caution ('..e.commands[2].caution..' vs '..e.commands[3].caution..')')
  end
 end

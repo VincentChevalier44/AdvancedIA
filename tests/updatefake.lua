@@ -27,6 +27,9 @@ function M.install(o)
   state=o.state or 'C:/state',saved={},pending={},reloads=0,watching=true,locked={},readonly={},unreadable={},pausedWrites=0,dirs={}}
  local function log(x) f.calls[#f.calls+1]=x end
  local function keep(t,k) f.saved[#f.saved+1]={t,k,t[k]} end
+ -- 2.0.9.1 : copie étalée sans budget par défaut (copie finie en une image, comme avant : cas d'avant la 2.0.9.1
+ -- inchangés, jamais dépendants de la vitesse de la machine) ; o.stepBudget (0 : un fichier par image) pour l'étalement.
+ do local Up=require('src/update'); keep(Up,'stepBudget'); Up.stepBudget=o.stepBudget end
  local appRoot,stateRoot=f.root..'/',f.state..'/'
  local function inApp(path) return type(path)=='string' and (path==f.root or path:sub(1,#appRoot)==appRoot) end
  local function inState(path) return type(path)=='string' and (path==f.state or path:sub(1,#stateRoot)==stateRoot) end

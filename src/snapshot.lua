@@ -578,8 +578,29 @@ local function conflictingApp(app)
 end
 -- Beta 1.42 : usure, distance virtuelle et températures des pneus, eau et batterie d'une IA (une fois par seconde) ;
 -- tables créées une fois par voiture.
+-- 2.1.0 (axe 6, sonde) : eau sous les roues (épaisseur la plus forte des quatre, m). Relecture du 14 décembre : lue à
+-- part, essayée une seule fois par lancement : sur un CSP sans ce champ, la lecture échoue ici et jamais dans celle de
+-- l'usure (sinon l'usure des pneus de toutes les IA devenait inconnue).
+local wheelWaterOff=false
+local function wheelWaterRead(a,wheels)
+ local water=-1
+ for w=0,3 do local wheel=wheels[w]; if wheel then water=math.max(water,U.number(wheel.waterThickness,0,1,0)) end end
+ a.wheelWater=water
+end
+local function wheelWater(a,wheels) if wheelWaterOff or not pcall(wheelWaterRead,a,wheels) then wheelWaterOff=true; a.wheelWater=-1 end end
+-- 2.1.0 (pilote, 15 décembre : Overtake Mode des IA) : mode de déploiement MGU-K et nombre de modes, lus à part (champ
+-- absent d'une version de CSP : plus jamais relu, mode inconnu -1, aucun mode).
+local ersKnown=nil
+local function ersFields(raw) return raw.mgukDelivery,raw.mgukDeliveryCount end
+local function ersRead(a,raw)
+ if ersKnown==false then a.mguk=-1; a.mgukCount=0; return end
+ local ok,mode,count=pcall(ersFields,raw); ersKnown=ok
+ a.mguk=ok and U.number(mode,-1,64,-1) or -1; a.mgukCount=ok and math.floor(U.number(count,0,64,0)) or 0
+end
 local function wearRead(a)
  local raw=carGet(a.index)
+ -- 2.1.0 : mode MGU-K et batterie lus même sans roues lisibles.
+ if raw then ersRead(a,raw); a.kers=U.number(raw.kersCharge,0,1,-1) end
  local wheels=raw and raw.wheels
  if not wheels then a.wearKnown=false; return end
  if not a.tyreWear then a.tyreWear={0,0,0,0}; a.tyreKm={0,0,0,0}; a.tyreTemp={0,0,0,0}; a.tyreOptimum={0,0,0,0} end
@@ -590,7 +611,8 @@ local function wearRead(a)
    a.tyreTemp[w]=U.number(wheel.tyreCoreTemperature,-50,400,0); a.tyreOptimum[w]=U.number(wheel.tyreOptimumTemperature,0,400,0)
   end
  end
- a.waterTemp=U.number(raw.waterTemperature,-50,300,-1); a.kers=U.number(raw.kersCharge,0,1,-1); a.wearKnown=true
+ a.waterTemp=U.number(raw.waterTemperature,-50,300,-1); a.wearKnown=true
+ wheelWater(a,wheels)
 end
 -- 2.1.0 (patinage au départ, journal, src/antics.lua) : écart de vitesse pneu/piste le plus fort des quatre roues
 -- (speedDifference d'AC, m/s ; au départ, ce sont les roues motrices, quelle que soit la transmission), et le taux de
@@ -618,7 +640,8 @@ function M.maxWheelSlip(index)
  return diff,ratio
 end
 local function tyres(a)
- a.tyresID=a.identity or ''; a.tyresKnown=false; a.dryCompound=-1; a.wetCompound=-1; a.interCompound=-1; a.dryCompounds={}; a.dryList={}; a.tyreNames={}; a.tyreLongNames={}; a.dryPrimary={}; a.tyreClass={}
+ a.tyreTread=nil -- 2.1.0 : refait avec les gommes de la voiture
+ a.tyresID=a.identity or ''; a.tyresKnown=false; a.dryCompound=-1; a.wetCompound=-1; a.interCompound=-1; a.dryCompounds={}; a.dryList={}; a.tyreNames={}; a.tyreLongNames={}; a.dryPrimary={}; a.tyreClass={}; a.qualTyre={}
  if not ac.getTyresName then return end
  local any=false; local primary={}
  for index=0,K.maxTyreCompounds-1 do
@@ -634,6 +657,13 @@ local function tyres(a)
    elseif short:upper()=='W' or name:find('wet',1,true) or name:find('rain',1,true) or name:find('pluie',1,true) then a.wetCompound=index; a.tyreClass[index]='pluie'
    else
     a.tyreClass[index]='sec'
+    -- 2.1.0 (demande d'un utilisateur, décision du pilote du 14 décembre) : gomme de qualification (nom court Q, QU ou
+    -- QUAL, espaces coupés, ou nom contenant « qualif ») : gardée parmi les gommes sèches (qualifications, pneu sec),
+    -- jamais choisie en course tant qu'une autre gomme sèche existe (src/startvar.lua, src/pits.lua, src/weather.lua).
+    local code=short:gsub('^%s+',''):gsub('%s+$',''):upper()
+    if code=='Q' or code=='QU' or code=='QUAL' or name:find('qualif',1,true) then a.qualTyre[index]=true end
+    -- 2.1.0 (axe 6) : pneu sculpté (route, semi-slick, toutes saisons) : drapeau à part, jamais retiré des gommes sèches.
+    if K.treadTyres and (name:find('street',1,true) or name:find('semi',1,true) or name:find('road',1,true) or name:find('all season',1,true) or name:find('all-season',1,true) or name:find('allseason',1,true)) then a.tyreTread=a.tyreTread or {}; a.tyreTread[index]=true end
     a.dryCompounds[index]=true; a.dryList[#a.dryList+1]=index; if a.dryCompound<0 or index==a.compoundIndex then a.dryCompound=index end
     if not primary[short:upper()] then primary[short:upper()]=true; a.dryPrimary[#a.dryPrimary+1]=index end
    end
@@ -684,6 +714,8 @@ local function metaCars(s,n)
  a.geomRead=true
   -- Livrée (dossier du skin) : une livrée « safety » désigne la voiture de sécurité parmi celles du modèle.
   local skinOK,skin=pcall(ac.getCarSkinID,a.index)
+  -- 2.1.0 (coéquipiers) : écurie déclarée par le skin (ui_skin.json, champ team), nil si illisible.
+  local teamOK,team=pcall(ac.getDriverTeam,a.index); if teamOK and type(team)=='string' then a.team=team:sub(1,K.metadataLength) end
   if a.valid and a.control and not pcall(wearRead,a) then a.wearKnown=false end
   if skinOK and type(skin)=='string' and (skin~=a.skin or not a.skinKnown) then a.skin=skin:sub(1,K.metadataLength); a.skinKnown=true; a.skinSafety=a.skin:lower():find(K.safetySkinPattern,1,true)~=nil end
  end
@@ -915,26 +947,62 @@ end
 -- K.duelTurnMin rad (le braquage, à K.duelTurnStep m près) et le plus grand changement de cap atteint dans ce sens sur
 -- la fenêtre (rad, par rapport au premier segment). Illisible ou ligne droite : 0, nil, 0. M.turnAhead garde son
 -- propre code (les tests remplacent l'une ou l'autre).
-function M.turnInfo(spline,length)
+function M.turnInfo(spline,length,ahead)
  if not turnVec then local ok,v=pcall(function() return vec3() end); if ok and v then turnVec=v end end
  local probe=turnVec
  if not probe or not length or length<=0 or not U.finite(spline) then return 0,nil,0 end
- local n=math.floor(K.duelTurnAhead/K.duelTurnStep)+1
+ -- 2.0.9.1 (tour 4 de la relecture) : ahead : portée de la sonde (m) ; absente : K.duelTurnAhead, comme avant.
+ local n=math.floor((ahead or K.duelTurnAhead)/K.duelTurnStep)+1
  for k=0,n-1 do
   if not pcall(ac.trackProgressToWorldCoordinateTo,(spline+k*K.duelTurnStep/length)%1,probe) or not U.finite(probe.x) or not U.finite(probe.z) then return 0,nil,0 end
   turnPts[2*k+1]=probe.x; turnPts[2*k+2]=probe.z
  end
  local hx,hz=turnPts[3]-turnPts[1],turnPts[4]-turnPts[2]
  if hx*hx+hz*hz<1 then return 0,nil,0 end
- local turn,dist,total=0,nil,0
+ -- 2.0.9.1 (tour 5 de la relecture) : quatrième valeur : distance (m) où le cap commence à tourner (K.passCornerStartRad),
+ -- le braquage lui-même ; le point des K.duelTurnMin rad est 0,2 x rayon plus loin (120 m pour 600 m de rayon).
+ -- Tour 6 : cinquième valeur : changement de cap du premier segment au suivant (rad, signé comme turn) : la voiture tourne
+ -- déjà, et de quel côté.
+ local turn,dist,total,start,bend=0,nil,0,nil,0
  for k=2,n-1 do
   local x,z=turnPts[2*k+1]-turnPts[2*k-1],turnPts[2*k+2]-turnPts[2*k]
   local angle=math.atan2(hx*z-hz*x,hx*x+hz*z)
+  if k==2 then bend=angle end
+  if start==nil and math.abs(angle)>=K.passCornerStartRad then start=(k-1)*K.duelTurnStep end
   if turn==0 and math.abs(angle)>=K.duelTurnMin then turn=angle>0 and 1 or -1; dist=(k-1)*K.duelTurnStep end
-  if turn~=0 and angle*turn>total then total=angle*turn end
+  -- Sonde allongée (ahead) : le plus grand changement de cap n'est compté que sur K.duelTurnAhead m après ce point (une
+  -- petite courbe puis une épingle du même côté 200 m plus loin ne font pas un seul virage).
+  if turn~=0 and angle*turn>total and (ahead==nil or (k-1)*K.duelTurnStep<=dist+K.duelTurnAhead) then total=angle*turn end
  end
- if turn==0 then return 0,nil,0 end
- return turn,dist,total
+ if turn==0 then return 0,nil,0,nil,bend end
+ return turn,dist,total,start,bend
+end
+-- 2.1.0 (Imola, 16 déc., décision du pilote) : chicane devant ? Cap (rad, par rapport au premier segment, signé comme
+-- turn) mesuré tous les K.duelTurnStep m jusqu'à dist+gap m ; retourne de combien il revient en sens inverse après son
+-- plus grand changement, dans les gap m qui suivent le braquage (dist) : Villeneuve et Tamburello à Imola 0,7-1,1 rad,
+-- Abbey et Copse à Silverstone moins de 0,2. Illisible : 0. Mêmes points que M.turnInfo (table allouée une fois).
+function M.reverseAfter(spline,length,dist,turn,gap)
+ if not turnVec then local ok,v=pcall(function() return vec3() end); if ok and v then turnVec=v end end
+ local probe=turnVec
+ if not probe or not length or length<=0 or not U.finite(spline) or not dist or turn==0 then return 0 end
+ local n=math.floor((dist+gap)/K.duelTurnStep)+2
+ for k=0,n-1 do
+  if not pcall(ac.trackProgressToWorldCoordinateTo,(spline+k*K.duelTurnStep/length)%1,probe) or not U.finite(probe.x) or not U.finite(probe.z) then return 0 end
+  turnPts[2*k+1]=probe.x; turnPts[2*k+2]=probe.z
+ end
+ local hx,hz=turnPts[3]-turnPts[1],turnPts[4]-turnPts[2]
+ if hx*hx+hz*hz<1 then return 0 end
+ local peak,back=-math.huge,0
+ for k=2,n-1 do
+  local d=(k-1)*K.duelTurnStep
+  if d>=dist then
+   local x,z=turnPts[2*k+1]-turnPts[2*k-1],turnPts[2*k+2]-turnPts[2*k]
+   local angle=math.atan2(hx*z-hz*x,hx*x+hz*z)*turn
+   if angle>peak then peak=angle end
+   if peak-angle>back then back=peak-angle end
+  end
+ end
+ return back
 end
 -- 2.0.6 s (passe 16) : largeurs gauche et droite de la piste (m, de part et d'autre de la trajectoire IA) meters m devant
 -- la position spline (table des largeurs, sinon lecture directe) ; nil, nil si illisibles.
@@ -968,6 +1036,20 @@ function M.bendLat(a,length)
  local tx,tz=b3[1]-b2[1],b3[2]-b2[2]; local n=math.sqrt(tx*tx+tz*tz)
  if n>K.formWeaveProbe*0.5 and U.finite(a.x) and U.finite(a.z) then return bend,((a.x-b2[1])*tz-(a.z-b2[2])*tx)/n end
  return bend,nil
+end
+-- 2.1.0 (retour à la ligne avant le freinage, src/director.lua M.lineReturn) : écart latéral de la voiture à la
+-- trajectoire IA (m, positif à droite, même repère que l'écart du départ), sens pris entre le point de la voiture et
+-- celui K.lineAheadMeters m plus loin ; nil si illisible. Lu seulement à la demande (deux appels). Sonde allouée une fois.
+local lineVec
+function M.lineLat(a,length)
+ if not lineVec then local ok,v=pcall(function() return vec3() end); if ok and v then lineVec=v end end
+ if not lineVec or not length or length<=0 or not a.splineValid or not U.finite(a.spline) or not U.finite(a.x) or not U.finite(a.z) then return nil end
+ if not pcall(ac.trackProgressToWorldCoordinateTo,a.spline%1,lineVec) or not U.finite(lineVec.x) or not U.finite(lineVec.z) then return nil end
+ local px,pz=lineVec.x,lineVec.z
+ if not pcall(ac.trackProgressToWorldCoordinateTo,(a.spline+K.lineAheadMeters/length)%1,lineVec) or not U.finite(lineVec.x) or not U.finite(lineVec.z) then return nil end
+ local tx,tz=lineVec.x-px,lineVec.z-pz; local n=math.sqrt(tx*tx+tz*tz)
+ if n<K.lineAheadMeters*0.5 or n>K.lineAheadMeters*2 then return nil end
+ return ((a.x-px)*tz-(a.z-pz)*tx)/n
 end
 -- 2.0.8.1 (lever avant au premier tour, src/director.lua M.coldInsideCap) : position de la voiture sur la largeur de la
 -- piste (ac.worldCoordinateToTrack : -1 bord gauche, +1 bord droit) ; nil si illisible. Sonde allouée une fois.
@@ -1019,4 +1101,5 @@ function M.menu()
  return ok and visible==true
 end
 M.stripName=stripName
+M.wheelWaterTest=function(a,wheels,reset) if reset then wheelWaterOff=false end; wheelWater(a,wheels) end -- 2.1.0 : tests
 return M

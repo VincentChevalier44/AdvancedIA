@@ -32,6 +32,7 @@ local function fit(s,cap)
  while n>0 do local c=s:byte(n+1); if not c or c<128 or c>=192 then break end; n=n-1 end
  return s:sub(1,n)
 end
+M.fit=fit -- 2.1.0 : aussi pour le plan des arrêts (src/plan.lua)
 function M.new(release)
  return {release=type(release)=='string' and release or '',heartbeat=0,serial=0,texts={},panelDecided=nil,panelKind=nil,
   panelSerial=0,infractions=0,pitClosed=0,wet=nil,wetSerial=0}

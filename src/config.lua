@@ -1,5 +1,5 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.0.9',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local M={version=3,release='Beta 2.1.0',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
 M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','useSlideAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
@@ -42,7 +42,7 @@ local legacySections={
 local legacyGroups={general=true,yield=true,blue=true,flash=true,overtake=true,lateral=true,human=true,start=true,endurance=true,weather=true,traffic=true,globals=true}
 local legacyCandidates={J={'Nordschleife','Endurance'},P={'Essais'},Q={'Qualifications'},C={'Course','Endurance'}}
 -- Règles de course : valeurs par catégorie, appliquées ensemble aux profils Essais, Qualifications et Course.
-M.ruleCategories={'base','F1','F1_2026','GT','Endurance'}
+M.ruleCategories={'base','F1','F1_2026','GT','Endurance','F1_1950','F1_1993','F1_2007','F1_2010','F1_2027'}
 M.ruleProfiles={'P','Q','C'}
 -- Valeurs tirées des règlements (F1 2025 et 2026, WEC 2026, GT World Challenge 2026) : double jaune au temps de secteur
 -- +15 % (F1, défaut de toutes les catégories) ; FCY réelle à 80 km/h fixes, rendue par un delta +150 % (du même ordre
@@ -59,11 +59,33 @@ M.rulePresets={
  base={},
  F1={neutralization='vsc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitCompoundChange=true,redFlagWork=true,pitFuel='plan',redRestart='standing'},
  F1_2026={neutralization='vsc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitCompoundChange=true,redFlagWork=true,overtakeMode=true,rulesDrsLaps=0,pitFuel='plan',redRestart='standing'},
+ -- Époques de la F1 (14 déc. 2026, tableau et questionnaires du pilote, partenariat The Race Project) ; F1 = 2015-2025
+ -- (règlement 2025), F1_2026 = 2026 et après. 1950-1992 (une seule époque : ravitaillement interdit de 1984 à 1993, les
+ -- réglages seraient ceux de 1950-1981) : drapeaux jaunes seulement (ni VSC ni voiture de sécurité), trajectoire libre au
+ -- freinage, aucun arrêt imposé, plein au départ, ni DRS ni Overtake Mode, aucune intervention sous drapeau rouge,
+ -- relance arrêtée. 1993-2006 : voiture de sécurité directe (pas de VSC), pas de changement de trajectoire au freinage,
+ -- aucun arrêt imposé, ravitaillement, pneus changés sous drapeau rouge, relance arrêtée. 2007-2009 : de même, avec un
+ -- arrêt et changement de composé sec (deux types de gommes, fenêtre 20-95 %). 2010-2014 : voiture de sécurité directe,
+ -- un arrêt avec changement de composé sec (fenêtre 20-95 %, comme 2015-2025), plein au départ, DRS après deux tours du
+ -- leader, relance lancée derrière la voiture de sécurité. Clés absentes : défaut du profil (stands ouverts sous
+ -- neutralisation, dépassement permis à la ligne). Deux époques ne doivent jamais avoir les mêmes valeurs (hors
+ -- interrupteurs) : le jeu actif ne serait plus reconnu.
+ F1_1950={noMoveBraking=false,neutralization='local',safetyCarEscalation=false,mandatoryStops=0,pitCompoundChange=false,pitFuel='plan',rulesDrs=false,aiDrs=false,redFlagWork=false,redRestart='standing'},
+ F1_1993={neutralization='sc',mandatoryStops=0,pitCompoundChange=false,pitFuel='refuel',rulesDrs=false,aiDrs=false,redFlagWork=true,redRestart='standing'},
+ F1_2007={neutralization='sc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitTyres=true,pitCompoundChange=true,pitFuel='refuel',rulesDrs=false,aiDrs=false,redFlagWork=true,redRestart='standing'},
+ F1_2010={neutralization='sc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitTyres=true,pitCompoundChange=true,pitFuel='plan',rulesDrsLaps=2,redFlagWork=true,redRestart='rolling'},
+ -- 2027 (tableau du pilote du 14 déc.) : comme 2026, gain de l'Overtake Mode porté à 3 % (moteur thermique 420 kW,
+ -- électrique 300 kW hors dépassement : écart plus marqué en dépassement) ; ce gain le distingue de 2026.
+ F1_2027={neutralization='vsc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitCompoundChange=true,redFlagWork=true,overtakeMode=true,overtakeModeBoostPct=3,rulesDrsLaps=0,pitFuel='plan',redRestart='standing'},
  GT={neutralization='fcy',fcyDeltaPct=150,mandatoryStops=1,pitWindowOpenPct=42,pitWindowClosePct=58,bopEnabled=true,proAmEnabled=true,pitFuel='plan'},
  Endurance={neutralization='fcy',fcyDeltaPct=150,slowZoneKmh=80,yellowSpeedKmh=80,maxStintMin=50,pitsClosed='pitFcySc',bopEnabled=true,proAmEnabled=true,predictableSlowClass=true,pitFuel='refuel',pitTyres=true,pitRepair=true}}
 -- Préréglage intégré recommandé de chaque profil. Beta 1.52 (relecture) : appliqué à chaque nouvelle session détectée
 -- (préréglage de la session, Beta 1.51, M.sessionPreset) ; préréglage de la session coupé : une seule fois, à un profil
 -- jamais réglé, lorsque la détection l'active.
+-- Relecture du 14 déc. 2026 (constat majeur) : époques F1 sans arrêt obligatoire (1950-1992, 1993-2006) : la règle de
+-- la distance (M.distanceDefault, un arrêt au-delà de K.sprintMaxKm) ne leur en impose jamais ; l'interrupteur du
+-- pilote garde la main (mandatoryManual). Reconnues sans les interrupteurs, comme dans l'onglet.
+M.ruleNoDistanceStop={F1_1950=true,F1_1993=true}
 M.recommended={J='Nordschleife',P='Essais',Q='Qualifications',C='Course'}
 -- Réglages qui comptent quelque chose (réactions, voitures, arrêts) : valeurs entières.
 M.integerKeys={flashMaxReactors=true,redFlagCars=true,mandatoryStops=true,penaltySeconds=true,penaltyDisqualify=true,rulesDrsLaps=true,sanTrackWarnings=true,sanServeLaps=true,finalLaps=true,sanEscalationStep=true,sanEscalationMax=true}
@@ -419,7 +441,7 @@ n('traffic','trafficVariation','Variation des espacements (%)',0,50,45,45,45)
 n('traffic','trafficMaxReduction','Réduction maximale de vitesse (%)',2,20,14,14,14)
 M.globalDefaults={schemaVersion=1,enabled=true,autoProfile=true,manualProfile='J',offsetSign=0,sideSign=0,
  overrideAwareness=false,levelMode='auto',useGripBoost=false,gripPerLevelPct=0.004,useBrakeAssist=true,useSlideAssist=true,
- flashField='',occLatMin=0.3,occLatMax=5.5,occMargin=6,occSpeedGain=0.8,seed=19731019,debugLog=false,loadedPreset='',builtinMarks='',presetBySession=true,presetsUsed=false,dataRevision=0,safetyCarModel='ferrari_458_s3',safetyCarPicked=false,journal=true,panelOpacity=86,panelShow='info',overlayX=-1,overlayY=-1,overlayScale=1,overlayLocked=true,overlayBackground='solid',overlayContent=100,overlayClickThrough=true,overlayHideReplay=true,overlayHidePits=false,trackLights=true,overlayEnabled=true,overlaySession=true,overlayExplain=true,overlayRecap=true,overlayNativeBox=true,overlayMessages=true,overlayBlockMessages=true,cspHideMessages=true,cspHideFlags=true,cspMessagesLost=false,floodBackup='',panelInfoTime=0,windowCompacted=false,language='en',updateCheck=true}
+ flashField='',occLatMin=0.3,occLatMax=5.5,occMargin=6,occSpeedGain=0.8,seed=19731019,debugLog=false,loadedPreset='',builtinMarks='',presetBySession=true,presetsUsed=false,dataRevision=0,safetyCarModel='ferrari_458_s3',safetyCarPicked=false,journal=true,panelOpacity=86,panelShow='info',overlayX=-1,overlayY=-1,overlayScale=0.85,overlayLocked=true,overlayBackground='solid',overlayContent=100,overlayClickThrough=true,overlayHideReplay=true,overlayHidePits=false,trackLights=true,overlayEnabled=true,overlaySession=true,overlayExplain=true,overlayRecap=true,overlayNativeBox=true,overlayMessages=true,overlayBlockMessages=true,cspHideMessages=true,cspHideFlags=true,cspMessagesLost=false,floodBackup='',panelInfoTime=0,windowCompacted=false,language='en',updateCheck=true}
 M.globalBounds={panelOpacity={0,100},panelInfoTime={0,60},overlayX={-1,16000},overlayY={-1,16000},overlayScale={0.5,2.5},overlayContent={30,100},dataRevision={0,1000},offsetSign={-1,1},sideSign={-1,1},gripPerLevelPct={0,0.01},occLatMin={0.1,1},occLatMax={2,8},occMargin={2,15},occSpeedGain={0,2},seed={0,2147483647}}
 M.globalChoices={language={'en','fr'},panelShow={'info','always'},overlayBackground={'solid','ghost','transparent'},manualProfile={'J','P','Q','C','H'},levelMode={'auto','native','grip','none'},flashField={'','highBeams','headlightsActive','lowBeams','flashingLightsActive'}}
 -- Constantes physiques et temporisations : unique source des valeurs de comportement.
@@ -811,6 +833,56 @@ function M.patterns(text,out)
  end
  local rest=text:gsub('[%w_%-]+%s*:%s*[1-4]',''):gsub('[%s,;]','')
  return out,rest==''
+end
+-- 2.0.9.1 (demande du pilote du 11 décembre : choisir la classe des modèles de la session au lieu de saisir un motif) :
+-- motif d'un modèle (dossier) : la plus longue suite de lettres, chiffres, _ et - de son nom en minuscules, au plus
+-- K.maxPatternLength caractères (contenue dans le dossier : la voiture est bien reconnue).
+-- 2.0.9.1 (journaux d'un joueur, 11 décembre : profil Course choisi à la main pendant les qualifications ; IA qui
+-- attendaient à leur stand jugées bloquées, retirées, puis immobiles sur la grille de la course ; décision du pilote du
+-- 14 décembre) : vraie séance de course : profil Course et séance qui n'est ni des essais (1) ni des qualifications (2)
+-- d'après CSP. Remplacement, retrait et réveil des IA arrêtées, sanctions de course : seulement là.
+-- Relecture du 14 décembre : même lecture du genre de séance que M.autoProfile (race.ini d'abord, sinon CSP).
+function M.sessionKind(frame)
+ local declared=frame.configType~=nil and frame.configType>=1 and frame.configType<=7
+ return declared and frame.configType or frame.type
+end
+function M.realRace(e,frame)
+ if e.profile~='C' or frame==nil then return false end
+ local kind=M.sessionKind(frame)
+ return kind~=1 and kind~=2
+end
+function M.modelKey(id)
+ if type(id)~='string' then return nil end
+ local best=''
+ for run in id:lower():gmatch('[%w_%-]+') do if #run>#best then best=run end end
+ if best=='' then return nil end
+ return best:sub(1,M.K.maxPatternLength)
+end
+-- Classe donnée à un modèle par les motifs (premier motif contenu dans son dossier, comme src/classes.lua), ou nil (auto) ;
+-- avec le motif qui la donne.
+function M.modelClass(patterns,id)
+ if type(id)~='string' then return nil end
+ local low=id:lower()
+ for j=1,#patterns do if low:find(patterns[j].pattern,1,true) then return patterns[j].class,patterns[j].pattern end end
+ return nil
+end
+-- Nouveau texte des motifs après le choix d'une classe (1 à K.classPatternClassMax, nil = auto) pour un modèle : son
+-- motif retiré puis, une classe choisie, remis juste avant le premier motif qui reconnaît ce modèle (il gagne). Renvoie
+-- nil et 'invalid' (texte libre invalide) ou 'full' (K.maxPatterns motifs déjà).
+function M.setModelClass(text,id,class)
+ local key=M.modelKey(id); if not key then return nil,'invalid' end
+ local rows,valid=M.patterns(text,{})
+ if not valid then return nil,'invalid' end
+ for j=#rows,1,-1 do if rows[j].pattern==key then table.remove(rows,j) end end
+ if class then
+  if #rows>=M.K.maxPatterns then return nil,'full' end
+  local low=id:lower(); local at=#rows+1
+  for j=1,#rows do if low:find(rows[j].pattern,1,true) then at=j; break end end
+  table.insert(rows,at,{pattern=key,class=class})
+ end
+ local parts={}
+ for j=1,#rows do parts[j]=rows[j].pattern..':'..rows[j].class end
+ return table.concat(parts,',')
 end
 function M.validate(profile,input,out)
  out=out or {}; local errors=0
@@ -1505,7 +1577,10 @@ for key,value in pairs(k160m2) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- d'attente du regroupement au plus avant « rentre ce tour ».
 -- Correctif 1.63 (le pilote : voiture de sécurité plafonnée en ligne droite, file pas regroupée) :
 -- scBunchLaps 1 -> 3, scBunchMax 180 -> 420 (k160y).
-local k160s={scNominalKmh=120,scCatchPct=10,scPacePct=25,scWatch=200,scOverlapDrop=10,scPassedMax=60,scLeaveStill=10,scBunchGap=150,scBunchLaps=3}
+-- 2.1.0 (décision du pilote du 15 décembre, courses de Monza et Barcelone : file jamais regroupée à la rentrée, 1 / 15
+-- voitures à moins de 150 m) : rattrapage plus franc, 10 -> 5 % (environ deux fois plus vite face à la voiture de sécurité,
+-- plus lente de scPacePct %) ; delta du joueur sous voiture de sécurité aligné (src/delta.lua).
+local k160s={scNominalKmh=120,scCatchPct=5,scPacePct=25,scWatch=200,scOverlapDrop=10,scPassedMax=60,scLeaveStill=10,scBunchGap=150,scBunchLaps=3}
 for key,value in pairs(k160s) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.60, lot 3 (essais du pilote du 11 novembre : les IA s'écartent mais la voiture de derrière hésite, on arrive au
 -- virage suivant et tout recommence ; tours de chauffe impossibles à distinguer des tours lancés).
@@ -2005,9 +2080,9 @@ for key,value in pairs({rejoinNear=true,rejoinNearBehind=40,raceSlowNoUnlap=true
 for key,value in pairs({retireBrokenOnly=true,formationWaitSign=true,failureMinLaps=2}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.2 j (demandes des joueurs sur Overtake) : windowScale, taille du texte de la fenêtre de réglages (1 = inchangé, jusqu'à
 -- 1,5 ; vue compacte en jeu comprise) ; appSounds, interrupteur général des bips de l'app (DRS et delta), vrai par défaut.
-assert(M.globalDefaults.windowScale==nil and M.globalDefaults.appSounds==nil); M.globalDefaults.windowScale=1; M.globalDefaults.appSounds=true
-assert(M.globalBounds.windowScale==nil); M.globalBounds.windowScale={1,1.5}
-for key,value in pairs({windowScaleStep=0.1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+assert(M.globalDefaults.windowScale==nil and M.globalDefaults.appSounds==nil); M.globalDefaults.windowScale=0.85; M.globalDefaults.appSounds=true
+assert(M.globalBounds.windowScale==nil); M.globalBounds.windowScale={0.5,1.5}
+for key,value in pairs({windowScaleStep=0.05}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.2 h (pilote, 16 novembre : « en course, l'IA freine et ne me double pas si je suis plus lent, meme quand je suis dans
 -- l'herbe et que je reviens sur la piste ») : yellowPassIncident : sous jaune de zone seule, la voiture en cause (accidentee,
 -- hors piste, tout juste repartie) peut etre doublee ; avoidRejoinEnds : une voiture repartie qui roule sans glisser n'est
@@ -2021,6 +2096,7 @@ for key,value in pairs({yellowPassIncident=true,avoidRejoinEnds=true}) do assert
 assert(M.globalDefaults.mandatoryManual==nil); M.globalDefaults.mandatoryManual=false
 function M.distanceDefault(profile,p,g,run)
  run.mandatoryByDistance=profile=='C' and M.on(p,'rules') and g~=nil and g.mandatoryManual~=true
+  and not M.ruleNoDistanceStop[M.ruleCategory(profile,p,M.switchKeys) or '']
  if run.mandatoryByDistance then run.mandatoryStops=1 end
  return run
 end
@@ -2396,6 +2472,91 @@ for key,value in pairs({avoidTrackLat=true}) do assert(M.K[key]==nil,key); M.K[k
 -- la voie (towReplaceAfter, towReplaceRetire) ; towDiag : ligne de diagnostic d'une IA entrée d'elle-même dans la voie des
 -- stands et restée aux stands towBackLog s (src/engine.lua, M.towBack) ; false : comme avant.
 for key,value in pairs({towReplaceBox=true,towDiag=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.0.9.1 (plantages ODE signalés le 10 décembre) : garde-fous des déplacements de voitures (src/applier.lua) : aucune
+-- autre voiture à moins de moveClear m du point de pose ; direction de la trajectoire mesurée entre deux points à
+-- moveTangent m de part et d'autre (écart à plat d'au moins la moitié) ; recalage sur la grille refusé si sa direction
+-- à plat fait moins de moveFlat (voiture presque à la verticale) ; refus écrits au plus toutes les moveRefuseLog s.
+for key,value in pairs({moveClear=6,moveTangent=2,moveFlat=0.2,moveRefuseLog=10,placeVerify=2,
+ -- 2.0.9.1 : levée de pied de la cession aussi en virage, attaquant à sa hauteur (src/director.lua) ; une ligne au plus
+ -- toutes les yieldBesideLog s par voiture.
+ yieldBesideLift=true,yieldBesideLog=15,
+ -- 2.0.9.1 (bouchons de la journée circuit, décision du pilote du 11 décembre) : hors course, échec sans progrès, à la
+ -- durée ou bloqué (côte à côte) : attente au plus passIgnoreMaxStall s (avant 180 s dès le deuxième échec) ; « cible plus
+ -- rapide » garde la borne de la 1.54 (boucle de dépassements, LOCK du 9 novembre).
+ passIgnoreMaxStall=60,
+ -- 2.0.9.1 : liste des modèles de la session (motifs de classes) relue toutes les modelListPeriod s, au plus modelListMax.
+ modelListPeriod=1,modelListMax=24,
+ -- 2.0.9.1 (course du pilote du 11 décembre, sorties en série dans deux courbes rapides ; décisions du pilote du même
+ -- jour) : zone dangereuse placée au début de la dérive (onset*) ; zone par classe en course multi-classe
+ -- (hotspotClassCount voitures d'une même classe, plafond classDangerPct par niveau) ; dépassement rendu avant une courbe
+ -- rapide (passCorner*, src/director.lua).
+ onsetZones=true,onsetDeg=8,onsetKmh=60,onsetRecent=8,onsetMinBack=20,onsetMaxBack=400,
+ -- 2.0.9.1 : IA libérée (fin d'un retrait) réveillée ; relancée après le départ jusqu'à unparkMovedKmh km/h, au plus
+ -- unparkKickMax fois (src/applier.lua).
+ unparkWake=true,unparkMovedKmh=10,unparkKickMax=10,
+ -- 2.0.9.1 (stratégie : décisions du pilote du 14 décembre) : seuil d'usure relevé quand l'usure mesurée dépasse
+ -- wearAdaptRef par tour (au plus wearAdaptMax fois le réglage) ; fin de course calculée sur les endWearMaxLaps derniers
+ -- tours au plus, perte d'un arrêt de repli endPitLossFallback s tant qu'elle n'est pas apprise (src/strategy.lua).
+ -- 2.0.9.1 (journal d'un joueur, 13 décembre : zigzags ; décisions du pilote du 14 décembre) : côté d'une manœuvre tenu
+ -- sideHoldTime s (src/director.lua, M.heldSide) ; place latérale qui ne rouvre qu'après boundRiseHold s (M.boundHeld,
+ -- mesure oubliée après boundStale s) ; dépassement rendu avant une courbe : encore passCornerAfter s après elle ; voiture
+ -- du joueur en tête-à-queue : un obstacle à éviter (avoidSpinPlayer).
+ -- 2.1.0 (cahier des charges du pilote du 14 décembre, axe 7 : coéquipiers) : écuries reconnues toutes les teamPeriod s
+ -- (src/engine.lua, M.teamsUpdate) ; entre coéquipiers : aucune défense, agressivité de l'attaque × mateAggression.
+ teams=true,teamPeriod=5,mateAggression=0.8,teamShare=0.6, -- teamShare : part des voitures qui doivent être en paires
+ -- 2.1.0 (cahier des charges, axe 5 : stratégie) : aléas aux stands en course (pitVariance : écrou lent pitSlowShare des
+ -- arrêts, pitSlowMin à pitSlowMax s ; incident rare pitRareShare, pitRareMin à pitRareMax s ; jamais appris dans la
+ -- perte d'un arrêt) ; undercut d'une IA bloquée (stuckGap s derrière une voiture plus lente stuckLaps tours, arrêt
+ -- prévu à stuckUndercutLaps tours au plus) ; freinage plus tôt pendant le tour de sortie (outLapBrake) ; arrêt de
+ -- réparation d'une IA endommagée qui perd repairLoss s au tour repairLaps tours de suite.
+ -- 2.1.0 (cahier des charges, axe 6 : météo) : course aux tours, weatherEndLaps derniers tours : jamais de passage aux
+ -- pneus pluie (sauf pneus secs sous forte pluie, src/wx.lua critical) ; pneus sculptés (repérés par leur nom, src/snapshot.lua) traités comme
+ -- des intermédiaires pour le rythme sous la pluie ; sonde de l'eau sous les roues des IA (journal, toutes les
+ -- waterProbePeriod s sous la pluie).
+ -- 2.1.0 (cahier des charges, axe 4 : sanction à la mesure du gain) : coupure des gaz d'une IA qui a coupé un virage :
+ -- réglage × gain / sanCutRefGain s (jamais moins que le réglage, au plus sanCutMaxSeconds s).
+ -- 2.1.0 (cahier des charges, axe 1 : coupure géométrique de l'aspiration) : bonus et poussée d'aspiration seulement dans
+ -- un cône de sillage : towConeBase m de demi-largeur au contact, plus towConeSlope m par mètre d'écart (au plus K.towLat).
+ -- 2.1.0 (cahier des charges, axe 2 : bulle de réinsertion) : point de repose refusé si la voiture posée (lancée à
+ -- K.rejoinPlaceKmh) rattraperait en moins de placeAheadTTC s (comme en amont, K.redRescueGap) une voiture plus lente devant elle.
+ placeAheadTTC=6,
+ towCone=true,towConeBase=0.6,towConeSlope=0.02,
+ sanCutScaled=true,sanCutRefGain=2,sanCutMaxSeconds=15, -- coupée en attendant la décision du pilote (SAN_CUT_THROTTLE_142 attend 5 s)
+ weatherEndGate=true,weatherEndLaps=2,treadTyres=true,qualTyreRace=true,scAlwaysOut=true,waterProbe=true,waterProbePeriod=60,
+ pitVariance=true,pitSlowShare=0.15,pitSlowMin=1.5,pitSlowMax=3,pitRareShare=0.02,pitRareMin=6,pitRareMax=10,
+ -- Décision du pilote du 14 décembre : arrêt de réparation (src/damagepit.lua) livré éteint (repairStop=false), allumé
+ -- après un essai en jeu (quatre réécritures, encore des cas d'appel à tort : voir le commentaire de src/damagepit.lua).
+ stuckUndercut=true,stuckGap=0.8,stuckLaps=3,stuckUndercutLaps=4,outLapBrake=1.1,repairStop=false,repairLoss=2.5,repairLaps=2,
+ -- Relecture du 14 décembre : undercut jamais jugé sous stuckMinKmh km/h, voiture de devant plus lente d'au moins
+ -- stuckPaceMargin ; arrêt de réparation (src/damagepit.lua) : dégâts d'au moins repairLossBody km/h d'impact ou
+ -- repairLossSuspension, tour comparé au dernier tour propre d'avant les dégâts ; fin de course calculée : usure prévue à
+ -- l'arrivée au plus endWearFinishMax.
+ stuckMinKmh=60,stuckPaceMargin=0.01,repairLossBody=75,repairLossSuspension=0.04,endWearFinishMax=0.8,
+ -- Relecture du 14 décembre (tour 2) : ligne du seuil d'usure réécrite quand il bouge de wearAdaptLogStep ; arrêt de
+ -- réparation : perte d'au moins repairLossShare du tour de référence (tours longs), référence prise à partir du tour
+ -- repairRefMinLap (jamais le tour du départ arrêté), peloton d'au moins repairFieldMin voitures intactes dont le dernier
+ -- tour date d'au plus repairFieldAge fois sa durée, et stable à repairFieldStable près d'un passage à l'autre ; première
+ -- ligne du seuil d'usure à partir de wearAdaptLogMin au-dessus du réglage.
+ wearAdaptLogStep=0.05,repairLossShare=0.025,repairRefMinLap=2,repairFieldMin=3,repairFieldAge=1.5,repairFieldStable=0.015,wearAdaptLogMin=0.01,wearAdaptLogLaps=3,pitExtraMin=0.5, -- pitExtraMin : temps ajouté minimal pour l'écrire
+ sideHold=true,sideHoldTime=6,boundRiseHold=1.5,boundStale=0.5,passCornerAfter=1.5,avoidSpinPlayer=true,
+ wearAdapt=true,wearAdaptRef=0.015,wearAdaptMax=2,wearAdaptCap=0.6,endWearCalc=true,endWearMaxLaps=30,endPitLossFallback=25,
+ hotspotClassCount=2,classDangerPct={0.05,0.10,0.15},
+ passCorner=true,passCornerKmh=180,passCornerTurnMin=0.35,passCornerTime=3,passCornerAheadMin=40,passCornerPeriod=0.25,passCornerLift=0.06,passCornerLog=10,
+ -- Relecture du 14 décembre : « courbe rapide » = virage où l'allure apprise au braquage (la plus basse sur
+ -- passCornerPaceSpan m, lue tous les passCornerPaceStep m) est d'au moins passCornerPaceKmh km/h (épingles et chicanes
+ -- au bout d'une ligne droite : jamais) ; jugé une fois par virage ; allure inconnue : comme avant.
+ passCornerPaceKmh=150,passCornerPaceSpan=50,passCornerPaceStep=25,
+ -- Tour 3 : et au moins passCornerPaceShare de l'allure apprise la plus haute des passCornerApproach m d'avant le
+ -- braquage (un virage pris après un gros freinage n'est pas une courbe rapide).
+ passCornerPaceShare=0.7,passCornerApproach=200,
+ -- Tour 4 : sonde du virage portée à vitesse x passCornerTime + passCornerLook m (à 290 km/h, les 200 m de la sonde des
+ -- duels ne montraient la courbe que 0,5 à 1 s avant le braquage).
+ -- Tour 5 : passCornerStartRad : cap tourné qui marque le braquage (src/snapshot.lua, M.turnInfo). Tour 6 : la voiture
+ -- tourne déjà à partir de passCornerTurning rad de cap d'un segment de la sonde au suivant (rayon sous 830 m) ; un même
+ -- virage : point de braquage à passCornerSame m près.
+ -- Tour 7 : courbe douce de l'autre côté (moins de passCornerTurningOpp rad par segment, rayon de plus de 415 m) : jugée
+ -- comme une ligne droite ; un seul virage : point des 0,2 rad à moins de passCornerOneSpan m de son braquage.
+ passCornerLook=200,passCornerStartRad=0.05,passCornerTurning=0.03,passCornerSame=50,passCornerTurningOpp=0.06,passCornerOneSpan=190,passCornerAfterNext=0.4}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.8-test2g (oliver65 sur Overtake, 6 décembre : fenêtre ni dans la barre des apps ni avec Échap, seulement à l'écran
 -- de setup ; décision du pilote du 6 décembre) : dans le menu, la fenêtre de la barre des apps en jeu montre la vue
 -- complète quand la fenêtre principale n'y a pas été dessinée depuis gameMenuFrames images (AdvancedIA.lua).
@@ -2527,6 +2688,49 @@ for key,value in pairs({slowRejoinHold=true,slowRejoinMinKmh=8,slowRejoinKmh=45,
 -- 2.1.0 (décisions du pilote du 9 décembre) : réglages de base pilote par pilote (src/drivers.lua) : nom de pilote au
 -- plus driverNameMax octets, au plus driverMax pilotes gardés.
 for key,value in pairs({driverNameMax=64,driverMax=400}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (demande du pilote du 15 décembre : « régler individuellement le bonus de grip pour chaque IA ») : grip d'une IA
+-- réglée à la main, en % de l'adhérence normale des IA d'AC (100 % = K.gripBase, inchangé) ; driverGripMin à driverGripMax.
+-- K.ersCheck : délai avant de comparer le mode MGU-K relu au mode écrit (Overtake Mode des IA, src/applier.lua).
+for key,value in pairs({ersCheck=1.5,
+ -- 2.1.0 (règles F1 2026, décision du pilote du 15 décembre) : bouton Boost des IA (src/director.lua). Batterie au moins
+ -- boostCharge pour partir, coupé sous boostStop ; boostTime s au plus, boostGap s entre deux ; défense : voiture de
+ -- derrière à moins de boostDefGap s qui se rapproche (rattrapage en moins de boostDefTtc s) ; pied au plancher (boostGas).
+ boostCharge=0.35,boostSeenGap=0.5,boostPass=2,
+ -- 2.1.0 (Melbourne, 16 déc., décisions du pilote) : Boost coupé seulement au vrai lever de pied (gaz sous boostLift) ;
+ -- mode MGU-K refusé par la voiture (relu différent ersRefuse s après le début de la réécriture) : plus jamais écrit.
+ boostLift=0.5,ersRefuse=2,
+ -- 2.1.0 (Silverstone, 16 déc., décision du pilote « vraie ligne droite ») : Boost lancé après boostHold s pied au
+ -- plancher, volant droit, jamais à moins de boostBrakeLead s du prochain point de freinage appris (quand il est connu).
+ boostHold=0.5,boostBrakeLead=3,
+ -- 2.1.0 (règles F1 2026, décision du pilote du 16 déc. : « IA seulement ») : mode ligne droite simulé sur les voitures
+ -- sans aéro active (DRS classique par zones) : densité de l'air aeroDensity en ligne droite après aeroHold s pied au
+ -- plancher, rendue au lever (gaz sous aeroLift), au freinage ou en virage.
+ aeroDensity=0.85,aeroHold=0.5,aeroLift=0.8,
+ -- 2.1.0 (Melbourne, 16 déc., décision du pilote : diagnostic seulement) : secousse verticale d'une IA (m/s², calculée sur
+ -- sa hauteur) au-delà de bumpAy au-dessus de bumpKmh : une ligne au journal, au plus une toutes les bumpGap s par IA.
+ bumpAy=30,bumpKmh=60,bumpGap=5,
+ -- 2.1.0 (Imola, 16 déc., décision du pilote) : lever avant du premier tour jamais posé avant une chicane (cap revenu d'au
+ -- moins coldChicaneBack rad en sens inverse dans les coldChicaneGap m après le braquage).
+ coldChicaneGap=150,coldChicaneBack=0.35,boostStop=0.2,boostTime=4,boostGap=12,boostDefGap=0.6,boostDefTtc=6,boostGas=0.95}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (décision du pilote du 16 décembre, replays d'Imola, de Melbourne et de Laguna Seca) : retour à la ligne avant
+-- le freinage (src/director.lua M.lineReturn) : IA à lineOffMin m au moins de sa trajectoire, au-dessus de lineKmh km/h,
+-- entre lineLeadMin et lineLead s de son point de freinage, ramenée à lineRate m/s ; personne à moins de lineSideGap m
+-- devant ou derrière ; vraie attaque (arrivée à lineAttackGap m de la voiture de devant avant le freinage) : rien ;
+-- au plus lineMax s, un épisode toutes les lineCool s.
+-- 2.1.0 (règles F1 2026, décision du pilote du 16 déc. après Barcelone, Monza, Silverstone et Laguna Seca : tentatives
+-- de l'app réussies 4 % du temps contre 17 % la veille ; mode MGU-K refusé par la voiture, mode ligne droite et Boost
+-- aussi pour la voiture attaquée) : Overtake Mode par la densité de l'air (overtakeAirDensity, sous celle du mode ligne
+-- droite) quand le mode MGU-K n'est pas utilisable ; voiture attaquée sans mode ligne droite ni Boost de défense tant
+-- qu'une voiture à moins de l'écart de détection derrière a son DRS ouvert ou disponible (journal : aeroHeldLog s entre
+-- deux lignes par IA).
+for key,value in pairs({overtakeAirDensity=0.80,aeroHeldLog=20}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({lineReturn=true,lineOffMin=3,lineKmh=150,lineLead=3,lineLeadMin=1,lineRate=2.5,lineSideGap=10,lineAttackGap=6,lineMax=5,lineCool=4,lineLatPeriod=0.25,lineCheck=1,lineGainMin=1,lineDeadBin=25,offsetWhyMin=0.05,offsetWhyKeep=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({driverGripMin=80,driverGripMax=120}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (pilote, 15 décembre : « bien étoffer les logs ») : bilan par pilote à l'arrivée ; allure seule mesurée par
+-- tronçons de statPaceBin m (au plus statPaceBins), IA sans voiture à moins de statFreeGap m devant, après statLap1 s ;
+-- tronçon « virage » : vitesse moyenne du peloton sous statCornerShare de celle du tronçon le plus rapide ; au moins
+-- statPaceCars IA et statPaceMin passages par tronçon.
+for key,value in pairs({statPaceBin=50,statPaceBins=600,statFreeGap=80,statCornerShare=0.75,statPaceCars=5,statPaceMin=3}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.1.0 (essais du pilote du 10 décembre : niveau 110 %, bonus de grip et départ réglé au plus agressif sans effet au premier
 -- tour ; décisions du pilote, questionnaire du même jour) : les freins du premier tour suivent l'agressivité du départ.
 --  startBoldFrom : agressivité du départ (startAggrMult) à partir de laquelle le premier tour s'enhardit ; de là à 1
@@ -2612,6 +2816,11 @@ for key,value in pairs({passToEdge=true,passEdge=1,passClear=0.8}) do assert(M.K
 for key,value in pairs({sdGap=22,sdGapMin=2,sdSa=12,sdKmh=20,sdArm=0.2,sdClear=0.8,sdEdge=1,sdAhead=40,sdBack=6,sdBackTime=1,sdMargin=0.4,sdMax=25,sdBrakeLead=3,sdEpisodes=2,sdLogMax=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({launchGripMinShare=0.4,softGripCut=0.05,launchBrakeKmh=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({launchGripPct=0.25,launchGripMax=8,launchGripFade=1.5,softReactAdd=0.1,softPoorGain=0.3,softSkillPow=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.1.0 (qualifications à Spa du 17 décembre, décision du pilote du même jour) : tour de rentrée des essais et qualifications
+-- abaissé comme le tour de sortie (qualiInLapCut) ; voiture qui cède à une voiture lancée, écartée, en ligne droite hors
+-- freinage, voiture lancée à moins de K.blueHoldGap m : qualiHoldLift de niveau en moins.
+-- pqPassLineGap : hors course, attaquant sur sa ligne tant que la voiture qui lui cède est à plus de ce nombre de mètres.
+for key,value in pairs({qualiInLapCut=true,qualiHoldLift=0.15,pqPassLineGap=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Section Départ décochée (startAggrMult forcé à 1 = neutre) : aucune audace, premier tour comme en 2.0.8.1.
 function M.startBoldness(run)
  local v=run and run.section_start~=false and tonumber(run.startAggrMult)

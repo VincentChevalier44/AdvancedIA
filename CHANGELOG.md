@@ -2,6 +2,197 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.1.0 — December 2026
+
+Teammates, livelier pit stops, smarter end-of-race calls, Formula 1 regulation eras, a smoother in-game update and a
+drivers table you can sort.
+
+### Changed
+- **Sharp text and a much more compact window.** The settings window drew text at fractional sizes, which made it
+  blurry while resizing or with a larger text size, and it took a lot of room on screen. Text is now drawn at whole
+  pixels. Shrinking the window scales everything down in proportion, like a zoom, with text that stays sharp, down to
+  half size (480 x 390 minimum); the full layout is kept, and only below half size do the side lists, the Home page
+  and the performance tiles fall back to narrower layouts. The text size goes from 0.5x to 1.5x, and a fresh install
+  starts smaller (0.85x, window 765 x 595, in-game overlay 0.85x). Existing sizes chosen by the player are kept. The
+  in-game overlay text is drawn at whole pixels too.
+- **Drivers table: every column fits.** When room runs short, the sliders of the drivers set by hand go first (- and +
+  stay), then the name column (hover or click the position to see the driver and car), then the spacing between
+  columns and the AUTO/MAIN word; a column is only hidden as a last resort.
+- **No more freeze while the update installs.** The in-game update used to copy every changed file in one frame, which
+  froze the screen for up to a second. The copy now runs a little each frame (at most a few milliseconds), with the same
+  safety as before: the files it replaces are kept first, the manifest is copied last, file watching stays paused, and a
+  copy cut short (game closed) is finished at the next launch. A small copy still ends in one frame.
+- Because the update is installed by the version already in place, the update **to** 2.1.0 still copies the old way;
+  the smoother copy applies from the next update on.
+
+### Added
+- **Teammates.** Two cars sharing the same car folder (one folder per team, as in team packs with two skins per car)
+  are recognised as teammates, or, failing that, two cars with the same team name in their skin, as long as these
+  pairs make up most of the field (a one-make field or a mixed grid has no teams). Teammates never defend against
+  each other (braking defence included) and attack each other a little more gently; this also holds for the AI sharing the player's car.
+- **Pit plan shared with companion apps.** A new read-only structure tells companion apps, for every car, the pit plan
+  AdvancedIA is working to: mandatory stops still owed and the lap the AI will be called in for it, the next stop and
+  the total number of stops, fitted and next compound, tyre wear, wear rate and pit threshold, and the pit window in
+  each car's own laps. A mandatory stop is now visible even when the strategy itself plans no stop. Nothing the AI
+  do changes.
+- **Livelier pit stops.** In races, some stops now take a little longer (a slow wheel nut, or rarely a longer
+  incident), without skewing the learned pit loss. An AI stuck close behind a slower car for three laps brings its
+  stop forward (undercut), and cold tyres on the out-lap make it brake a little earlier.
+- **Smarter rain calls near the end.** In a lap race, the AI no longer pit for rain tyres in the last two laps (unless
+  they are on slicks in heavy rain). Treaded road, semi-slick and all-season tyres are no longer treated like slicks
+  in the wet. In the rain, the log also records how much water CSP reports under the AI wheels, to prepare drying-line
+  behaviour.
+- **The Safety Car always goes out.** Once called, it leaves the pits after the call time and leads the field even
+  when the incident is cleared within seconds; it comes in at most one lap after the queue has formed behind it, field
+  bunched up or not; cars away from the queue catch up faster, so the field is bunched for the restart, including on the first
+  lap, when their race pace is not known yet. Before, the
+  neutralisation could end before it had left its pit box.
+- **Grip per driver.** The drivers table has a new Grip column for AIs set by hand: from 80 % to 120 % of the
+  normal AI grip (100 % by default and on right click). Above 100 % the AI is faster in corners, below it is slower.
+  It works on every car, including cars where the AI level has little effect. Saved with the driver's other settings;
+  older settings files are read as before.
+- **Real Overtake Mode for AIs.** On cars with several electric deployment modes (MGU-K), an AI armed for Overtake
+  Mode (less than the set gap behind at the detection point) now switches to the car's highest deployment mode for
+  that lap, then goes back to its previous mode, instead of the small level gain. Cars without deployment modes keep
+  the level gain. The log shows each switch with the mode read back and the battery charge.
+  If the game or the car puts the previous mode back, the app writes the Overtake mode again every frame until the end
+  of the armed lap.
+- **Boost for AIs.** In races, on cars with several electric deployment modes, an AI now uses its battery
+  like the Boost button: a few seconds of its highest mode on a straight while it attacks, or while a car closes in
+  right behind it, only with enough charge left and never under flags, in the rain or at the start. Each boost and
+  its end (reason, battery) are in the log, with a total at the finish. A boost now starts only on a real straight, away from
+  the next braking point, and only ends on a real lift.
+- **Cars that keep their own electric mode.** When a car puts its own deployment mode back whatever the app writes
+  (even over several short boosts), the app notices it, gives the mode back, stops writing it, and that car's Overtake goes back to the small level gain
+  (no Boost for it). One line in the log says so. With the 2026 rules, such a car now gets its Overtake through a
+  little less drag on the straights of the armed lap (more than the straight-line mode), so the attacker really has
+  extra speed.
+- **The attacked car no longer cancels the DRS.** With the 2026 rules, a car with an attacker less than the detection
+  gap behind using its DRS no longer gets the straight-line mode, and no longer uses a defensive Boost (unless it has its
+  own DRS open too). The DRS and the tow give their advantage back.
+- **Straight-line mode for 2026 rules.** With the F1 2026 rules, AIs on cars with a classic DRS (zones only) now get a
+  straight-line mode on every straight: less drag and less downforce while flat out, back to normal on lifting or
+  braking. The real DRS is still used in the zones, and cars with their own active aero are left to it. A summary line
+  gives the runs and the average top speed.
+- **Safer first lap at chicanes.** The first-lap lift (AI on the inside of a fast corner) is no longer used before a
+  chicane, and it is never put on or taken off while the AI is braking.
+- **Jolt diagnostics.** A big vertical jolt on an AI is written to the log with the place, how far it was from the
+  racing line, the track edges, the app's offset and the car alongside (log only).
+- **AI back on its line before braking.** When the AI drifts a few metres off its racing line on a straight without
+  really attacking, the app brings it back to the line before the braking point, so it no longer swings across the
+  track while braking. A car alongside or a real overtake is left alone. Where the AI keeps its own line off the
+  AI spline and does not come back, the app stops trying at that braking point for the rest of the race.
+- **No braking defence against a car that gives way.** The car ahead no longer brakes earlier to defend when the car
+  next to it is already giving way, so the two can sort themselves out instead of staying side by side.
+- **Offset reason in the log.** Spins and contacts now say which rule was holding the AI's lateral offset.
+- **Cleaner pace summary.** Damaged cars no longer count in the free-air pace and in the level/pace link; their driver
+  line says when they were damaged.
+- **Fuller race logs.** At the finish, one summary line per AI (start and finish place, best lap, average level and
+  grip written by the app, free-air pace compared with the field, also in corners, overtakes made and suffered,
+  contacts, incidents), then one line linking level to pace (correlation and slope). The manual driver line now
+  includes the grip.
+- **Only one car defends at braking.** Two cars side by side no longer both brake early against each other: the
+  first to defend keeps the defence, and a car that has just given the corner away does not defend against that car.
+- **Restart when the Safety Car misses the pit entry.** If it crosses the line instead of entering the pits, the
+  « no overtaking until the line » rule now counts the queue from its first car, not from the Safety Car far ahead;
+  before, every car could overtake at once. The log also says where the queue is broken when it comes in.
+- **No unfair penalty for passing the Safety Car.** An AI that passed the Safety Car is no longer penalised when the
+  Safety Car never re-passes it, or when it crashes before it can give the place back; any place owed under
+  neutralisation is also dropped if the car owing it crashes.
+- **No qualifying tyres in the race.** On cars that offer a qualifying compound, the AI never start, pit for,
+  or go back to the dry on it during a race, as long as another dry compound exists; it stays available in
+  qualifying.
+- **Slipstream only in the wake.** The slipstream speed boost now stops as soon as the following car is out of a
+  wake cone that is narrow close behind and wider further back.
+- **Safer put-back on track.** A car the app puts back on the track is never placed where it would catch a slower car
+  ahead within six seconds.
+- **Racing rules tab redesigned.** Pick the category first (Base, Formula 1, GT, Endurance), then, for Formula 1, the
+  regulation era; the applied rule set is shown in a card below. The Home shortcut uses the same two selectors.
+- **Formula 1 regulation eras.** 1950–1992, 1993–2006, 2007–2009, 2010–2014, 2015–2025, 2026 and 2027, each with its
+  own neutralisation, mandatory stop, fuel, DRS / Overtake Mode, red-flag and restart rules. Eras without a mandatory
+  stop never get one from the race distance.
+- **Cutting a corner costs more when it gains more.** The throttle cut given to an AI for a corner cut with a time gain
+  now lasts the set length for a small gain and longer for a big one, at most 15 seconds.
+- **Position column and sorting in the drivers table.** The table of the session's drivers (race view and General
+  settings) now starts with each driver's race position. Click any column header to sort by it (by position, it reads
+  like a standings table), click again to reverse, a third time for the usual order. A small arrow shows the sorted
+  column and its direction. The order follows the race; a missing value (position not known yet) goes last.
+- **Class of each car model picked from a list.** Class patterns now list the car models of the session (one row
+  per car folder, with its car count): pick AUTO (class found from pace) or a fixed class from 1 to 4, nothing to
+  type. Free patterns stay available below for models that are not in the session.
+
+### Fixed
+- **Flying laps no longer stuck behind a car that lets them by.** In practice and qualifying, a car on its out-lap
+  or in-lap that gave way to a flying lap only lifted a little on the straights and kept a flying pace in the corners, so
+  the faster car could stay behind it for most of a lap. The in-lap now gets the same slower pace as the out-lap, and once
+  aside, on the straight, the car really lifts so the flying lap goes by before the braking zone. Never in a corner and
+  never on the racing line. The flying car also keeps its own line until it gets close, instead of pulling out far
+  behind and losing time off line in every corner.
+- **Safer car moves.** Some players reported a crash of AC's physics engine ("ODE INTERNAL ERROR 1") after a while
+  with AI. The cause is not proven, but every time the app moves a car (putting a spun AI back on track, the push after
+  it, a tow to the pit box, the grid alignment), the move is now checked first: no other car within a few metres of the
+  spot, a racing line with a clear direction there, finite values only. A refused move is simply tried again later.
+  Each move is also written to the session log straight away, so if a crash ever happens the log says what the app did
+  just before.
+- **One try only when putting a car back on track.** A player's logs showed both crashes a few seconds after the app
+  asked to put a stopped AI back on track, a move that never worked on that setup, and the app tried it again every 2 s.
+  Now each move is made once and checked on the car. If the car did not move, the app stops these moves until AC is
+  restarted, writes it in the log, and handles stopped AI the older way (restart tries, then tow).
+- **AI no longer stuck on the grid after a qualifying run with the Race profile.** With the Race profile picked by
+  hand during practice or qualifying, AI waiting in their pit boxes were taken for stuck cars and retired, then stayed
+  in neutral on the race grid. Waking up, putting back and retiring stopped cars, and race penalties, now only happen
+  in a real race session; a released AI is also properly woken up and sent off once the race has started.
+- **No more pointless tyre stops near the end of a race.** The AI now compare the time fresh tyres would gain until
+  the finish with the time a stop costs, and stay out when the stop is not worth it (never when the tyres would
+  finish too worn).
+  The tyre wear threshold also adapts to cars that wear their tyres quickly, so they no longer all stop around
+  two thirds of a short race.
+- **Pit window shown as « no effect » without a mandatory stop.** When no mandatory stop applies (none set, none
+  imposed by the race distance), its sliders are greyed out, « no effect » is shown next to the value, and a tooltip
+  says the window only places a mandatory stop and does not stop the AI strategy.
+- **No more zig-zags when a faster car arrives.** An AI could pick a new side for each manoeuvre and swap sides
+  within seconds, and the room it allowed itself on one side closed in every corner and reopened on every straight.
+  The side of the last manoeuvre is now kept for 6 seconds when it is free (never toward a car already on that
+  side), and while an AI gives way or defends, the side room only reopens after it has stayed open for 1.5 seconds
+  (it still closes at once when the track narrows).
+- **AI avoid a spinning player.** A player car spinning ahead is now avoided like any other car in trouble.
+- **Passes no longer carried into fast corners.** An AI that had moved aside to pass kept that offset into a fast
+  corner and could go off. It now goes back toward its line before a fast corner and resumes the pass after it; if
+  it is already alongside, it keeps its side and lifts slightly instead. A corner counts as fast when the car hardly
+  slows for it: braking zones are left to normal passing. Each corner is judged once, from the straight before it, and
+  the pass resumes as soon as the car is out of the corner. Known limits: very open curves (radius above about 700 m),
+  a fast corner that follows a slow one with little or no straight between them, and a slow corner within about 30 m
+  after a fast one are only partly covered.
+- **Danger zones placed where cars lose control.** A learned danger zone was centred where the car came to rest,
+  often well after the point where it lost the rear, so the speed cap started mid-corner. It is now placed at the
+  start of the slide. In multi-class races, two exits of the same class at one spot now arm a zone for that class
+  only (-5 %, then -10 %, at most -15 %); the other classes are not slowed.
+- **Fewer queues in practice and track days on twisty tracks.** A car letting a faster one by only lifted on straights
+  outside the race, so on a long, twisty track both cars could run side by side for many seconds without the pass
+  finishing. Once it has moved aside and the faster car is alongside, it now lifts in corners too (never while the
+  faster car is still behind it on the line). After two passes that stalled side by side, the faster car tries again
+  after 60 s instead of 3 minutes (a car that keeps pulling away still gets the longer wait). Races are unchanged.
+- The end-of-race summary counted 0 tows when an AI had been towed to its pit box: the tow lasts a single frame and the
+  summary only looks a few times a second. Every tow is now counted.
+
+### Verification
+- New locked tests for flying laps in practice and qualifying: in-lap pace (ramp, pit lane, end of the in-lap, race),
+  the car giving way really lifting on the straight only once aside, never in a fast curve, the flying car through
+  before the braking zone and keeping its line until it gets close.
+- New locked tests for the spread copy: copy over several frames, game closed in the middle (finished at the next
+  launch), driver leaving while files are saved (copy postponed), a locked file in the middle (previous version back in
+  place), file watching kept paused. Every update mutation is detected.
+- New locked tests for the drivers table sorting (every column, both directions, back to the usual order, order following
+  the race, missing values last) and for the tow count; every mutation of both is detected.
+- New locked tests for the safer car moves (crowded spot, no direction, non-finite values, nearly vertical grid alignment, one refusal line per car and reason every few seconds, log written to disk in the same frame); every mutation is detected.
+- New locked tests for the single try: the same request is never placed twice, an unseen move stops every later one (and the engine's placing), a seen move never does; every mutation is detected.
+- New locked tests for passes before fast corners, danger zones placed at the slide and per-class zones (from a real race log); every mutation is detected.
+- New locked test for the yield in corners (alongside: lift; behind or on the line: none); new locked test for the 60 s wait after side-by-side failures (the longer wait against a faster car is kept); every mutation is detected.
+- New locked tests for the window scale (0.85x default, sharp zoom down to half size, 390 px high windows never cut,
+  size reset) and for the drivers table (every column at a normal width, the name never shown while another column is
+  hidden, name and car in the position's tooltip); the scale checked at every width from 360 to 1920 px.
+- The 2.0.9 package check: 2.1.0 is accepted by the 2.0.9 update button.
+
 ## Beta 2.0.9 — December 2026
 
 Your own setting for each AI driver, livelier race starts, overtakes that use the whole track, and settings that do

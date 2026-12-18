@@ -1,25 +1,25 @@
 # Release measurements
 
-Released version: Beta 2.0.8.1. All strict PDR criteria accepted: **no**, open points below. These results are not a guarantee of in-game FPS.
+Released version: Beta 2.1.0. All strict PDR criteria accepted: **no**, open points below. These results are not a guarantee of in-game FPS.
 
-- Catalogue and checks: **1844/1844**, including the 78 PDR situations and the 10,000-step fuzz.
-- Integration: **255 cases**, status True.
-- Linter: 77 files, status True.
+- Catalogue and checks: **2056/2056**, including the 78 PDR situations and the 10,000-step fuzz.
+- Integration: **274 cases**, status True.
+- Linter: 81 files, status True.
 - Soak: 1,728,000 frames, 8 simulated hours, 40 AI, 0 errors.
-- Memory after collection: 9803.3 to 21047.0 KiB; drift 11243.7 KiB after the bench warm-up phase.
-- Strict bench memory criterion (<256 KiB over the whole window): **False**. Drift during the last hour: **176.6 KiB**. The total variation is kept even when the last hour is more stable.
-- Core at 30 AI: mean **0.586 ms**, P99 **0.810 ms**, raw maximum **1.443 ms** over 30,000 frames.
+- Memory after collection: 15575.6 to 18222.5 KiB; drift 2646.8 KiB after the bench warm-up phase.
+- Strict bench memory criterion (<256 KiB over the whole window): **False**. Drift during the last hour: **98.4 KiB**. The total variation is kept even when the last hour is more stable.
+- Core at 30 AI: mean **0.858 ms**, P99 **1.741 ms**, raw maximum **5.843 ms** over 30,000 frames.
 - Mean <0.3 ms: **False**. Maximum <1 ms: **False**.
 
 The maximum is not filtered. This benchmark includes neither the real SDK nor the UI. The kinematic tests do not certify the physical driving.
 
-Comparison with Beta 2.0.8: same load (track day, multi-class, weather), 30,000 frames measured after warm-up, independent VMs, no profiler, each version measured by its own bench on the same machine. Both benches enable the same JIT compiler cache as the app in the game (since Beta 1.40; the `compilateur JIT` log line confirms that CSP accepts it).
+Comparison with Beta 2.0.8.1: same load (track day, multi-class, weather), 30,000 frames measured after warm-up, independent VMs, no profiler, each version measured by its own bench on the same machine. Both benches enable the same JIT compiler cache as the app in the game (since Beta 1.40; the `compilateur JIT` log line confirms that CSP accepts it).
 
-| AI | Mean Beta 2.0.8 / Beta 2.0.8.1 (ms) | P99 Beta 2.0.8 / Beta 2.0.8.1 (ms) | Raw peak Beta 2.0.8 / Beta 2.0.8.1 (ms) |
+| AI | Mean Beta 2.0.8.1 / Beta 2.1.0 (ms) | P99 Beta 2.0.8.1 / Beta 2.1.0 (ms) | Raw peak Beta 2.0.8.1 / Beta 2.1.0 (ms) |
 |---|---|---|---|
-| 9 | 0.123 / 0.120 | 0.503 / 0.647 | 2.599 / 2.458 |
-| 30 | 0.510 / 0.520 | 1.062 / 0.863 | 4.298 / 1.699 |
-| 60 | 1.580 / 1.652 | 2.796 / 2.605 | 6.818 / 11.083 |
+| 9 | 0.133 / 0.143 | 0.432 / 0.503 | 6.012 / 4.179 |
+| 30 | 0.638 / 0.915 | 1.274 / 2.402 | 6.812 / 20.631 |
+| 60 | 1.634 / 2.167 | 3.173 / 4.029 | 9.795 / 30.007 |
 
 Run-to-run variability (10 to 40%) forbids turning these figures into a guaranteed FPS gain. The separate benchmark and the one after the soak have different VM histories and are shown separately.
 

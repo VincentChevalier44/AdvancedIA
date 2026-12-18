@@ -259,7 +259,14 @@ tests.SC_CATCH_ENVELOPE_160Y=function()
  local cap=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
  assert(math.abs(cap-expected)<0.5 and cap<K.scNominalKmh+K.scCatchUp,'150 m behind a Safety Car at 80 km/h: braking envelope ('..cap..' for '..expected..')')
  F.place(f,2,1200-(K.scWatch+half+20),160); F.tick(e,f,0.1)
- assert(math.abs(Incidents.cap(t,f,2,e.run,e.delta,e.states,0)-(K.scNominalKmh+K.scCatchUp))<1e-6,'beyond K.scWatch: the catch-up pace')
+ -- Décision du pilote du 15 déc. (LOCK_SC_CATCH_UNKNOWN_PACE_210 ; aligné le 16 déc. avec son accord) : allure inconnue,
+ -- au-delà de K.scWatch : pas de plafond ; allure connue : rattrapage fini, au-dessus de l'enveloppe.
+ local s2=e.states[2]; local count=s2.paceCount; s2.paceCount=0
+ assert(Incidents.cap(t,f,2,e.run,e.delta,e.states,0)>=K.unlimitedSpeed,'beyond K.scWatch, pace unknown: no catch-up limit')
+ for b=1,#s2.pace do s2.pace[b]=200/3.6 end; s2.paceCount=400
+ local known=Incidents.cap(t,f,2,e.run,e.delta,e.states,0)
+ assert(known>K.scNominalKmh and known<K.unlimitedSpeed,'beyond K.scWatch, pace known: the catch-up pace ('..known..')')
+ s2.paceCount=count
  F.place(f,2,1200-(half+30),100); F.tick(e,f,0.1)
  assert(math.abs(Incidents.cap(t,f,2,e.run,e.delta,e.states,0)-(80+(30-K.queueKeep)*K.queueClose))<1e-6,'inside K.scQueueGap: the queue rule as before')
 end

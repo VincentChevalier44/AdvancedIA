@@ -111,8 +111,9 @@ local function run(e,f,z1,v1,x1,seconds,each)
   if each then each(k/60,z1,z2,v1,v2,s,cmd) end
  end
 end
-tests.LOCK_QUALI_OUTLAP_YIELDS_206=function()
- for _,x1 in ipairs({2.5,-2.5}) do
+-- 2.1.0 (17 décembre) : aussi sans le vrai lever de pied en ligne droite (K.qualiHoldLift, tests/review210s.lua) : avec lui,
+-- la voiture lancée passe avant le freinage et la garde « suiveur lancé jamais perdu au freinage » n'était plus jouée.
+local function outlapYields(x1)
   local e,f=qscene()
   local exitAt,yieldAt,passedAt,minSep,maxScale,offAt=nil,nil,nil,math.huge,0,nil
   run(e,f,-120,150,x1,20,function(t,z1,z2,v1,v2,s,cmd)
@@ -133,6 +134,12 @@ tests.LOCK_QUALI_OUTLAP_YIELDS_206=function()
   assert(minSep>=2.2,'no contact: side by side at least 2.2 m apart'..tag..' ('..minSep..')')
   assert(count(e,'garde sa ligne')==0,'never « garde sa ligne »'..tag)
   assert(count(e,'cede a Driver_1 en tour lance')==1 and count(e,'cession finie: ')==1 and count(e,'suiveur passe')==1,'one yield, ended by the pass'..tag)
+end
+tests.LOCK_QUALI_OUTLAP_YIELDS_206=function()
+ for _,x1 in ipairs({2.5,-2.5}) do
+  outlapYields(x1)
+  local was=K.qualiHoldLift; K.qualiHoldLift=0
+  local ok,err=pcall(outlapYields,x1); K.qualiHoldLift=was; assert(ok,'without the straight-line lift: '..tostring(err))
  end
 end
 -- Pilote lancé qui reste derrière, à portée, et se rapproche lentement (de 150 m à 40 m en 32 s, +12 km/h) : la cession

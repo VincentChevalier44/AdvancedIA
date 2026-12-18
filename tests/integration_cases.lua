@@ -303,6 +303,155 @@ return function(source)
   e.p.section_globals=true; E.changed(e); H.tick(HOST,5); assert(math.abs(HOST.extraGrip-1.248)<0.002)
   e.p.section_globals=false; E.changed(e); H.tick(HOST,1); assert(math.abs(HOST.extraGrip-1.2)<1e-9)
  end)
+ -- 2.1.0 (décision du pilote du 15 décembre : « vrai mode 3 + sonde ») : IA armée d'une voiture à quatre modes MGU-K :
+ -- mode 3 écrit, mode d'avant rendu à la fin du tour armé et à l'extinction ; sonde au journal (mode relu, batterie).
+ check('overtake mode des IA: vrai mode MGU-K et sonde',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; local A=require('src/applier'); e.p.section_general=true; E.changed(e)
+  local c=HOST.cars[1]; c.mgukDelivery=1; c.mgukDeliveryCount=4; c.kersCharge=0.8
+  local apply=A.apply; local force=nil
+  local notes={}; local note=HUMANAI.host.note; HUMANAI.host.note=function(level,text,index) if text:find('overtake mode',1,true) then notes[#notes+1]=text end; return note(level,text,index) end
+  A.apply=function(a,frame,commands,g,now) if commands[2] then commands[2].ersMode=force end; return apply(a,frame,commands,g,now) end
+  local ok,err=pcall(function()
+   H.tick(HOST,3); assert(c.mgukDelivery==1,'not armed: mode untouched')
+   force=3; H.tick(HOST,2); assert(c.mgukDelivery==3,'armed: mode 3 written ('..tostring(c.mgukDelivery)..')')
+   -- Mode remis par AC ou la voiture : relu différent, réécrit à chaque image, noté une fois.
+   c.mgukDelivery=1; H.tick(HOST,3); assert(c.mgukDelivery==3,'mode reset: rewritten ('..tostring(c.mgukDelivery)..')')
+   c.kersCharge=0.5; H.tick(HOST,2)
+   force=nil; H.tick(HOST,2); assert(c.mgukDelivery==1,'end of the armed lap: mode before given back')
+   local found,ended,forced=false,false,false
+   for _,m in ipairs(notes) do
+    if m:find('mode MGU-K 1 -> 3 (batterie 80%)',1,true) then found=true end
+    if m:find('mode relu 3 (reecrit), retour au mode 1, batterie 80% -> 50%',1,true) and forced then ended=true end
+    if m:find('mode remis a 1 apres ',1,true) then forced=true end end
+   assert(found and ended,'probe lines: '..table.concat(notes,' | '))
+   force=3; H.tick(HOST,2); assert(c.mgukDelivery==3)
+   HUMANAI.release(); assert(c.mgukDelivery==1,'release: mode before given back')
+  end)
+  A.apply=apply; HUMANAI.host.note=note
+  assert(ok,tostring(err))
+ end)
+ -- 2.1.0 (règles F1 2026, 15 décembre) : Boost des IA écrit par le vrai applicateur, lignes du journal marquées « boost ».
+ check('boost des IA: mode MGU-K ecrit, rendu et note boost',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; local A=require('src/applier'); e.p.section_general=true; E.changed(e)
+  local c=HOST.cars[1]; c.mgukDelivery=1; c.mgukDeliveryCount=4; c.kersCharge=0.8
+  local apply=A.apply; local force=nil
+  local notes={}; local note=HUMANAI.host.note; HUMANAI.host.note=function(level,text,index) if text:find('boost: ',1,true)==1 or text:find('overtake mode: ',1,true)==1 then notes[#notes+1]=text end; return note(level,text,index) end
+  A.apply=function(a,frame,commands,g,now) if commands[2] then commands[2].ersMode=force; commands[2].ersTag=force and 'boost' or nil end; return apply(a,frame,commands,g,now) end
+  local ok,err=pcall(function()
+   H.tick(HOST,2); force=3; H.tick(HOST,2); assert(c.mgukDelivery==3,'boost: mode 3 written')
+   c.kersCharge=0.6; H.tick(HOST,2); force=nil; H.tick(HOST,2); assert(c.mgukDelivery==1,'boost over: mode before given back')
+   local start,stop=false,false
+   for _,m in ipairs(notes) do
+    if m:find('boost: ',1,true)==1 and m:find('mode MGU-K 1 -> 3 (batterie 80%)',1,true) then start=true end
+    if m:find('boost: ',1,true)==1 and m:find('retour au mode 1, batterie 80% -> 60%',1,true) then stop=true end
+    assert(m:find('overtake mode: ',1,true)~=1,'not marked overtake mode: '..m) end
+   assert(start and stop,'boost lines: '..table.concat(notes,' | '))
+  end)
+  A.apply=apply; HUMANAI.host.note=note
+  assert(ok,tostring(err))
+ end)
+ -- Melbourne (16 déc., RSS 2026) : voiture qui remet son propre mode MGU-K à chaque instant : refus noté une fois après
+ -- K.ersRefuse s de réécriture, mode d'avant rendu, plus aucune écriture.
+ check('mode MGU-K refuse par la voiture: note, rendu et plus ecrit',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; local A=require('src/applier'); e.p.section_general=true; E.changed(e)
+  local c=HOST.cars[1]; c.mgukDelivery=2; c.mgukDeliveryCount=6; c.kersCharge=0.9
+  local apply=A.apply; local set=physics.setMGUKDelivery
+  local notes={}; local note=HUMANAI.host.note; HUMANAI.host.note=function(level,text,index) if text:find('MGU-K',1,true) then notes[#notes+1]=text end; return note(level,text,index) end
+  physics.setMGUKDelivery=function(index,mode) set(index,mode); if index==1 then HOST.cars[1].mgukDelivery=2 end end
+  A.apply=function(a,frame,commands,g,now) if commands[2] then commands[2].ersMode=5; commands[2].ersTag='boost' end; return apply(a,frame,commands,g,now) end
+  local ok,err=pcall(function()
+   H.tick(HOST,8)
+   assert(e.commands[2].ersRefused==true,'refusal noted on the command')
+   local n=0; for _,m in ipairs(notes) do if m:find('mode MGU-K refuse: ',1,true)==1 then n=n+1 end end
+   assert(n==1,'one refusal line: '..table.concat(notes,' | '))
+   local writes=HOST.ersWrites; H.tick(HOST,3)
+   assert(HOST.ersWrites==writes,'no more writes after the refusal')
+  end)
+  A.apply=apply; HUMANAI.host.note=note; physics.setMGUKDelivery=set
+  assert(ok,tostring(err))
+ end)
+ -- Silverstone (16 déc., décision du pilote « cumuler les essais ») : Boosts courts (2,6 s) sur une voiture qui remet
+ -- son mode : jamais 2 s d'affilée, refus noté au 2e (1 s de preuve par Boost au-delà de K.ersCheck s) ; une voiture qui
+ -- garde le mode écrit n'est jamais refusée, même après beaucoup de Boosts courts.
+ check('mode MGU-K refuse cumule sur des boosts courts, jamais pour une voiture qui accepte',function()
+  local function race(refuses)
+   HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+   local e=HUMANAI.engine; local A=require('src/applier'); e.p.section_general=true; E.changed(e)
+   local c=HOST.cars[1]; c.mgukDelivery=2; c.mgukDeliveryCount=6; c.kersCharge=0.9
+   local apply=A.apply; local set=physics.setMGUKDelivery; local on=false
+   physics.setMGUKDelivery=function(index,mode) set(index,mode); if refuses and index==1 then HOST.cars[1].mgukDelivery=2 end end
+   A.apply=function(a,frame,commands,g,now) if commands[2] then commands[2].ersMode=on and 5 or nil; commands[2].ersTag=on and 'boost' or nil end; return apply(a,frame,commands,g,now) end
+   local ok,err=pcall(function()
+    H.tick(HOST,2)
+    local after={}
+    for k=1,4 do on=true; H.tick(HOST,2.6); on=false; H.tick(HOST,1.5); after[k]=e.commands[2].ersRefused==true end
+    return after
+   end)
+   A.apply=apply; physics.setMGUKDelivery=set
+   assert(ok,tostring(err)); return err
+  end
+  local r=race(true)
+  assert(r[1]==false,'one short boost is not enough')
+  assert(r[2]==true and r[4]==true,'refused once the short boosts add up to 2 s')
+  local a=race(false)
+  assert(not a[1] and not a[2] and not a[3] and not a[4],'a car that keeps the mode is never refused')
+ end)
+ -- 2.1.0 (règles F1 2026, 16 déc.) : mode ligne droite simulé écrit par le vrai applicateur (densité de l'air), rendu à 1.
+ check('aero ligne droite: densite de l air ecrite et rendue',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; local A=require('src/applier'); e.p.section_general=true; E.changed(e)
+  local apply=A.apply; local force=nil
+  A.apply=function(a,frame,commands,g,now) if commands[2] then commands[2].airDensity=force end; return apply(a,frame,commands,g,now) end
+  local ok,err=pcall(function()
+   H.tick(HOST,2); force=0.85; H.tick(HOST,1)
+   assert(HOST.airDensity and HOST.airDensity[1]==0.85,'straight mode written')
+   force=nil; H.tick(HOST,1)
+   assert(HOST.airDensity[1]==1,'given back to 1')
+   force=0.85; H.tick(HOST,1); HUMANAI.release()
+   assert(HOST.airDensity[1]==1,'release: given back to 1')
+  end)
+  A.apply=apply
+  assert(ok,tostring(err))
+ end)
+ -- 2.1.0 (décision du pilote du 16 décembre) : retour à la ligne avant le freinage : consigne stricte (évitement natif
+ -- ignoré) écrite par le vrai applicateur, même à zéro, puis rendue en consigne ordinaire.
+ check('retour a la ligne: consigne stricte ecrite meme a zero, puis rendue',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; local A=require('src/applier'); e.p.section_general=true; E.changed(e)
+  local apply=A.apply; local force,off=nil,0
+  -- Rien d'autre de voulu pour cette IA (niveau, agressivité, prudence rendus, ni frein ni limite) : la consigne stricte
+  -- seule la garde pilotée.
+  A.apply=function(a,frame,commands,g,now)
+   local c=commands[2]
+   if c and force then c.lineStrict=true; c.offset=off; c.levelOwned=false; c.aggressionOwned=false; c.cautionOwned=false; c.brake=0; c.throttleLimit=1; c.speedLimit=nil; c.yellowLimit=nil end
+   return apply(a,frame,commands,g,now)
+  end
+  local ok,err=pcall(function()
+   H.tick(HOST,2); force=true; off=-0.5; H.tick(HOST,1)
+   HOST.offsetOverrides=HOST.offsetOverrides or {}
+   assert(HOST.offsetOverrides[1]==true and math.abs(HOST.offsets[1])>0.1,'strict offset written: '..tostring(HOST.offsets[1]))
+   off=0; H.tick(HOST,1)
+   assert(HOST.offsetOverrides[1]==true and HOST.offsets[1]==0,'strict zero written')
+   force=nil; H.tick(HOST,1)
+   assert(HOST.offsetOverrides[1]~=true,'given back as an ordinary offset')
+  end)
+  A.apply=apply
+  assert(ok,tostring(err))
+ end)
+ -- 2.1.0 (demande du pilote du 15 décembre) : grip propre à une IA réglée à la main, écrit par le vrai applicateur,
+ -- rendu à 1,2 quand elle repasse en automatique.
+ check('grip par pilote écrit par l applicateur et rendu',function()
+  HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; e.p.section_general=true; E.changed(e); H.tick(HOST,5)
+  local Drivers=require('src/drivers')
+  local car=e.frame.cars[2]; local name=Drivers.nameOf(car)
+  assert(car.index==1 and Drivers.manual(e.drivers,name,e.p) and Drivers.set(e.drivers,name,'gr',110))
+  H.tick(HOST,5); assert(math.abs(HOST.grips[1]-1.32)<0.003,'grip '..tostring(HOST.grips[1]))
+  Drivers.auto(e.drivers,name); H.tick(HOST,5); assert(math.abs((HOST.grips[1] or 1.2)-1.2)<1e-9)
+ end)
  check('chaque paramètre : bornes, choix, cases et sauvegarde via la vraie interface',function()
   HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); pause(true)
   -- Profil manuel : chaque profil cliqué devient le profil utilisé, pour vérifier aussi les valeurs effectives.
@@ -753,6 +902,11 @@ return function(source)
     if group=='general' then
      local specific=false; for _,tip in ipairs(HOST.tooltips) do if tip:find('Content%sManager') then specific=true end end
      assert(specific,'setting tooltips are specific, not generic')
+     -- 2.1.0 (mutation « infobulle générique » survivante : le bouton « niveaux de Content Manager » du tableau des
+     -- pilotes, 2.0.9, citait aussi Content Manager) : l'infobulle du réglage Niveau commence par son texte propre.
+     local own=require('src/tips').settings.levelPct:sub(1,24); local found=false
+     for _,tip in ipairs(HOST.tooltips) do if tip:find(own,1,true)==1 then found=true end end
+     assert(found,'level setting tooltip starts with its own text')
     end
     if group=='endurance' then press('pattern_rows'); covered(profile..'/patterns'); press('pattern_rows') end
    end
@@ -1359,7 +1513,9 @@ return function(source)
   assert(HUMANAI.host.presets[16],'sixteen custom presets')
   for _,width in ipairs({640,1000,1600}) do
    HOST.space={x=width,y=780}; redraw()
-   assert(drawn('save_preset') and drawn('custom_1'),'name field, save button and first presets shown')
+   -- 2.1.0 (responsive) : sous 760 px, accueil en une colonne : préréglages personnels plus bas, atteints en défilant.
+   if width<760 then local v=HUMANAI.panel; local step=0; while not (drawn('save_preset') and drawn('custom_1')) and step<60 do step=step+1; v.scrolls.home_left=(v.scrolls.home_left or 0)+30; redraw() end end
+   assert(drawn('save_preset') and drawn('custom_1'),'name field, save button and first presets shown'..tostring(drawn('custom_1'))..' '..tostring(HUMANAI.panel.scrolls.home_left))
    for id,r in pairs(HOST.hits) do assert(r.y+r.h<=34+780+0.5 and r.x+r.w<=8+width+0.5,'control outside the window: '..id..' at '..width) end
   end
   -- Molette sur la liste : les derniers préréglages apparaissent.
@@ -1429,10 +1585,11 @@ return function(source)
   hidden='yes'; HOST.transparent={}; script.HUMANAI__HUD(); assert(HOST.transparent.AdvancedIA_overlay,'not a boolean: shown')
   ac.getUI=was; HUMANAI.release()
  end)
- -- Beta 1.14 : fenêtre de réglages ramenée une fois à 900 × 700 ; la taille choisie ensuite est respectée.
+ -- Beta 1.14 : fenêtre de réglages ramenée une fois à la taille compacte (2.1.0, méthode v5 : 900 × 700 x taille du
+ -- texte par défaut 0,85 = 765 × 595) ; la taille choisie ensuite est respectée.
  check('Beta 1.14 : fenêtre de réglages compacte une seule fois',function()
-  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); pause(true); main()
-  assert(HOST.resizes==1 and HOST.mainWindow.x==900 and HOST.mainWindow.y==700 and HUMANAI.engine.g.windowCompacted,'compacted once')
+  HUMANAI.release(); HOST=H.create(true); HOST.freshSizes=true; assert(loadstring(source))(); pause(true); main()
+  assert(HOST.resizes==1 and math.abs(HOST.mainWindow.x-765)<0.5 and math.abs(HOST.mainWindow.y-595)<0.5 and HUMANAI.engine.g.windowCompacted,'compacted once')
   HOST.mainWindow={x=1200,y=800}; main(); main(); assert(HOST.resizes==1 and HOST.mainWindow.x==1200,'the size chosen afterwards is kept')
   HUMANAI.release(); assert(loadstring(source))(); pause(true); main(); assert(HOST.resizes==1,'never again after a reload')
   pause(false); HUMANAI.release()
@@ -1451,7 +1608,8 @@ return function(source)
   local ids={'lang_fr','lang_en','enabled','panic'}
   for k,id in ipairs(ids) do
    local r=HOST.hits['##aai_'..id]; assert(r and r.x+r.w<=1000+1e-6,'inside the window: '..id)
-   if k>1 then local q=HOST.hits['##aai_'..ids[k-1]]; assert(q.x+q.w<=r.x+1e-6 and math.abs(q.y-r.y)<1e-6,'right of '..ids[k-1]..': '..id) end
+   -- 2.1.0, méthode v5 (0,85 par défaut) : bords arrondis au pixel, tolérance d'un pixel.
+   if k>1 then local q=HOST.hits['##aai_'..ids[k-1]]; assert(q.x+q.w<=r.x+1 and math.abs(q.y-r.y)<1,'right of '..ids[k-1]..': '..id) end
   end
   -- Libellé long (nom de 50 caractères, profil en anglais) : police réduite plutôt que texte coupé.
   go('home'); local long=string.rep('n',50); HOST.inputEdits['##aai_preset_name']=long; press('save_preset'); redraw()
@@ -1517,12 +1675,56 @@ return function(source)
  end)
  -- Beta 1.18 : interrupteurs Arrêt obligatoire en course et Voiture de sécurité sous celui des règles ; chaque jeu de
  -- règles les règle, ils agissent sur les Essais, Qualifications et Course ensemble et montrent l'état du profil Course.
+ check('Refonte du 14 déc. : catégorie puis saison du règlement dans l onglet Règles de course',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  local e=HUMANAI.engine
+  go('home'); press('profile_C'); go('rules'); redraw()
+  assert(lit('rules_base') and drawn('rules_F1') and drawn('rules_GT') and drawn('rules_Endurance') and not drawn('rules_F1_2026'),'categories first, no season outside F1')
+  press('rules_F1'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1' and lit('rules_F1') and lit('rules_F1_2015') and drawn('rules_F1_2026') and drawn('rules_F1_1950'),'F1: eras offered, 2015-2025 first')
+  press('rules_F1_2027'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2027' and lit('rules_F1_2027') and not lit('rules_F1_2026') and e.profiles.C.overtakeMode and e.profiles.C.overtakeModeBoostPct==3,'2027: as 2026, Overtake Mode +3 %')
+  press('rules_F1_2026'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2026' and C.ruleCategory('P',e.profiles.P)=='F1_2026' and lit('rules_F1') and lit('rules_F1_2026') and not lit('rules_F1_2015'),'2026 season applied')
+  press('rules_F1_1950'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_1950' and lit('rules_F1_1950') and e.profiles.C.safetyCarEscalation==false and e.profiles.C.aiDrs==false and e.profiles.C.neutralization=='local' and e.profiles.C.mandatoryStops==0,'1950-1981 era: no SC, no DRS, no stop')
+  -- Relecture du 14 déc. (constat majeur) : jamais d'arrêt imposé par la distance dans une époque sans arrêt.
+  local function byDistance() return C.distanceDefault('C',e.profiles.C,e.g,C.effective('C',e.profiles.C,{})) end
+  assert(not byDistance().mandatoryByDistance and byDistance().mandatoryStops==0 and not lit('mandatory_stop'),'1950-1992 era: no stop from the distance')
+  press('rules_F1_1993'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_1993' and not byDistance().mandatoryByDistance and byDistance().mandatoryStops==0,'1993-2006 era: no stop from the distance')
+  press('mandatory_stop'); redraw()
+  assert(e.g.mandatoryManual and byDistance().mandatoryStops==1 and C.ruleCategory('C',e.profiles.C,C.switchKeys)=='F1_1993','switch still wins in an era')
+  press('rules_F1_2015'); redraw()
+  assert(byDistance().mandatoryByDistance and not e.g.mandatoryManual,'2015-2025: the distance decides again')
+  press('rules_F1_2007'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2007' and lit('rules_F1_2007') and e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange and e.profiles.C.pitFuel=='refuel' and not e.profiles.C.aiDrs,'2007-2009 era: one stop, two compounds, refuelling')
+  press('rules_F1_2010'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2010' and e.profiles.C.neutralization=='sc' and e.profiles.C.rulesDrsLaps==2 and e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange,'2010-2014 era')
+  press('rules_F1_2026'); redraw()
+  press('rules_GT'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='GT' and not drawn('rules_F1_2026'),'GT: no season')
+  press('rules_F1'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2026','F1 again: last season picked')
+  assert(drawnText(W.upper(L.ruleNames.F1_2026)),'applied rule set shown in the card')
+  -- Accueil aligné (décision du pilote du 14 déc.) : catégorie puis saison, mêmes jeux de règles.
+  go('home'); redraw()
+  assert(lit('homerule_F1') and lit('homerule_F1_2026') and drawn('homerule_F1_2015') and drawn('homerule_F1_2007') and drawn('homerule_GT'),'home: category then season')
+  press('homerule_F1_2015'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1' and lit('homerule_F1_2015'),'home: 2015-2025 era applied')
+  press('homerule_Endurance'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='Endurance' and not drawn('homerule_F1_2015'),'home: no season outside F1')
+  press('homerule_F1'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1','home: last season picked')
+  HOST.space={x=1000,y=780}; pause(false); HUMANAI.release()
+ end)
  check('Beta 1.18 : arrêt obligatoire et voiture de sécurité dans l onglet Règles de course',function()
   HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
   local e=HUMANAI.engine; local P=e.profiles
   go('home'); press('profile_C'); go('rules'); redraw()
   assert(drawn('mandatory_stop') and drawn('safety_switch') and not lit('mandatory_stop') and lit('safety_switch'),'base rules: no mandatory stop, safety car on by default')
   local function both(name,stops,safety)
+   if name=='F1_2026' then press('rules_F1'); redraw() end
    press('rules_'..name); redraw()
    assert(lit('mandatory_stop')==stops and lit('safety_switch')==safety,name..': switches set by the rule set')
    for _,x in ipairs(C.ruleProfiles) do assert((P[x].mandatoryStops>0)==stops and P[x].safetyCarEscalation==safety,name..' '..x) end
@@ -1548,10 +1750,10 @@ return function(source)
   P.C.neutralization='sc'; press('safety_switch'); redraw(); assert(not lit('safety_switch') and shown(L.safetySwitchDirect),'safety car chosen as the neutralisation: used anyway')
   e.g.safetyCarModel=''; redraw(); assert(noted() and not shown(L.safetySwitchDirect),'safety car neutralisation without a car: warning first')
   -- Fenêtre basse : la colonne de gauche défile à la molette jusqu'au dernier jeu de règles.
-  go('home'); press('profile_J'); go('rules'); HOST.space={x=1000,y=420}; redraw(); assert(drawn('section_rules') and not drawn('rules_Endurance'),'low window: last rule set below')
+  go('home'); press('profile_J'); go('rules'); HOST.space={x=1000,y=420}; redraw(); assert(drawn('section_rules') and not drawn('rules_reset'),'low window: rules reset below')
   local r=HOST.hits['##aai_section_rules']; HOST.mouse={x=r.x+5,y=r.y+5}
   for _=1,10 do HOST.wheel=-1; main() end
-  redraw(); assert(drawn('rules_Endurance'),'reached with the wheel'); HOST.mouse={x=-1e6,y=-1e6}
+  redraw(); assert(drawn('rules_reset'),'reached with the wheel'); HOST.mouse={x=-1e6,y=-1e6}
   HOST.space={x=1000,y=780}; pause(false); HUMANAI.release()
  end)
  -- Beta 1.19 : titres des lignes de gauche de l'onglet Règles de course : affichent leurs réglages sans rien changer ;
@@ -1739,7 +1941,8 @@ return function(source)
   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
   local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
   local Desk=require('src/desktops')
-  g.panelShow='always'
+  -- 2.1.0, méthode v5 : overlay à 0,85 par défaut ; ce test vérifie le placement à la taille 1 (600 px).
+  g.panelShow='always'; g.overlayScale=1
   local desk=0; local getUI=ac.getUI
   ac.getUI=function() return {windowSize={x=1920,y=1080},currentDesktop=desk} end
   local ok,err=pcall(function()
@@ -1806,7 +2009,8 @@ return function(source)
   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
   local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
   local Desk=require('src/desktops')
-  g.panelShow='always'; g.overlayLocked=true
+  -- 2.1.0, méthode v5 : overlay à 0,85 par défaut ; ce test vérifie le placement à la taille 1 (600 px).
+  g.panelShow='always'; g.overlayLocked=true; g.overlayScale=1
   local desk=0; local getUI=ac.getUI
   ac.getUI=function() return {windowSize={x=1920,y=1080},currentDesktop=desk} end
   local ok,err=pcall(function()
@@ -1915,21 +2119,23 @@ return function(source)
  -- case de session d'AC remplacée puis rendue ; messages d'AC repris, notés, masqués sur demande, tout rendu au
  -- déchargement.
  check('Beta 1.25 : overlay en jeu, position, verrou, taille, case de session et messages d AC',function()
-  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
+  HUMANAI.release(); HOST=H.create(true); HOST.freshSizes=true; HOST.sim.raceSessionType=3; assert(loadstring(source))()
   local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
   g.panelShow='always'
   HOST.transparent={}; script.HUMANAI__HUD()
   local w=HOST.transparent.AdvancedIA_overlay
-  assert(w and math.abs(w.x-(1920-600)/2)<1e-6 and math.abs(w.y-1080*C.K.hudTop)<1e-6 and w.w==600 and not w.inputs,'centred at the top, locked, click-through')
+  -- 2.1.0, méthode v5 (décision du pilote du 17 déc.) : taille par défaut 0,85 (510 px de large au lieu de 600).
+  assert(g.overlayScale==0.85 and C.globalDefaults.overlayScale==0.85,'overlay 0.85x by default')
+  assert(w and math.abs(w.x-(1920-510)/2)<1e-6 and math.abs(w.y-1080*C.K.hudTop)<1e-6 and math.abs(w.w-510)<1e-6 and not w.inputs,'centred at the top, locked, click-through')
   assert(HOST.hudHidden.sessionTime==true,'AC session box replaced by the session line')
   g.overlayLocked=false; script.HUMANAI__HUD(); w=HOST.transparent.AdvancedIA_overlay; assert(w.inputs,'unlocked: takes the mouse')
   HOST.mouseDelta={x=100,y=40}; HOST.drags['##aai_overlay_move']=0.5; script.HUMANAI__HUD()
   assert(math.abs(g.overlayX-(w.x+100))<1e-6 and math.abs(g.overlayY-(w.y+40))<1e-6,'dragged')
   HOST.mouseDelta={x=0,y=0}; script.HUMANAI__HUD()
   HOST.mouseDelta={x=60,y=0}; HOST.drags['##aai_overlay_size']=0.5; script.HUMANAI__HUD()
-  assert(math.abs(g.overlayScale-1.1)<1e-6,'resized by its corner ('..g.overlayScale..')')
+  assert(math.abs(g.overlayScale-0.95)<1e-6,'resized by its corner ('..g.overlayScale..')')
   HOST.mouseDelta={x=0,y=0}; script.HUMANAI__HUD()
-  w=HOST.transparent.AdvancedIA_overlay; assert(math.abs(w.w-660)<1e-6,'drawn at the new size')
+  w=HOST.transparent.AdvancedIA_overlay; assert(math.abs(w.w-570)<1e-6,'drawn at the new size')
   HOST.mouse={x=10,y=10}; HOST.rightClick='##aai_overlay_move'; script.HUMANAI__HUD(); HOST.mouse={x=-1e6,y=-1e6}
   assert(g.overlayLocked,'right-click locks')
   g.overlayClickThrough=false; HOST.windowHovered=true; HOST.rightClick=nil
@@ -2461,8 +2667,9 @@ return function(source)
   assert(not begins(string.format(L.presetAppliedTo,L.profiles.C)) ,'home message not shown in the rules tab')
   -- Polices de secours plus larges (fenêtre rechargée, mesures refaites) : noms trop longs pour la place, sigles après
   -- le dernier onglet, tous cliquables.
+  -- 2.1.0, méthode v5 : taille 1 (au défaut 0,85, la fenêtre de 900 px a la place des noms entiers).
   HUMANAI.release(); HOST=H.create(true); HOST.realMeasure=true; HOST.measureScale=1.3; HOST.space={x=900,y=700}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
-  redraw(); if require('src/locale').current~='fr' then press('lang_fr') end
+  HUMANAI.engine.g.windowScale=1; redraw(); if require('src/locale').current~='fr' then press('lang_fr') end
   redraw()
   local te=0; for id,r in pairs(HOST.hits) do if id:find('##aai_tab_',1,true)==1 then te=math.max(te,r.x+r.w) end end
   for _,p in ipairs({'J','P','Q','C','H'}) do assert(drawn('profile_'..p),'profile '..p..' shown with wide fonts') end
@@ -2608,8 +2815,12 @@ return function(source)
   HOST.rects=nil; g.overlayX=-1; g.overlayY=-1; g.overlayScale=1
  end)
  check('Beta 1.35 UI/updater fixes : saisie native tenue dans son cadre à petite échelle',function()
-  HUMANAI.release(); HOST=H.create(true); HOST.space={x=630,y=600}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
-  go('home'); HOST.varPushes=0; HOST.varDepth=0; redraw()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=450,y=600}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  go('home')
+  -- 2.1.0 (responsive) : accueil en une colonne à cette largeur, champ du nom atteint en défilant ; fenêtre de 450 px (sous le minimum de
+  -- CSP, cas extrême) : échelle 0,7.
+  local v=HUMANAI.panel; local step=0; redraw(); while not drawn('save_preset') and step<60 do step=step+1; v.scrolls.home_left=(v.scrolls.home_left or 0)+30; redraw() end
+  HOST.varPushes=0; HOST.varDepth=0; redraw()
   assert(HOST.varPushes>0 and HOST.varDepth==0,'input padding reduced and restored at 0.7')
   HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
   go('home'); HOST.varPushes=0; redraw(); assert(HOST.varPushes==0,'nothing changed at full scale')
@@ -2751,12 +2962,33 @@ return function(source)
   -- A6, A7, B9 : arrêt obligatoire (titre, « libre »), voiture de sécurité (phases).
   go('rules'); press('rules_view_stops'); redraw()
   assert(drawnText(W.upper(L.stopsTitle)) and drawnText(L.zeroValues.minPitTime),'stops title, zero shown as free')
+  -- 2.0.9.1 : sans arrêt obligatoire, la fenêtre d'arrêt est grisée, « sans effet » ; avec un arrêt : ses valeurs.
+  -- Relecture du 14 décembre : « sans arrêt » = aucun arrêt ne s'applique : arrêt réglé à 0 par le pilote lui-même
+  -- (mandatoryManual) ; tant que la distance décide (course, règles cochées), la fenêtre sert : jamais « sans effet » ;
+  -- la valeur reste affichée devant « sans effet ».
+  local keepStops,keepManual=e.profiles.C.mandatoryStops,e.g.mandatoryManual
+  e.profiles.C.mandatoryStops=0; e.g.mandatoryManual=true; redraw()
+  assert(contains(' · '..L.windowInert) and not drawnText(L.windowInert),'pit window: no effect without a mandatory stop, value still shown')
+  -- Tour 2 de la relecture : la distance décide : course connue et courte (pas d'arrêt) : « sans effet » ; course
+  -- longue ou pas encore connue : la fenêtre sert.
+  local keepSprint,keepProfile=e.pits.sprint,e.profile
+  e.g.mandatoryManual=false; e.profile='C'; e.pits.sprint=true; redraw(); assert(contains(' · '..L.windowInert),'short race decided by the distance: no effect')
+  e.pits.sprint=false; redraw(); assert(not contains(L.windowInert),'stop imposed by the race distance: the window is in use')
+  e.pits.sprint=nil; redraw(); assert(not contains(L.windowInert),'race not known yet: the window may be in use')
+  -- Tour 3 : arrêt réglé à 1 par le jeu de règles, levé par la distance (course courte) : « sans effet » aussi.
+  e.profiles.C.mandatoryStops=1; e.pits.sprint=true; redraw(); assert(contains(' · '..L.windowInert),'stored value 1, stop waived by the distance: no effect')
+  e.profiles.C.mandatoryStops=0
+  e.pits.sprint=keepSprint; e.profile=keepProfile
+  e.profiles.C.mandatoryStops=1; e.g.mandatoryManual=true; redraw(); assert(not contains(L.windowInert),'pit window shown with a mandatory stop')
+  e.profiles.C.mandatoryStops=keepStops; e.g.mandatoryManual=keepManual; redraw()
   press('rules_view_safety'); redraw(); assert(g.safetyCarModel=='' or drawnText(W.upper(L.safetyPhaseStrip[1])),'safety car phase strip')
   -- C : motifs de classes (colonne « Numéro de classe », « + Ajouter une ligne »).
   q.section_endurance=true; go('settings'); press('cat_endurance'); redraw()
   local rows=0; for i=1,8 do if drawn('pattern_clear_'..i) then rows=i end end
   assert(rows>=1 and rows<8 and drawnText(W.upper(L.classColumn)),'used rows and one more, class number column')
   press('pattern_add'); redraw(); assert(drawn('pattern_clear_'..(rows+1)),'row added')
+  -- 2.0.9.1 : modèles de la session (un par dossier, AUTO à 4), au-dessus des lignes.
+  assert(drawn('pattern_model_1') and drawnText(W.upper(L.classAuto)),'session models listed with AUTO')
   -- A4 : diagnostic (libellés courts, noms des capacités).
   go('diagnostic'); redraw()
   assert(drawnText(W.upper(string.format(L.learnShort,C.K.flashLearnTime))) and drawnText(W.upper(L.markStartShort)) and drawnText(W.upper(L.exportZones)) and drawnText(W.upper(L.calibrateShort)),'short Diagnostic buttons')
@@ -3040,19 +3272,33 @@ return function(source)
   -- Présent : deux structures (hello, data), battement et état publiés à chaque image ; commandes identiques.
   launch(true); H.tick(HOST,3)
   local port=HUMANAI.bridgePort()
-  assert(port and #connected==2 and beats>0 and pubs==beats,'present: opened and published every frame')
+  -- 2.1.0 (contrat Plan.v1) : troisième structure, le plan des arrêts, ouverte après le pont pour SpotterEngineer seul.
+  assert(port and #connected==3 and beats>0 and pubs==beats,'present: opened and published every frame')
   assert(logged('pont des apps compagnes: ouvert (version 2)'),'present: journal line')
-  local hello,data=connected[1],connected[2]
+  local hello,data,plan=connected[1],connected[2],connected[3]
+  assert(HUMANAI.planPort()==plan and plan.planVersion==1 and plan.serial>0 and plan.cars[0].valid==true,'plan opened and written')
+  assert(logged('plan des arrets pour SpotterEnginer: ouvert (version 1)'),'plan: journal line')
   assert(hello.bridgeVersion==2 and hello.release==C.release and hello.heartbeat==beats and hello.closed==false,'hello fields')
   assert(data.serial==pubs and data.carCount>0 and data.cars[0].valid==true and data.profile==HUMANAI.engine.profile,'data fields')
   assert(HOST.calls==callsAbsent and HUMANAI.engine.time==timeAbsent,'present: same commands as absent')
   -- Déchargement : pont fermé, plus rien publié.
   HUMANAI.release(); assert(hello.closed==true and HUMANAI.bridgePort()==nil,'release closes the bridge')
+  assert(plan.planVersion==0 and HUMANAI.planPort()==nil,'release closes the plan')
+  -- 2.1.0 : erreur du plan seul : plan fermé, une ligne au journal, pont toujours ouvert et publié.
+  launch(true); H.tick(HOST,1); plan=connected[3]
+  local P=require('src/plan'); local planPub0=P.publish
+  P.publish=function() error('boom') end
+  H.tick(HOST,1); P.publish=planPub0
+  assert(plan.planVersion==0 and HUMANAI.planPort()==nil and logged('plan des arrets coupe: '),'plan error closes the plan only')
+  local p0=pubs; H.tick(HOST,1)
+  assert(HUMANAI.bridgePort()~=nil and pubs>p0 and not HUMANAI.engine.panic and HUMANAI.host.errors==0,'bridge still open after a plan error')
+  HUMANAI.release()
   -- Erreur de publication : pont coupé seul, une ligne au journal, moteur intact.
-  launch(true); H.tick(HOST,1); hello=connected[1]
+  launch(true); H.tick(HOST,1); hello=connected[1]; plan=connected[3]
   B.publish=function() error('boom') end
   H.tick(HOST,2)
   assert(HUMANAI.bridgePort()==nil and hello.closed==true and logged('pont des apps compagnes coupe: '),'error cuts the bridge only')
+  assert(plan.planVersion==0 and HUMANAI.planPort()==nil,'error closes the plan with the bridge')
   assert(not HUMANAI.engine.panic and HUMANAI.host.errors==0,'engine unaffected by a bridge error')
   local b0=beats; H.tick(HOST,1); assert(beats==b0,'nothing more after the cut')
   B.beat,B.publish=beat0,pub0; ac.connect=nil; ac.StructItem=nil
@@ -5300,25 +5546,153 @@ return function(source)
  end)
  -- 2.0.2 j (demandes des joueurs sur Overtake) : taille du texte de la fenêtre de réglages (réglage global windowScale).
  check('LOCK_UI_SCALE_202 : taille du texte de la fenetre gardee, bornee, appliquee au dessin, 1.0 inchange',function()
-  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
+  HUMANAI.release(); HOST=H.create(true); HOST.freshSizes=true; HOST.sim.raceSessionType=3; assert(loadstring(source))()
   local e=HUMANAI.engine; local g=e.g; local W=require('src/widgets'); H.tick(HOST,0.5)
-  assert(g.windowScale==1 and C.globalDefaults.windowScale==1,'default 1.0')
+  -- 2.1.0, méthode v5 (décision du pilote du 17 déc.) : 0,85 par défaut.
+  assert(g.windowScale==0.85 and C.globalDefaults.windowScale==0.85,'default 0.85')
   HOST.space={x=1000,y=780}; pause(true); main()
-  local r0=HOST.resizes; main(); assert(math.abs(W.frame().s-1)<1e-9 and HOST.resizes==r0,'default: same scale as before, no resize for the text at launch')
+  local r0=HOST.resizes; main(); assert(math.abs(W.frame().s-0.85)<1e-9 and HOST.resizes==r0,'default: 0.85x, no resize for the text at launch')
+  -- Fenêtre par défaut d'une nouvelle installation (manifeste 765 x 595) : 0,85 exactement (pas 0,80 par l'arrondi).
+  HOST.space={x=765,y=595}; main(); assert(math.abs(W.frame().s-0.85)<1e-9 and math.abs(W.frame().w-900)<1e-6,'765 px default window: 0.85x, full 900 px layout')
+  HOST.space={x=1000,y=780}
   -- Taille changée : fenêtre agrandie une fois (taille compacte x 1,3), texte agrandi d'autant.
   g.windowScale=1.3; main()
   assert(HOST.resizes==r0+1 and math.abs(HOST.mainWindow.x-1170)<0.5 and math.abs(HOST.mainWindow.y-910)<0.5,'window grown to 1170 x 910')
   HOST.space={x=1170,y=910}; main(); assert(math.abs(W.frame().s-1.3)<1e-9 and HOST.resizes==r0+1,'text drawn at 1.3x, no second resize')
-  -- Fenêtre trop étroite : réduite comme avant (jamais plus grand que la place).
-  HOST.space={x=900,y=700}; main(); assert(math.abs(W.frame().s-1)<1e-9,'narrow window: fits')
+  -- 2.1.0, méthode v5 (décisions du pilote du 17 déc., verrou mis à jour avec son accord) : la fenêtre est un zoom
+  -- net ; plus étroite que 900 x taille, tout est réduit en proportion (pas de 0,05) et la mise en page complète gardée.
+  HOST.space={x=900,y=700}; main(); assert(math.abs(W.frame().s-1)<1e-9 and math.abs(W.frame().w-900)<1e-6,'narrower window: everything scaled down, full layout')
+  HOST.space={x=700,y=600}; main(); assert(math.abs(W.frame().s-0.75)<1e-9 and W.frame().w>=900,'700 px window: 0.75x, full layout')
+  -- Remise des tailles d'origine (fichier reset_sizes.flag, demande du pilote du 17 déc.) : texte et overlay au
+  -- défaut, fichier supprimé, rien d'autre ne change ; sans le fichier, tailles gardées.
+  do
+   local keep={windowScale=g.windowScale,overlayScale=g.overlayScale,language=g.language}
+   local stored=HOST.storage['humanai:g:']; stored.windowScale=1.3; stored.overlayScale=1.2; stored.overlayX=123
+   local function reload() HUMANAI.release(); assert(loadstring(source))(); return HUMANAI.engine.g end
+   local gg=reload(); assert(gg.windowScale==1.3 and gg.overlayScale==1.2,'no flag: sizes kept')
+   local deleted; local del=io.deleteFile; io.deleteFile=function(f) deleted=f; HOST.files[f]=nil; return true end
+   local fe=io.fileExists; io.fileExists=function(f) if f:find('reset_sizes.flag',1,true) then return deleted==nil end return fe(f) end
+   gg=reload(); io.deleteFile=del; io.fileExists=fe
+   assert(gg.windowScale==0.85 and gg.overlayScale==0.85 and gg.overlayX==123 and stored.windowScale==0.85,'flag: sizes reset, place kept, stored')
+   assert(deleted and deleted:find('reset_sizes.flag',1,true),'flag deleted')
+   e=HUMANAI.engine; g=e.g; g.windowScale=keep.windowScale; g.overlayScale=keep.overlayScale
+  end
   -- Bornes : valeurs hors plage ramenées au défaut.
-  local out=C.validateGlobals({windowScale=3}); assert(out.windowScale==1,'above 1.5 refused')
-  out=C.validateGlobals({windowScale=0.5}); assert(out.windowScale==1,'below 1.0 refused')
+  local out=C.validateGlobals({windowScale=3}); assert(out.windowScale==0.85,'above 1.5 refused')
+  out=C.validateGlobals({windowScale=0.4}); assert(out.windowScale==0.85,'below 0.5 refused')
+  out=C.validateGlobals({windowScale=0.5}); assert(out.windowScale==0.5,'0.5 kept')
+  g.windowScale=0.5; HOST.space={x=1000,y=780}; main(); assert(math.abs(W.frame().s-0.5)<1e-9,'text drawn at 0.5x')
+  -- 2.1.0 (méthode v4, décision du pilote du 17 déc., triple écran) : texte plus petit permis jusqu'à 0,75.
+  out=C.validateGlobals({windowScale=0.75}); assert(out.windowScale==0.75,'0.75 kept')
+  g.windowScale=0.75; HOST.space={x=1000,y=780}; main(); assert(math.abs(W.frame().s-0.75)<1e-9,'text drawn at 0.75x')
+  -- Fenêtre réduite à son minimum (480 px) à la taille 1 : tout à 0,5, mise en page complète (960 px virtuels).
+  g.windowScale=1; HOST.space={x=480,y=390}; main(); assert(math.abs(W.frame().s-0.5)<1e-9 and math.abs(W.frame().w-960)<1e-6,'480 px window: 0.5x, full layout')
+  -- Fenêtre large et basse (390 px) à la taille 1 : hauteur virtuelle = hauteur réelle, rien de coupé en bas.
+  HOST.space={x=1400,y=390}; main(); assert(W.frame().h*W.frame().s<=390+1e-6,'390 px high window: nothing cut at the bottom')
+  HOST.space={x=1000,y=780}
   out=C.validateGlobals({windowScale=1.5}); assert(out.windowScale==1.5,'1.5 kept')
   -- Retour à 1,0 : jamais de réduction de la fenêtre.
   g.windowScale=1; HOST.space={x=1000,y=780}; main(); assert(HOST.resizes==r0+1 and math.abs(W.frame().s-1)<1e-9,'back to 1.0: window never shrunk')
   -- Réglage de la fenêtre (onglet du profil, section Overlay) : curseur dessiné.
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+ end)
+ -- 2.1.0 (méthode responsive commune, décisions du pilote du 16 déc.) : chaque page, de 640 à 1920 px, texte 1x à 1,5x,
+ -- en français et en anglais : tailles de police et positions du texte entières, aucun texte hors de la fenêtre, aucune
+ -- colonne perdue (texte découpé sur le côté), aucun chevauchement de textes, onglets et commandes de l'en-tête partout,
+ -- aucun texte en police système (polices de l'app seulement).
+ check('LOCK_RESPONSIVE_ADVANCEDIA_210 : pages nettes et sans debordement de 640 a 1920 px',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
+  local e=HUMANAI.engine; local g=e.g; H.tick(HOST,0.5); pause(true)
+  -- Polices de l'app (fonts2/, absentes de l'hôte de test) posées après la première image.
+  local W=require('src/widgets'); main(); W.setFonts('fonts2')
+  -- Mesure des vraies polices (avances relevées par PIL dans tests/font_widths.lua, sans le crénage).
+  local lines={}; local ok,iter=pcall(io.lines,'tests/font_widths.lua'); if not ok then iter=io.lines('font_widths.lua') end; for line in iter do lines[#lines+1]=line end
+  local advances=assert(loadstring(table.concat(lines,'\n')))()
+  local measure=ui.measureDWriteText
+  ui.measureDWriteText=function(text,size)
+   local name=HOST.fontStack[#HOST.fontStack] or ''
+   local role=(name:find('Mono',1,true) or name:find('Consolas',1,true)) and 'mono' or name:find('Condensed',1,true) and (name:find('Italic',1,true) and 'display' or name:find('Weight=Bold',1,true) and 'cond' or 'label') or (name:find('Bold',1,true) and 'sb' or 'body')
+   local t=advances[role]; local n=0
+   for ch in text:gmatch('[%z\1-\127\194-\244][\128-\191]*') do n=n+(t[ch] or 55) end
+   HOST.measures=(HOST.measures or 0)+1
+   return {x=n*size/100,y=size*1.2}
+  end
+  local clips,boxes={},{}
+  local push,pop,draw=ui.pushClipRect,ui.popClipRect,ui.dwriteDrawText
+  ui.pushClipRect=function(a,b,...) local c=clips[#clips]; local box={a.x,a.y,b.x,b.y}
+   if c then box={math.max(box[1],c[1]),math.max(box[2],c[2]),math.min(box[3],c[3]),math.min(box[4],c[4])} end
+   clips[#clips+1]=box; return push(a,b,...) end
+  ui.popClipRect=function(...) clips[#clips]=nil; return pop(...) end
+  ui.dwriteDrawText=function(text,size,pos,color) local m=ui.measureDWriteText(text,size); HOST.measures=HOST.measures-1
+   boxes[#boxes+1]={text=text,size=size,x=pos.x,y=pos.y,w=m.x,clip=clips[#clips],font=HOST.fontStack[#HOST.fontStack] or ''}; return draw(text,size,pos,color) end
+  local function frame() for k=#boxes,1,-1 do boxes[k]=nil end; main() end
+  local pages={{'tab_home'},{'tab_rules','rules_view_all'},{'tab_rules','rules_view_stops'},{'tab_rules','rules_view_safety'},{'tab_diagnostic'}}
+  for _,group in ipairs(C.sections) do if group~='rules' then pages[#pages+1]={'tab_settings','cat_'..group} end end
+  pages[#pages+1]={'tab_settings','cat_overlay'}
+  local header={'tab_home','tab_settings','tab_rules','tab_diagnostic','panic','enabled'}
+  local ok,err=pcall(function()
+   for _,lang in ipairs({'fr','en'}) do
+    HOST.clicked='##aai_lang_'..lang; main(); HOST.clicked=''
+    -- 2.1.0, méthode v5 : 360 et 400 px (sous le minimum de la fenêtre) gardent les paliers de dernier recours testés.
+    for _,scale in ipairs({0.5,0.85,1,1.5}) do
+     g.windowScale=scale
+     for _,width in ipairs({360,400,480,640,765,900,1100,1400,1920}) do
+      local height=math.floor(1000*scale); HOST.space={x=width,y=height}; HOST.mainWindow={x=width,y=height}
+      for _,steps in ipairs(pages) do
+       for _,id in ipairs(steps) do press(id) end
+       HOST.hits={}; frame(); frame()
+       local where=lang..' '..scale..'x '..width..' px '..steps[#steps]
+       for _,id in ipairs(header) do assert(HOST.hits['##aai_'..id],'header control missing: '..id..' ('..where..')') end
+       -- Accueil sous 760 px virtuels : une seule colonne (le bloc du profil automatique va jusqu'au bord droit).
+       -- Méthode v5 : échelle = min(taille choisie, largeur / 900 par pas de 0,05), jamais sous 0,5.
+       local want=math.min(scale,math.max(0.5,math.floor(width/900*20+1e-6)/20))
+       if width<640*want then want=math.floor(width/640*20+1e-6)/20 end
+       assert(math.abs(W.frame().s-want)<1e-9,'scale '..W.frame().s..' instead of '..want..' ('..where..')')
+       -- 2.1.0 (mutations 210r survivantes) : paliers étroits vérifiés : barre latérale de 188 px sous 900 px virtuels,
+       -- tuiles de performance sur deux rangées quand la colonne de droite fait moins de 440 px.
+       local vw=width/W.frame().s
+       if steps[1]=='tab_settings' then
+        local nav=HOST.hits['##aai_cat_general']
+        assert(nav and math.abs(nav.w-((vw>=900 and 228 or 188)-44)*W.frame().s)<=2,'sidebar width '..tostring(nav and nav.w)..' ('..where..')')
+       end
+       if steps[1]=='tab_diagnostic' then
+        if vw<800 or vw>=900 then assert(HUMANAI.panel.perfPer==(vw>=900 and 4 or 2),'performance tiles per row '..tostring(HUMANAI.panel.perfPer)..' ('..where..')') end
+       end
+       if steps[1]=='tab_home' then
+        local auto=HOST.hits['##aai_auto']; local edge=auto and auto.x+auto.w or 0
+        local single=width/W.frame().s<760
+        assert(single==(edge>8+width-60*W.frame().s),'home: '..(single and 'one column' or 'two columns')..' expected ('..where..')')
+       end
+       local right=8+width; local seen={}
+       for _,b in ipairs(boxes) do
+        assert(b.size==math.floor(b.size),'fractional font size '..b.size..' ('..where..', '..b.text..')')
+        assert(b.font:find('fonts2',1,true),'text drawn with a system font: '..b.text..' ('..where..')')
+        assert(b.x==math.floor(b.x) and b.y==math.floor(b.y),'fractional text position ('..where..', '..b.text..')')
+        local x0,x1,y0,y1=b.x,b.x+b.w,b.y,b.y+b.size*0.95
+        local c=b.clip
+        if not c or (y1>c[2] and y0<c[4]) then
+         if c then
+          assert(x0<c[3]-1 and x1>c[1]+1,'column lost (text clipped away sideways): '..b.text..' ('..where..') x '..x0..'-'..x1..' clip '..c[1]..'-'..c[3])
+          x0=math.max(x0,c[1]); x1=math.min(x1,c[3]); y0=math.max(y0,c[2]); y1=math.min(y1,c[4])
+         end
+         assert(x1<=right+1,'text outside the window: '..b.text..' ('..where..')')
+         seen[#seen+1]={x0,y0,x1,y1,b.text}
+        end
+       end
+       for i=1,#seen do local a=seen[i]
+        for j=i+1,#seen do local q=seen[j]
+         local ox=math.min(a[3],q[3])-math.max(a[1],q[1]); local oy=math.min(a[4],q[4])-math.max(a[2],q[2])
+         assert(not (ox>2 and oy>2 and a[5]~=q[5]),'texts overlap: '..a[5]..' / '..q[5]..' ('..where..')')
+        end
+       end
+      end
+     end
+    end
+   end
+  end)
+  ui.pushClipRect,ui.popClipRect,ui.dwriteDrawText,ui.measureDWriteText=push,pop,draw,measure; g.windowScale=1; W.setFonts(nil)
+  HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
+  assert(ok,err)
  end)
  -- 2.0.2 j : interrupteur général des bips de l'app (DRS et delta), vrai par défaut.
  check('LOCK_SOUNDS_SWITCH_202 : bips de l app coupes par l interrupteur general, consommes sans son',function()
@@ -5415,6 +5789,9 @@ return function(source)
   local e=HUMANAI.engine
   assert(Locale.current=='en','scene: English')
   e.g.windowScale=1.25; e.pits.ignoredCount=2
+  -- 2.1.0 (responsive) : comme en jeu, la fenêtre agrandie par l'app pour la taille du texte (le texte n'est plus
+  -- réduit à la largeur de la fenêtre).
+  redraw(); HOST.space={x=HOST.mainWindow.x,y=HOST.mainWindow.y}
   go('home'); redraw()
   local english=string.format(L.pitIgnored,2)
   assert(begins(english),'scene: warning drawn in English')
@@ -5564,7 +5941,8 @@ return function(source)
   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
   local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
   local Desk=require('src/desktops')
-  g.panelShow='always'
+  -- 2.1.0, méthode v5 : overlay à 0,85 par défaut ; ce test vérifie le placement à la taille 1 (600 px).
+  g.panelShow='always'; g.overlayScale=1
   local desk=0; local getUI=ac.getUI
   ac.getUI=function() return {windowSize={x=1920,y=1080},currentDesktop=desk} end
   local function dragFrame(id,dx,dy) HOST.mouseDelta={x=dx,y=dy}; HOST.drags[id]=0.5; HOST.transparent={}; script.HUMANAI__HUD(); HOST.mouseDelta={x=0,y=0} end
@@ -5606,7 +5984,8 @@ return function(source)
   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))()
   local e=HUMANAI.engine; local g=e.g; course161(e.profiles.C); E.changed(e); H.tick(HOST,1)
   local Desk=require('src/desktops')
-  g.panelShow='always'
+  -- 2.1.0, méthode v5 : overlay à 0,85 par défaut ; ce test vérifie le placement à la taille 1 (600 px).
+  g.panelShow='always'; g.overlayScale=1
   local desk=0; local getUI=ac.getUI
   ac.getUI=function() return {windowSize={x=1920,y=1080},currentDesktop=desk} end
   local function dragFrame(id,dx,dy) HOST.mouseDelta={x=dx,y=dy}; HOST.drags[id]=0.5; HOST.transparent={}; script.HUMANAI__HUD(); HOST.mouseDelta={x=0,y=0} end
@@ -6593,12 +6972,77 @@ return function(source)
   local general=e.p.section_general; e.p.section_general=true -- scène : section Général cochée (sinon niveaux d'AC)
   pause(false); for _=1,4 do H.tick(HOST,1); assert(e.drivers.map[key] and e.states[id].manual==e.drivers.map[key],'held while the shown name changes') end
   e.p.section_general=general
-  pause(true); section('general'); redraw(); assert(drawn('drv_lv_'..id),'still manual in the table')
+  -- 2.1.0 (15 décembre, colonnes ajustées à la fenêtre) : à cette largeur (étroite), − et + sans curseur ; curseurs de
+  -- toutes les colonnes dès qu'il y a la place.
+  pause(true); section('general'); redraw(); assert(drawn('drv_lv_p_'..id) and drawn('drv_lv_m_'..id),'still manual in the table (- and + at this width)')
+  HOST.space.x=1600; HUMANAI.panel.driverLayoutAt=nil; redraw()
+  assert(drawn('drv_lv_'..id) and drawn('drv_ag_'..id) and drawn('drv_ca_'..id) and drawn('drv_gr_'..id),'sliders shown when there is room')
+  HOST.space.x=1000; HUMANAI.panel.driverLayoutAt=nil; redraw()
   press('drv_lv_p_'..id); assert(e.drivers.map[key].lv==e.profiles[e.profile].levelPct+1 or e.drivers.map[key].lv>0,'plus button')
-  -- Infobulle au survol du nom.
+  -- 2.1.0 (demande du pilote du 15 décembre) : colonne Grip, 100 % au départ, + : 101 %.
+  assert(drawn('drv_gr_p_'..id) and e.drivers.map[key].gr==100,'grip column shown, 100 % by default')
+  press('drv_gr_p_'..id); assert(e.drivers.map[key].gr==101,'grip plus button')
+  -- 2.1.0 (demande du pilote du 15 décembre : colonnes masquées alors qu'il reste de la place) : à chaque largeur de
+  -- fenêtre, une colonne n'est masquée que si toutes les colonnes réduites à leur plus petite largeur ne tiennent pas ;
+  -- jamais de colonne qui déborde.
+  local space=HOST.space.x; local seen={}
+  for _,width in ipairs({1600,1500,1400,1380,1360,1340,1320,1300,1250,1200,1100,1000,900,800,700,600,500}) do
+   HOST.space.x=width; HUMANAI.panel.driverLayoutAt=nil; redraw()
+   local L8=HUMANAI.panel.driverLayout; assert(L8 and L8.least,'layout at '..width)
+   local avail=tonumber(L8.key:match('^[^|]+'))-L8.posW-12
+   local least=0; for k=1,9 do least=least+L8.least[k] end; least=least+12*8
+   if L8.cols[9].w==0 then assert(least>avail,'gap column hidden although everything fits at '..width..' ('..least..' <= '..avail..')') end
+   local right=0; for k=1,9 do local c=L8.cols[k]; if c.w>0 then right=math.max(right,c.x+c.w) end end
+   assert(right<=L8.posW+12+avail+1 or L8.cols[8].w==0,'overflow at '..width..': '..right..' > '..(L8.posW+12+avail))
+   seen[#seen+1]=width..':'..(L8.cols[9].w>0 and 9 or L8.cols[8].w>0 and 8 or 7)
+  end
+  HOST.space.x=space; HUMANAI.panel.driverLayoutAt=nil; redraw()
+  -- 2.1.0 (essai du pilote du 17 déc. : « toutes les colonnes doivent s'afficher », nom retiré en petite taille avec
+  -- une infobulle) : à 1000 px avec une IA à la main, toutes les colonnes sauf le nom ; place manquante prise sur le nom
+  -- avant toute autre colonne (le nom n'est jamais affiché quand une autre colonne est masquée).
+  HOST.space.x=1000; HUMANAI.panel.driverLayoutAt=nil; redraw()
+  local L8=HUMANAI.panel.driverLayout
+  for k=2,9 do assert(L8.cols[k].w>0,'column '..k..' shown at 1000 px with a manual row') end
+  -- Nom long (Cristiano Corraini Longname...) : la colonne du nom a de quoi rétrécir (au plus 90 px de moins).
+  local getName=ac.getDriverName; local other=id==3 and 4 or 3
+  ac.getDriverName=function(index) if index==other then return 'Alessandro Bartholomew Cristiano Longname' end return getName(index) end
+  pause(false); H.tick(HOST,1); pause(true); HOST.space.x=1600; HUMANAI.panel.driverLayoutAt=nil; redraw()
+  assert(HUMANAI.panel.driverLayout.nameWant>HUMANAI.panel.driverLayout.least[1]+40,'long name measured: '..HUMANAI.panel.driverLayout.nameWant)
+  for _,width in ipairs({1600,1500,1400,1300,1250,1200,1150,1100,1050,1000,800,600,500}) do
+   HOST.space.x=width; HUMANAI.panel.driverLayoutAt=nil; redraw(); L8=HUMANAI.panel.driverLayout
+   local hidden=false; for k=2,9 do if L8.cols[k].w==0 then hidden=true end end
+   assert(not (hidden and L8.cols[1].w>0),'name shown while another column is hidden at '..width)
+   -- Curseurs réduits avant le nom (mutation 210g) : nom rétréci seulement quand les curseurs sont à leur largeur réduite.
+   if L8.cols[1].w>0 and L8.cols[1].w<L8.nameWant-1 then
+    for k=3,6 do assert(L8.cols[k].w<=L8.least[k]+1,'name shrunk before the sliders at '..width..' (column '..k..': '..L8.cols[k].w..' > '..L8.least[k]..')') end
+   end
+  end
+  ac.getDriverName=getName; pause(false); H.tick(HOST,1); pause(true)
+  -- 2.1.0 (mutation « tableau des pilotes jamais reduit » survivante) : fenêtre la plus étroite (0,5x, 640 px
+  -- virtuels) : état, grip, prudence puis agressivité masqués plutôt que coupés ; le niveau reste, rien ne déborde.
+  local scale0=e.g.windowScale; e.g.windowScale=0.5
+  for _,width in ipairs({320,340,360}) do
+   HOST.space.x=width; HUMANAI.panel.driverLayoutAt=nil; redraw(); L8=HUMANAI.panel.driverLayout
+   local avail=tonumber(L8.key:match('^[^|]+'))-L8.posW-12
+   local right=0; for k=1,9 do local c=L8.cols[k]; if c.w>0 then right=math.max(right,c.x+c.w) end end
+   assert(L8.cols[3].w>0 and right<=L8.posW+12+avail+1,'narrowest window: level kept, no overflow at '..width..' ('..right..' > '..(L8.posW+12+avail)..')')
+   if L8.cols[4].w>0 then assert(L8.cols[7].w==0 or L8.cols[6].w>0,'hidden in order: state first') end
+  end
+  e.g.windowScale=scale0
+  HOST.space.x=space; HUMANAI.panel.driverLayoutAt=nil; redraw(); L8=HUMANAI.panel.driverLayout
+  -- Infobulle au survol du nom (ou de la position, colonne du nom retirée : nom et voiture en tête).
   local hit=HOST.hits['##aai_drv_name_'..id]; HOST.mouse={x=hit.x+2,y=hit.y+2}; redraw()
   local tip=W.frame().tip; HOST.mouse={x=-1e6,y=-1e6}
+  if L8.cols[1].w>0 then assert(type(tip)=='string' and tip:find(L.drivers.tipName:sub(1,6),1,true)==1,'hover tip')
+  else
+   local label=Drivers.nameOf(a)
+   assert(type(tip)=='string' and tip:find(label,1,true)==1 and tip:find(L.drivers.tipName:sub(1,6),1,true),'hover tip on the position: name first ('..tostring(tip)..')')
+  end
+  HOST.space.x=1600; HUMANAI.panel.driverLayoutAt=nil; redraw(); assert(HUMANAI.panel.driverLayout.cols[1].w>0,'name column back when there is room')
+  hit=HOST.hits['##aai_drv_name_'..id]; HOST.mouse={x=hit.x+2,y=hit.y+2}; redraw()
+  tip=W.frame().tip; HOST.mouse={x=-1e6,y=-1e6}
   assert(type(tip)=='string' and tip:find(L.drivers.tipName:sub(1,6),1,true)==1,'hover tip')
+  HOST.space.x=space; HUMANAI.panel.driverLayoutAt=nil; redraw()
   -- Voiture de sécurité de l'app : jamais dans le tableau.
   a.safetyCar=true; redraw(); assert(not drawn('drv_mode_'..id),'safety car hidden'); a.safetyCar=false
   press('drv_auto_all'); assert(e.drivers.count==0,'all automatic')
@@ -6609,6 +7053,70 @@ return function(source)
  -- 2.1.0 (essai du pilote du 10 décembre : bonus de grip réglé, section « Options globales » décochée ; décision du
  -- pilote) : toucher un réglage d'une section décochée la coche pour ce profil, message et journal ; une option globale
  -- s'applique aussitôt (avant : seulement sauvegardée, relue au changement suivant).
+ -- 2.0.9.1 (demandes du pilote du 10 décembre, « un peu comme un classement » ; « pour toutes les colonnes […] vers le
+ -- haut ou vers le bas ») : colonne de la position en tête du tableau des pilotes ; clic sur le titre d'une colonne :
+ -- lignes triées par cette colonne, nouveau clic : sens inverse, troisième clic : ordre habituel ; position inconnue :
+ -- tiret, en fin de liste dans les deux sens.
+ check('LOCK_DRIVERS_POSITION_SORT_2091',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine
+  local places={[0]=3,[1]=4,[2]=1,[3]=2}
+  for k,place in pairs(places) do HOST.cars[k].racePosition=place end
+  H.tick(HOST,2); pause(true); HOST.space={x=1000,y=4000}; section('general'); redraw()
+  local function rows() local list={}; for i=1,4 do local hit=HOST.hits['##aai_drv_name_'..i]; assert(hit,'row '..i); list[#list+1]={i=i,y=hit.y} end; table.sort(list,function(a,b) return a.y<b.y end); local out={}; for n,r in ipairs(list) do out[n]=r.i end; return table.concat(out,',') end
+  assert(drawn('drv_sort'),'position header clickable')
+  for _,text in ipairs({'1','2','3','4'}) do assert(drawnText(text),'position '..text..' shown') end
+  assert(rows()=='1,2,3,4','usual order first: '..rows())
+  press('drv_sort'); redraw()
+  assert(rows()=='3,4,1,2','sorted by position (1st, 2nd, 3rd, 4th): '..rows())
+  -- Positions qui changent pendant la course : ordre refait (au plus cinq fois par seconde).
+  HOST.cars[2].racePosition=4; HOST.cars[1].racePosition=1; pause(false); H.tick(HOST,1); pause(true); redraw()
+  assert(rows()=='2,4,1,3','order follows the race: '..rows())
+  -- Position inconnue (0) : tiret, en fin de liste.
+  HOST.cars[3].racePosition=0; pause(false); H.tick(HOST,1); pause(true); redraw()
+  assert(rows():sub(-1)=='4' and drawnText('—'),'unknown position last, dash: '..rows())
+  press('drv_sort'); redraw()
+  assert(rows():sub(1,5)=='3,1,2' and rows():sub(-1)=='4','second click: reverse, unknown still last: '..rows())
+  press('drv_sort'); redraw()
+  assert(rows()=='1,2,3,4','third click: usual order: '..rows())
+  -- Autres colonnes : nom (ordre alphabétique puis inverse), écart ; votre voiture (sans valeur d'IA) toujours en fin.
+  local names={}; for i=1,4 do names[i]=require('src/drivers').nameOf(e.frame.cars[i]):lower() end
+  local byName={1,2,3,4}; table.sort(byName,function(a,b) if names[a]~=names[b] then return names[a]<names[b] end return a<b end)
+  for k=1,4 do byName[k]=tostring(byName[k]) end
+  assert(drawn('drv_sort_1') and drawn('drv_sort_3') and drawn('drv_sort_6'),'every column header clickable')
+  press('drv_sort_1'); redraw()
+  assert(rows()==table.concat(byName,','),'sorted by name: '..rows()..' want '..table.concat(byName,','))
+  press('drv_sort_1'); redraw()
+  local rev={}; for k=4,1,-1 do rev[#rev+1]=byName[k] end
+  assert(rows()==table.concat(rev,','),'name reversed: '..rows())
+  -- Un autre titre : tri par cette colonne, sens croissant d'abord.
+  press('drv_sort_3'); redraw()
+  assert(rows():sub(-1)=='1','level: your car (no AI value) last: '..rows())
+  local lvl={}; for i=2,4 do local cmd=e.commands[i]; lvl[i]=cmd and cmd.active and cmd.level or 0 end
+  local list=rows(); local a,b,c=list:match('^(%d),(%d),(%d)')
+  assert(lvl[tonumber(a)]<=lvl[tonumber(b)] and lvl[tonumber(b)]<=lvl[tonumber(c)],'level ascending: '..list)
+  press('drv_sort_3'); redraw(); press('drv_sort_3'); redraw()
+  assert(rows()=='1,2,3,4','level: third click usual order: '..rows())
+ end)
+ -- 2.0.9.1 (plantages ODE signalés le 10 décembre) : déplacement d'une voiture : journal vidé sur le disque dans la même
+ -- image (sans attendre K.journalPeriod s), pour qu'un plantage juste après laisse la ligne du déplacement.
+ check('LOCK_POSE_BROKEN_CAP_2091',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; e.profiles.J.section_general=true; E.changed(e); H.tick(HOST,2)
+  assert(e.positionCap==true and e.incidents.positionCap==true,'placing available')
+  HUMANAI.host.poseBroken=true; H.tick(HOST,1/60)
+  assert(e.positionCap==false and e.incidents.positionCap==false,'unseen placing: no more rejoin or rescue placing')
+ end)
+ check('LOCK_MOVE_JOURNAL_FLUSH_2091',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+  local e=HUMANAI.engine; e.profiles.J.section_general=true; E.changed(e); H.tick(HOST,3)
+  assert(e.guard=='ready','app driving: '..tostring(e.guard))
+  local function disk() return HOST.files['logs/AdvancedIA.log'] or '' end
+  HUMANAI.engine.note('INFO','ligne 91001',2); H.tick(HOST,1/60)
+  assert(not disk():find('ligne 91001',1,true),'witness: an ordinary line waits for the next flush')
+  HUMANAI.engine.note('INFO','ligne 91002',2); HUMANAI.host.flushNow=true; H.tick(HOST,1/60)
+  assert(disk():find('ligne 91002',1,true) and not HUMANAI.host.flushNow,'move line on disk in the same frame')
+ end)
  check('LOCK_SECTION_AUTO_ON_210',function()
   local e=HUMANAI.engine
   H.tick(HOST,1); pause(true)
@@ -6654,7 +7162,8 @@ return function(source)
    p.section_general=true; E.changed(e); redraw()
    local id; for k=2,C.K.maxCars do if drawn('drv_mode_'..k) then id=k; break end end
    assert(id,'driver row shown')
-   press('drv_mode_'..id); assert(e.drivers.count==1,'manual'); redraw()
+   -- 2.1.0 (17 déc.) : colonnes refaites l'image suivante (IA à la main : nom retiré à cette largeur), puis clic droit.
+   press('drv_mode_'..id); assert(e.drivers.count==1,'manual'); redraw(); redraw()
    rclick('drv_mode_'..id); assert(e.drivers.count==0,'driver mode: right click = automatic')
    -- Tout le profil.
    p.levelPct=base.levelPct==80 and 81 or 80; C.retouch(e.g,view,'levelPct'); C.retouch(e.g,view,'section_general'); redraw()
@@ -6668,6 +7177,130 @@ return function(source)
   e.g.presetBySession=wasBy; e.g.builtinMarks=wasMarks; e.g.retouched=wasRet; E.changed(e)
   assert(ok,err)
  end)
+ -- >>> cas du 14 décembre (review210wb)
+ -- Relecture du 14 décembre (tests du câblage, point 15) : sélecteur des modèles de la session (D.modelBlock de
+ -- src/ui.lua), clic réel : AUTO -> classe 1 (motif du modèle écrit), puis classes suivantes jusqu'au retour à AUTO
+ -- (motif retiré) ; modèle qui tient sa classe d'un motif saisi : AUTO ne change rien, c'est dit avec le motif.
+ check('LOCK_MODEL_SELECTOR_CLICK_210WB',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.space={x=1000,y=4000}; assert(loadstring(source))(); H.tick(HOST,2); pause(true)
+  local e=HUMANAI.engine; local p=e.profiles.C
+  p.section_endurance=true; p.multiClass=true; p.classPatterns=''; E.changed(e)
+  go('settings'); press('cat_endurance'); redraw()
+  for j=1,4 do assert(drawn('pattern_model_'..j),'one row per model of the session: '..j) end
+  assert(not drawn('pattern_model_5'),'four models, four rows')
+  -- Les dossiers de l'imitation : model_0 à model_3, triés.
+  press('pattern_model_2'); redraw()
+  assert(p.classPatterns=='model_1:1','first click: class 1 for this model only ('..p.classPatterns..')')
+  -- Appliqué par le moteur à l'image suivante : la voiture de ce dossier (la deuxième) est classée par son motif.
+  pause(false); H.tick(HOST,0.5); pause(true); redraw()
+  assert(e.profile=='C' and p.configured==true and e.classes.patterns[1] and e.classes.patterns[1].pattern=='model_1' and e.states[2].manualClass==true and e.states[2].class==1 and not e.states[3].manualClass,'applied by the engine: the car of this folder is classified by its pattern')
+  press('pattern_model_2'); redraw(); assert(p.classPatterns=='model_1:2','second click: class 2 ('..p.classPatterns..')')
+  press('pattern_model_4'); redraw(); assert(p.classPatterns=='model_1:2,model_3:1','another model: its own pattern ('..p.classPatterns..')')
+  for _=1,C.K.classPatternClassMax-2 do press('pattern_model_2'); redraw() end
+  assert(p.classPatterns=='model_3:1,model_1:'..C.K.classPatternClassMax,'last class ('..p.classPatterns..')')
+  press('pattern_model_2'); redraw(); assert(p.classPatterns=='model_3:1','back to AUTO: its pattern removed ('..p.classPatterns..')')
+  -- Classe héritée d'un motif saisi (« model » reconnaît les quatre dossiers) : AUTO ne change rien, message avec le motif.
+  p.classPatterns='model:'..C.K.classPatternClassMax; E.changed(e); redraw()
+  local said=string.format(L.patternModelInherited,'model')
+  assert(not begins(said),'no message before the click')
+  press('pattern_model_1'); redraw()
+  assert(p.classPatterns=='model:'..C.K.classPatternClassMax,'AUTO on an inherited class: text unchanged ('..p.classPatterns..')')
+  assert(begins(said),'said, with the pattern that gives the class')
+  -- Le message disparaît dès que les motifs changent.
+  press('pattern_model_1'); redraw()
+  p.classPatterns=''; E.changed(e); redraw(); assert(not begins(said),'message forgotten when the patterns change')
+  pause(false)
+ end)
+ -- Non-régression (défaut du tour 1, corrigé au tour 2) : texte des motifs saisi à la main sous une forme valide mais
+ -- non canonique (espace après la virgule, majuscules) : AUTO sur un modèle qui tient sa classe d'un motif saisi le dit
+ -- dès le premier clic (avant : le texte était seulement réécrit, le message ne venait qu'au second clic).
+ check('LOCK_MODEL_SELECTOR_INHERITED_FREE_TEXT_210WB',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.space={x=1000,y=4000}; assert(loadstring(source))(); H.tick(HOST,2); pause(true)
+  local e=HUMANAI.engine; local p=e.profiles.C
+  p.section_endurance=true; p.multiClass=true; p.classPatterns='Model:4, gt3:1'; E.changed(e)
+  go('settings'); press('cat_endurance'); redraw()
+  local said=string.format(L.patternModelInherited,'model')
+  press('pattern_model_1'); redraw()
+  assert(begins(said) and e.profiles.C.classPatterns=='model:4,gt3:1','AUTO on an inherited class, free text typed by hand: said at the first click (text now '..p.classPatterns..')')
+  pause(false)
+ end)
+ -- Relecture du 14 décembre (tour 2) : fenêtre d'arrêt « sans effet » et note de l'arrêt obligatoire : le volet des arrêts
+ -- montre toujours le profil Course, et le jeu de règles lu est celui du profil Course (D.raceRuleCategory), quel que
+ -- soit le profil affiché. Essais affichés, Course dans une époque F1 sans arrêt (Essais en règles de base) : « sans
+ -- effet » et note de l'époque ; l'inverse (Essais dans l'époque, Course en règles de base) : la distance décide.
+ check('LOCK_STOPS_PANE_RACE_RULES_210WB',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  local e=HUMANAI.engine
+  local function contains(part) for _,t in ipairs(HOST.drawnTexts) do if t:find(part,1,true) then return true end end return false end
+  -- Règles d'un profil seul : celles des autres profils du week-end gardées.
+  local function rules(profile,category)
+   local keep={}
+   for _,other in ipairs(C.ruleProfiles) do if other~=profile then local copy={}; for k,x in pairs(e.profiles[other]) do copy[k]=x end; keep[other]=copy end end
+   assert(C.applyRules(category,e.profiles))
+   for other,copy in pairs(keep) do local p=e.profiles[other]; for k in pairs(p) do p[k]=nil end; for k,x in pairs(copy) do p[k]=x end end
+   E.changed(e)
+  end
+  assert(C.applyRules('base',e.profiles)); e.g.mandatoryManual=false; E.changed(e)
+  rules('C','F1_1950')
+  assert(C.ruleNoDistanceStop.F1_1950 and C.ruleCategory('C',e.profiles.C,C.switchKeys)=='F1_1950' and C.ruleCategory('P',e.profiles.P,C.switchKeys)=='base' and e.profiles.C.mandatoryStops==0,'scene: Race in an era without a stop, Practice in the base rules')
+  -- Essais affichés, volet des arrêts (l'affichage suit le profil en service quand il change : remis après chaque
+  -- changement de e.profile).
+  local function show() redraw(); go('home'); press('profile_P'); go('rules'); press('rules_view_stops'); redraw() end
+  show()
+  assert(contains(' · '..L.windowInert),'Practice shown, Race in an era without a stop: pit window without effect')
+  assert(begins(L.mandatoryEraNote) and not begins(string.format(L.mandatoryAuto,C.K.sprintMaxKm)),'note of the era, not the distance rule')
+  assert(not lit('mandatory_stop'),'switch off')
+  -- Époque sans arrêt : la valeur réglée compte (1 : la fenêtre sert ; 0 : sans effet), course courte ou non.
+  local keepSprint0,keepProfile0=e.pits.sprint,e.profile
+  e.profiles.C.mandatoryStops=1; e.profile='C'; e.pits.sprint=true; E.changed(e); show()
+  assert(drawnText(W.upper(L.stopsTitle)) and C.ruleCategory('C',e.profiles.C,C.switchKeys)=='F1_1950' and not contains(' · '..L.windowInert),'era without a stop, value set to 1: the window is in use, whatever the distance')
+  e.profiles.C.mandatoryStops=0; e.pits.sprint=false; E.changed(e); redraw()
+  assert(contains(' · '..L.windowInert),'era without a stop, value 0: no effect, whatever the distance')
+  e.pits.sprint=keepSprint0; e.profile=keepProfile0; show()
+  -- L'inverse : Essais dans l'époque, Course en règles de base : la distance décide (course pas encore connue : la
+  -- fenêtre peut servir ; course connue et courte : sans effet).
+  assert(C.applyRules('base',e.profiles)); E.changed(e); rules('P','F1_1950')
+  assert(C.ruleCategory('P',e.profiles.P,C.switchKeys)=='F1_1950' and C.ruleCategory('C',e.profiles.C,C.switchKeys)=='base' and e.profiles.C.mandatoryStops==0,'scene: Practice in the era, Race in the base rules')
+  local keepSprint,keepProfile=e.pits.sprint,e.profile
+  e.pits.sprint=nil; show()
+  assert(drawnText(W.upper(L.stopsTitle)) and not contains(' · '..L.windowInert),'Practice in the era, Race in the base rules: the distance decides, the window may be in use')
+  assert(begins(string.format(L.mandatoryAuto,C.K.sprintMaxKm)) and not begins(L.mandatoryEraNote),'note of the distance rule, not of the era')
+  e.profile='C'; e.pits.sprint=true; show(); assert(contains(' · '..L.windowInert),'short race decided by the distance: no effect')
+  -- Tour 3 : quand la distance décide, la valeur réglée ne compte plus : valeur 1 et course courte : sans effet ;
+  -- valeur 1 et course longue ou pas encore connue : la fenêtre sert.
+  e.profiles.C.mandatoryStops=1; E.changed(e); redraw()
+  assert(e.g.mandatoryManual~=true and contains(' · '..L.windowInert),'stored value 1, short race decided by the distance: no effect')
+  e.pits.sprint=false; redraw(); assert(not contains(' · '..L.windowInert),'stored value 1, long race: the window is in use')
+  e.pits.sprint=nil; redraw(); assert(not contains(' · '..L.windowInert),'stored value 1, race not known yet: the window may be in use')
+  e.profiles.C.mandatoryStops=0; e.pits.sprint=false; E.changed(e); redraw(); assert(not contains(' · '..L.windowInert),'stored value 0, long race: the distance imposes a stop, the window is in use')
+  e.pits.sprint=keepSprint; e.profile=keepProfile
+  assert(C.applyRules('base',e.profiles)); E.changed(e); pause(false)
+ end)
+ -- Relecture du 14 décembre (tour 2) : clic droit sur l'interrupteur « Arrêt obligatoire » (rendu à la règle automatique).
+ -- Époque sans arrêt, interrupteur allumé à la main : le clic droit rend la main ET remet l'arrêt à 0 (la règle
+ -- automatique de l'époque est « aucun arrêt ») ; hors de ces époques : la valeur reste, la distance décide.
+ check('LOCK_MANDATORY_RIGHT_CLICK_ERA_210WB',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  local e=HUMANAI.engine
+  local function right(id) local r=HOST.hits['##aai_'..id]; assert(r,'control not shown: '..id); HOST.mouse={x=r.x+1,y=r.y+1}; HOST.rightClick='##aai_'..id; main(); HOST.mouse={x=-1e6,y=-1e6}; redraw() end
+  go('home'); press('profile_C'); go('rules'); redraw()
+  press('rules_F1'); redraw(); press('rules_F1_1950'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C,C.switchKeys)=='F1_1950' and e.profiles.C.mandatoryStops==0 and not e.g.mandatoryManual and not lit('mandatory_stop'),'scene: era without a stop')
+  press('mandatory_stop'); redraw()
+  assert(e.g.mandatoryManual==true and e.profiles.C.mandatoryStops==1 and e.profiles.P.mandatoryStops==1 and lit('mandatory_stop'),'switched on by hand')
+  right('mandatory_stop')
+  assert(e.g.mandatoryManual==false,'right click: back to the automatic rule')
+  assert(e.profiles.C.mandatoryStops==0 and e.profiles.P.mandatoryStops==0 and e.profiles.Q.mandatoryStops==0 and not lit('mandatory_stop'),'era without a stop: the stop is set back to 0 ('..e.profiles.C.mandatoryStops..')')
+  assert(C.ruleCategory('C',e.profiles.C,C.switchKeys)=='F1_1950','still the same era')
+  -- Hors d'une époque sans arrêt (règles de base) : le clic droit rend la main, la valeur réglée reste.
+  press('rules_base'); redraw()
+  if not lit('mandatory_stop') then press('mandatory_stop'); redraw() end
+  assert(e.g.mandatoryManual==true and e.profiles.C.mandatoryStops==1,'scene: base rules, switched on by hand')
+  right('mandatory_stop')
+  assert(e.g.mandatoryManual==false and e.profiles.C.mandatoryStops==1,'base rules: right click gives the choice back to the distance, value kept ('..e.profiles.C.mandatoryStops..')')
+  pause(false)
+ end)
+ -- <<< cas du 14 décembre (review210wb)
  C.globalDefaults.presetBySession=presetDefault; C.K.signConfirm=signConfirm
  return results
 end

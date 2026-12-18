@@ -71,6 +71,10 @@ end
 -- Virage coupé avec gain : coupure des gaz progressive (jamais sous K.sanCutThrottle, jamais à zéro), servie en
 -- ligne droite puis rendue.
 tests.SAN_CUT_THROTTLE_142=function()
+ -- 2.1.0 (décision du pilote du 14 décembre : durée à la mesure du gain allumée, SAN_CUT_SCALED_210) : ce test vérifie la
+ -- mécanique de la coupure (progressive, après la reprise, purgée, rendue) avec la durée réglée : joué sans l'échelle.
+ local keepScaled=K.sanCutScaled; K.sanCutScaled=false
+ local okS,errS=pcall(function()
  local e,f=race(); learn(e,2,30)
  local z=f.cars[2].z
  out(f,2,true); F.tick(e,f,1); F.place(f,2,z+100,100); out(f,2,false); F.tick(e,f,1/60)
@@ -86,6 +90,9 @@ tests.SAN_CUT_THROTTLE_142=function()
  -- Sortie sans gain (allure inconnue, voiture lente) : une sortie des limites, pas une coupure.
  local e2,f2=race(); out(f2,3,true); F.tick(e2,f2,1); out(f2,3,false); F.tick(e2,f2,0.1)
  assert(e2.sanctions.cars[3].strikes==1 and e2.sanctions.cars[3].cutLeft==0)
+ end)
+ K.sanCutScaled=keepScaled
+ assert(okS,errS)
 end
 -- Jamais avec une voiture proche derrière, en virage, au freinage, à basse vitesse ; sans occasion sûre, pénalité de
 -- temps à la place.
@@ -320,5 +327,44 @@ tests.SAN_WORKLOAD_142=function()
  assert(e.sanctions.cars[1].strikes==0 and e.sanctions.cars[1].time==0 and not e.sanctions.cars[1].dq,'never the player')
  assert(e.sanctions.cars[7].dq,'wrong way: black flag')
  assert(#e.sanctions.rows<=K.sanRowsMax+K.sanClassRows,'bounded rows')
+end
+-- 2.1.0 (cahier des charges, axe 4 : sanction à la mesure du gain ; allumée par décision du pilote du 14 décembre,
+-- K.sanCutScaled) : la coupure dure le réglage x gain / K.sanCutRefGain, au plus K.sanCutMaxSeconds s, journal et avis
+-- compris ; petit gain : le réglage.
+tests.SAN_CUT_SCALED_210=function()
+ assert(K.sanCutScaled==true and K.sanCutRefGain==2 and K.sanCutMaxSeconds==15,'on (pilot decision of 14 Dec)')
+ local keepOn,keepRef=K.sanCutScaled,K.sanCutRefGain; K.sanCutScaled=true; K.sanCutRefGain=0.01
+ local ok,err=pcall(function()
+  local e,f=race(); learn(e,2,30)
+  local z=f.cars[2].z
+  out(f,2,true); F.tick(e,f,1); F.place(f,2,z+100,100); out(f,2,false); F.tick(e,f,1/60)
+  assert(logged(e,'sanction IA: Driver_2 coupure des gaz 15 s (virage coupe, gain'),'scaled with the gain, bounded at K.sanCutMaxSeconds')
+  assert(e.sanctions.cars[2].cutSeconds==15,'cut length kept ('..tostring(e.sanctions.cars[2].cutSeconds)..')')
+  assert(tostring(e.sanctions.aiShort):find('15',1,true),'notice carries the real length ('..tostring(e.sanctions.aiShort)..')')
+ end)
+ K.sanCutScaled=keepOn; K.sanCutRefGain=keepRef
+ assert(ok,err)
+ -- Gain sous la référence : la durée réglée, jamais le plafond (l'échelle joue dans les deux sens).
+ K.sanCutScaled=true; K.sanCutRefGain=1000
+ local ok2,err2=pcall(function()
+  local e,f=race(); learn(e,2,30)
+  local z=f.cars[2].z
+  out(f,2,true); F.tick(e,f,1); F.place(f,2,z+100,100); out(f,2,false); F.tick(e,f,1/60)
+  assert(e.sanctions.cars[2].cutSeconds==e.run.sanCutSeconds and e.run.sanCutSeconds<15,'small gain: the set length ('..tostring(e.sanctions.cars[2].cutSeconds)..')')
+  -- Gain lu au journal, référence réglée à sa moitié : deux fois la durée réglée, dans le journal et dans le texte de l'avis.
+  local gain
+  for k=1,e.log.limit do local r=e.log[k]; local g=r and r.message and r.message:match('coupure des gaz %d+ s %(virage coupe, gain ([%d%.]+) s%)'); if g then gain=tonumber(g) end end
+  assert(gain and gain>0,'gain read from the log')
+  K.sanCutRefGain=gain/2
+  local e2,f2=race(); learn(e2,2,30)
+  local z2=f2.cars[2].z
+  out(f2,2,true); F.tick(e2,f2,1); F.place(f2,2,z2+100,100); out(f2,2,false); F.tick(e2,f2,1/60)
+  local want=2*e2.run.sanCutSeconds
+  assert(want<15 and math.abs(e2.sanctions.cars[2].cutSeconds-want)<0.3,'gain twice the reference: twice the set length ('..tostring(e2.sanctions.cars[2].cutSeconds)..' for '..want..')')
+  assert(tostring(e2.incidents.messageText):find(string.format('%.0f',want),1,true),'notice text carries the real length ('..tostring(e2.incidents.messageText)..')')
+  assert(tostring(e2.sanctions.aiShort):find(string.format('%.0f',want),1,true),'short notice carries the real length ('..tostring(e2.sanctions.aiShort)..')')
+ end)
+ K.sanCutScaled=keepOn; K.sanCutRefGain=keepRef
+ assert(ok2,err2)
 end
 return tests

@@ -93,6 +93,7 @@ local Cspgui=require('src/cspgui')
 local Bridge=require('src/bridge')
 local SessionKey=require('src/sessionkey')
 local TyresKey=require('src/tyreskey')
+local Plan=require('src/plan')
 local Ails=require('src/ails')
 local K=Config.K
 -- Cache des traces du compilateur JIT agrandi (machine virtuelle de l'app) : avec les 1 000 traces et 512 Ko de code
@@ -118,6 +119,18 @@ local previous=rawget(_G,'HUMANAI')
 if previous and type(previous.release)=='function' then pcall(previous.release) end
 local host=Applier.new()
 local globals,profiles=Applier.openStore(host)
+-- 2.1.0, méthode v5 (demande du pilote du 17 déc.) : remise des tailles d'origine à la demande. Un fichier
+-- reset_sizes.flag posé dans le dossier de l'app (jeu fermé) remet la taille du texte et celle de l'overlay au défaut,
+-- places gardées ; le fichier est supprimé aussitôt (une seule fois).
+do
+ local flag=Applier.appFile('reset_sizes.flag')
+ if flag then
+  for _,key in ipairs({'windowScale','overlayScale'}) do
+   globals[key]=Config.globalDefaults[key]; if host.stores.g then pcall(function() host.stores.g[key]=Config.globalDefaults[key] end) end
+  end
+  Applier.deleteFile(flag)
+ end
+end
 -- Langue de l'interface choisie avant de préparer les textes de la fenêtre de réglages.
 Locale.set(globals.language)
 local engine=Engine.new(globals,profiles,host.drivers) -- 2.1.0 : réglages pilote par pilote (src/drivers.lua)
@@ -309,6 +322,9 @@ local function coolStep(dt,allowed)
  local race=allowed and engine.profile=='C' and globals.enabled==true and not engine.panic
  Cooldown.step(cooling,frame,engine.states,engine.delta and engine.delta.bins,race,dt,coolNote,engine.runtimeG,Cooldown.ended(engine.guard))
  Applier.cooldown(host,frame,cooling,engine.runtimeG,engine.time)
+ -- 2.0.9.1 : déplacement d'une voiture dans cette image (application des commandes, appelée juste avant, ou tour de
+ -- décélération) : journal vidé tout de suite (src/applier.lua, moveNote).
+ if host.flushNow then host.flushNow=false; writeJournal(true) end
 end
 local function syncRestored()
  for i=1,frame.count do
@@ -381,6 +397,9 @@ local setupLabPresent=false
 local sessionKey=SessionKey.new()
 -- 2.0.3 : clé annexe « AdvancedIA.tyres » pour SpotterEngineer (src/tyreskey.lua), écrite tant que le pont est ouvert pour lui.
 local tyresKey=TyresKey.new()
+-- 2.1.0 (contrat Plan.v1 avec SpotterEngineer) : plan des arrêts (src/plan.lua), ouvert avec le pont si SpotterEngineer
+-- est installé ; planVersion remis à 0 à la fermeture du pont.
+local plan,planPort=Plan.new(),nil
 -- 2.0.6 (passe 30, décision du pilote du 30 novembre) : AI Line Studio (src/ails.lua), seulement si elle est installée
 -- (vu plus bas, au lancement) et K.ailsSupport : relecture du fichier des zones à sa demande, ses zones gardées à
 -- l'enregistrement, une réponse par bonjour. Sans elle : rien n'est lu, écrit, envoyé ni noté de plus.
@@ -453,6 +472,7 @@ local function bridgeShut()
  pcall(Bridge.close,bridge,bridgePort.hello); bridgePort=nil
  if sessionKey.logged then pcall(Applier.storeText,SessionKey.key,SessionKey.closedText) end
  if tyresKey.body then pcall(Applier.storeText,TyresKey.key,TyresKey.closedText(engine.time or 0)) end
+ if planPort then pcall(Plan.close,planPort); planPort=nil end
 end
 local function release()
  if jitWatched then pcall(jitlib.attach,jitEvent) end -- 2.0.8-test2h20 : rappel du compilateur retiré au déchargement
@@ -650,7 +670,8 @@ local function update(dt)
  -- Correctif 1.64 : dépannage possible (déplacement de CSP en service) pour le délai maximal du drapeau rouge.
  engine.teleportCap=host.caps.teleport.available==true
  -- 2.0.8 : pose en piste (setCarPosition de CSP) pour le secours de la sortie après un drapeau rouge.
- engine.positionCap=host.caps.position~=nil and host.caps.position.available==true
+ -- 2.0.9.1 : plus aucune pose après une pose jamais vue sur la voiture (src/applier.lua, poseChecked).
+ engine.positionCap=host.caps.position~=nil and host.caps.position.available==true and not host.poseBroken
  -- Beta 1.56 : pénalité native du joueur écrite (limites de piste, option coupure des gaz), capacité disponible.
  engine.penaltyWritten=host.penaltyWritten or 0; engine.penaltyCap=host.caps.penalty.available==true
  local ready=Engine.step(engine,frame,dt)
@@ -996,6 +1017,11 @@ if companionPresent or setupLabPresent or superHudPresent then
  U.log(engine.log,0,'INFO',bridgePort and string.format('pont des apps compagnes: ouvert (version %d)',Bridge.layout.version) or 'pont des apps compagnes: indisponible ('..tostring(why)..')',-1)
  if setupLabPresent then U.log(engine.log,0,'INFO','pont des apps compagnes: SetupLab present, cle '..SessionKey.key..' publiee',-1) end
  if superHudPresent then U.log(engine.log,0,'INFO','pont des apps compagnes: SuperHUD present',-1) end
+ if bridgePort and companionPresent then
+  local whyPlan
+  planPort,whyPlan=Applier.planOpen(Plan.layout)
+  U.log(engine.log,0,'INFO',planPort and string.format('plan des arrets pour %s: ouvert (version %d)',companion,Plan.layout.version) or 'plan des arrets pour '..companion..': indisponible ('..tostring(whyPlan)..')',-1)
+ end
 else
  U.log(engine.log,0,'INFO','pont des apps compagnes: '..companion..' absent, pont inactif',-1)
 end
@@ -1022,6 +1048,12 @@ local function bridgeWork()
   local text=TyresKey.step(tyresKey,engine,frame,engine.time or 0)
   if text then Applier.storeText(TyresKey.key,text) end
  end
+ -- 2.1.0 : plan des arrêts pour SpotterEngineer (src/plan.lua), au plus une écriture par seconde et à chaque changement.
+ -- Erreur du plan : plan seul fermé (planVersion 0) et une ligne au journal ; le pont et les clés restent ouverts.
+ if planPort then
+  local ok,err=pcall(Plan.publish,plan,planPort,engine,frame)
+  if not ok then pcall(Plan.close,planPort); planPort=nil; U.log(engine.log,engine.time or 0,'ERROR','plan des arrets coupe: '..tostring(err):sub(1,200),-1) end
+ end
 end
 local function bridgeStep()
  if released or not bridgePort then return end
@@ -1033,6 +1065,7 @@ local function bridgeStep()
 end
 -- Tests : port du pont (nil sans app lectrice, ou après une erreur ou le déchargement).
 HUMANAI.bridgePort=function() return bridgePort end
+HUMANAI.planPort=function() return planPort end -- 2.1.0 : tests (plan des arrêts)
 local costFrames=0
 function script.HUMANAI__UPDATE(dt)
  local before=Applier.clock(host)
@@ -1137,7 +1170,7 @@ function script.HUMANAI__MAIN()
   host.gameMenuWait=0 -- 2.0.8-test2g : fenêtre principale dessinée dans le menu (HUMANAI__GAME)
   panel.ingame=false; panel.ingameFull=false
   -- Une seule fois : fenêtre ramenée à la taille compacte (Beta 1.14), puis la taille du pilote est respectée.
-  if not globals.windowCompacted and Applier.compactWindow(host,UI.compactSize()) then globals.windowCompacted=true; dirty() end
+  if not globals.windowCompacted and Applier.compactWindow(host,UI.scaledSize(globals.windowScale)) then globals.windowCompacted=true; dirty() end
   -- 2.0.2 j : taille du texte changée : fenêtre agrandie une fois (pas au lancement : la taille gardée par AC est respectée).
   windowScaleCheck()
   timedUI(UI.main)

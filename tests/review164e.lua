@@ -706,8 +706,11 @@ end
 -- A8 : file plus longue qu'un demi-tour (circuit court) : une voiture du même tour loin derrière le meneur n'est jamais
 -- prise pour une attardée (écart pris le long de la file).
 tests.LOCK_SC_UNLAP_QUEUE_GAP_164=function()
- local z={}; for i=2,10 do z[i]=1420-(i-2)*140 end
- local e,f,t=sceneX({count=12,length=1600,z=z,incZ=100,scZ=1440})
+ -- 2.1.0 (mutation « tours de retard sur le cercle du tour » survivante) : la voiture de sécurité rentre au plus un tour
+ -- après avoir la file derrière elle (K.scAlwaysOut) ; sur 1600 m la décision venait trop tard et n'était plus jugée.
+ -- 2200 m : décision prise, la dernière voiture de la file à plus d'un demi-tour du meneur.
+ local z={}; for i=2,10 do z[i]=2140-(i-2)*145 end
+ local e,f,t=sceneX({count=12,length=2200,z=z,incZ=100,scZ=2160})
  decide(e,f,t)
  assert(t.safetyPhase=='in' and t.unlapState=='none' and count(e,'dedoublement')==0,'same lap, far behind in the queue: never lapped')
  local L={lap=11,spline=0.9,lapValid=true,splineValid=true}

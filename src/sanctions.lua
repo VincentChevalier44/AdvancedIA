@@ -419,10 +419,12 @@ local function trackLimits(t,e,frame,i,a,c,now,dt,race,ready)
   if race and ready and judged and not inc.red and not inc.neutral then
    local gain=p.sanCutPenalty and cutGain(e,frame,i,c,a,now) or nil
    if gain and gain>=K.sanCutGain and c.cutLeft<=0 then
-    c.cutLeft=p.sanCutSeconds; c.cutSeconds=p.sanCutSeconds; c.cutWait=0; c.rCut=c.rCut+1; M.mark(t,i,'cut')
-    U.log(e.log,now,'WARN',string.format('sanction IA: %s coupure des gaz %.0f s (virage coupe, gain %.2f s)',name(a),p.sanCutSeconds,gain),i)
-    local text=string.format(L.sanctionTexts.throttle,name(a),p.sanCutSeconds)
-    event(t,text,'warn'); notice(t,e,'aiSanction',text,now,false,'throttle',name(a),p.sanCutSeconds)
+    -- 2.1.0 (cahier des charges, axe 4) : durée à la mesure du temps gagné (au-delà de K.sanCutRefGain s gagnés).
+    local secs=K.sanCutScaled and U.clamp(p.sanCutSeconds*math.max(1,gain/K.sanCutRefGain),p.sanCutSeconds,math.max(p.sanCutSeconds,K.sanCutMaxSeconds)) or p.sanCutSeconds
+    c.cutLeft=secs; c.cutSeconds=secs; c.cutWait=0; c.rCut=c.rCut+1; M.mark(t,i,'cut')
+    U.log(e.log,now,'WARN',string.format('sanction IA: %s coupure des gaz %.0f s (virage coupe, gain %.2f s)',name(a),secs,gain),i)
+    local text=string.format(L.sanctionTexts.throttle,name(a),secs)
+    event(t,text,'warn'); notice(t,e,'aiSanction',text,now,false,'throttle',name(a),secs)
    elseif p.sanTrackLimits and now-c.lastStrikeAt>=K.sanStrikeGap then strike(t,e,frame,i,a,c,now) end
   end
   c.outFor=0; c.outCounted=false
@@ -762,7 +764,7 @@ function M.contact(t,e,frame,i,serious,out,now)
  if not a or not a.valid or c.dq or a.finished or a.safetyCar or t.off then return end
  -- Correctif 1.63 : aucune sanction de contact pendant le tour de formation.
  if e.incidents.formation then return end
- local race=e.profile=='C'
+ local race=C.realRace(e,frame) -- 2.0.9.1 : vraie séance de course
  if a.player then
   if not race or not p.sanPlayerContact then return end
   c.contacts=c.contacts+1
@@ -812,7 +814,8 @@ end
 function M.update(t,e,frame,now,dt)
  if frame.length<=0 then return end
  local profile=e.profile
- local race=profile=='C'; local practice=profile=='P' or profile=='Q'
+ -- 2.0.9.1 : profil Course pendant des essais ou des qualifications : règles des essais (jamais celles de la course).
+ local race=C.realRace(e,frame); local practice=profile=='P' or profile=='Q' or profile=='C' and not race
  if not race and not practice then t.lastAt=nil; return end
  -- Relecture : section décochée en cours de séance : plus rien en cours (pénalités à purger, coupure des gaz, place à
  -- rendre, passage de pénalité) ; temps déjà ajoutés gardés (classement corrigé plus émis).
@@ -950,7 +953,7 @@ local function slotOf(frame,a)
  return p
 end
 function M.watch(t,frame,e,now)
- if e.profile~='C' or frame.count==0 or not C.on(e.p,'sanctions') then return end
+ if not C.realRace(e,frame) or frame.count==0 or not C.on(e.p,'sanctions') then return end
  for i=1,frame.count do
   local a=frame.cars[i]; local c=t.cars[i]
   if a.valid and a.finished and c.finishAt<0 and not a.safetyCar then

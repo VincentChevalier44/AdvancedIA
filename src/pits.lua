@@ -1,6 +1,7 @@
 -- Arrêts réglementaires en course : décisions pures. Demande et pneus écrits par applier, météo comprise.
 local U=require('src/util')
 local K=require('src/config').K
+local StartVar=require('src/startvar')
 local M={}
 local function clear(c)
  c.stops=0; c.windowStops=0; c.boxed=false; c.boxSince=0; c.visit=0; c.wanted=false; c.redVisit=false; c.pendingCompound=nil; c.pendingUntil=nil; c.wasPit=nil
@@ -8,6 +9,8 @@ local function clear(c)
  -- Relecture 1.42 (après correctifs) : passage de pénalité en cours à l'emplacement, arrêt des règles retenu par la limite
  -- d'appels (lu par sanctions.lua : la pénalité attend cet arrêt).
  c.passBox=false; c.deferred=false
+ -- 2.1.0 (relecture du 14 décembre) : aléas aux stands oubliés avec la session.
+ c.extraSeen=nil; c.extraDrawn=nil; c.extraTime=0; c.extraRun=0; c.extraDone=0; c.extraAsked=false; c.extraLogged=false; c.askedTrack=false; c.repairAsked=false; c.repairHold=false
  -- Beta 1.58 (course du pilote, fn_imola, 10 novembre) : composés secs déjà roulés en course (règle F1 des deux composés),
  -- passages servis sans arrêt compté pendant une même demande d'arrêt obligatoire (borne : jamais redemandée en boucle),
  -- premier passage à l'emplacement de ce passage dans la voie des stands (un seul service par passage), dépannage de l'app.
@@ -15,6 +18,9 @@ local function clear(c)
  -- 2.0.6 (passe 35) : retour en piste attendu après un dépannage de l'app ou un retour à l'emplacement sans sortie de la
  -- voie (src/engine.lua, M.towBack) : début, dernière retenue de l'app, diagnostic écrit, dépannage ou non.
  c.backAt=nil; c.backFree=nil; c.backNoted=false; c.backTow=false
+ -- 2.1.0 (plan pour SpotterEngineer, src/plan.lua) : point d'appel de l'arrêt obligatoire encore dû (avancement de la
+ -- course, unité de t.position), -1 sans objet. Lu seulement par le plan publié ; aucune décision ne le lit.
+ c.mandAt=-1
  -- 2.0.8-test2g : origine du dépannage ; IA entrée d'elle-même dans la voie des stands en course (entrée, dernière retenue,
  -- diagnostic écrit) : src/engine.lua, M.towBack.
  c.towFrom=nil; c.towLat=nil; c.seenFrom=nil; c.seenLat=nil; c.selfLaneAt=nil; c.selfFree=nil; c.selfNoted=false; c.diagFor=nil
@@ -146,10 +152,23 @@ function M.compound(a,cmd,p,used,usedCount)
  if not a.tyresKnown or a.compoundIndex==nil then return -1 end
  -- Beta 1.64, lot 4 : course sprint (cmd.sprintFree, posé par M.update) : aucun autre composé imposé, train neuf du même.
  if p.pitCompoundChange and a.dryCompounds and not cmd.sprintFree then
-  if used and (usedCount or 0)<2 then for index=0,K.maxTyreCompounds-1 do if a.dryCompounds[index] and index~=a.compoundIndex and not used[index] then return index end end end
-  for index=0,K.maxTyreCompounds-1 do if a.dryCompounds[index] and index~=a.compoundIndex then return index end end
+  -- 2.1.0 (K.qualTyreRace) : jamais une gomme de qualification s'il en existe une autre.
+  if used and (usedCount or 0)<2 then for index=0,K.maxTyreCompounds-1 do if a.dryCompounds[index] and index~=a.compoundIndex and not used[index] and not StartVar.avoidQual(a,index) then return index end end end
+  for index=0,K.maxTyreCompounds-1 do if a.dryCompounds[index] and index~=a.compoundIndex and not StartVar.avoidQual(a,index) then return index end end
  end
+ -- 2.1.0 : montée en gomme de qualification : train de la gomme de course (src/startvar.lua M.raceDry).
+ if StartVar.avoidQual(a,a.compoundIndex) then local swap=StartVar.raceDry(a); if swap>=0 then return swap end end
  return a.compoundIndex
+end
+-- 2.1.0 (plan pour SpotterEngineer, src/plan.lua) : point d'appel de l'arrêt obligatoire d'une voiture, fenêtre ouverte
+-- depuis from : même calcul que l'appel de M.update (graine, appel au plus tard callBy, arrêt prévu par le stratège s'il
+-- tombe plus tard dans la fenêtre moins la marge de la stratégie, jamais avec la fenêtre de CSP).
+function M.mandatoryAt(seed,i,from,closing,callBy,planAt,csp)
+ local span=closing-from
+ local at=from+span*K.pitSpread*U.unit(seed,i,K.pitSalt)
+ if callBy and at>callBy then at=callBy end
+ if not csp and planAt>at and planAt<closing-span*K.strategyWindowMargin then return planAt end
+ return at
 end
 -- Temps de réparation (Beta 1.20) : quelques secondes, puis selon la carrosserie, la suspension la plus touchée et
 -- l'usure du moteur, au plus K.repairMax ; 0 sans dégât notable.
@@ -164,6 +183,8 @@ local function notice(t,kind,from,to,untilAt,fromIndex,toIndex) t.playerNotice=k
 -- closed : entrée des stands fermée (neutralisation, règles GT et Endurance) : aucune IA appelée, un arrêt n'y compte pas.
 -- Relecture 164d : busy (engine.lua) : annonce du départ en cours ou message récent : le message de la course sprint attend.
 function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,busy)
+ -- 2.1.0 : durée de l'image pour les aléas aux stands (jamais négative ni au-delà de K.dtMax : horloge recalée, pause).
+ local stepDt=math.max(0,math.min(now-(t.stepAt or now),K.dtMax)); t.stepAt=now
  local active=profile=='C' and (p.mandatoryStops>0 or p.maxStintMin>0 or p.minPitTime>0)
  local progress=M.progress(frame); t.progress=progress
  -- 2.0.3 a : repli sur les tours des voitures dit une fois par session.
@@ -313,6 +334,13 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
  for i=1,frame.count do
   local a=frame.cars[i]; local c=t.cars[i]; local cmd=commands[i]
   local identity=a.identity or a.id
+  -- 2.1.0 (relecture du 14 décembre) : arrêt demandé tant que la voiture était en piste (règles ou stratégie, image
+  -- d'avant : cmd.rulePit est remis à zéro plus bas, c.wanted est effacé à l'arrivée d'un arrêt obligatoire) ; gardé dans
+  -- la voie des stands, pour les aléas aux stands.
+  -- Tour 2 : jamais un appel pour dégâts ni pour une IA lente (cmd.damageCalled, cmd.slowCalled : arrêts de réparation).
+  -- Tour 3 : mémorisé à part (c.repairAsked) : la demande d'AC lue à l'arrivée (a.requestingPit) est aussi celle d'un
+  -- appel pour dégâts.
+  if not a.pit then c.repairAsked=cmd.damageCalled==true or cmd.slowCalled==true; c.askedTrack=(cmd.rulePit==true or cmd.stratCalled==true) and not c.repairAsked end
   if c.identity~=identity then
    clear(c); c.identity=identity; c.lastStop=now; c.boxed=a.inPitBox==true; c.boxSince=now
    c.windowStops=frame.session==t.restoredSession and t.restored[identity] or 0
@@ -440,6 +468,7 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   local served=c.laneVisit~=nil and c.laneStopped and a.pit and not a.inPitBox
   cmd.laneServed=served
   local first=c.laneVisit==nil or c.laneVisit==c.visit
+  c.mandAt=-1
   -- IA disqualifiée (garée à son stand), arrivée ou hors course : ni comptée ni appelée, aucune place d'appel retenue.
   if active and a.valid and a.control and not a.player and not a.finished and not a.safetyCar and not (dq and dq[i]) then
    local want=false
@@ -461,6 +490,12 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
      -- marge de la stratégie).
      local planAt=cmd.stratPlanAt or -1
      if want and not csp and not c.wanted and planAt>position and planAt<closing-span*K.strategyWindowMargin then want=false end
+     -- 2.1.0 (plan pour SpotterEngineer) : point d'appel retenu (graine, ou arrêt prévu par le stratège s'il tombe plus tard).
+     c.mandAt=(not csp and planAt>at and planAt<closing-span*K.strategyWindowMargin) and planAt or at
+    -- 2.1.0 (plan pour SpotterEngineer) : fenêtre pas encore ouverte : même point d'appel estimé (même graine, depuis
+    -- l'ouverture, ou depuis la position si l'ouverture attend la décision de la course sprint) ; publié seulement.
+    elseif t.state=='pending' then
+     c.mandAt=M.mandatoryAt(seed,i,math.max(opening,t.heldOpen and position or -1),closing,callBy,cmd.stratPlanAt or -1,csp)
     end
    end
    -- Beta 1.58 : borne propre à la demande d'arrêt obligatoire (jamais la fin de relais) : servie K.pitRequestServiceMax
@@ -493,6 +528,42 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   if profile=='C' and p.pitRepair and not pass and first and a.inPitBox and a.valid and a.control and not a.player and not a.safetyCar and (not underRed or p.redFlagWork) and not (dq and dq[i]) then
    if c.repairVisit~=c.visit then c.repairVisit=c.visit; c.repairTime=M.repairTime(a) end
    if c.repairTime>0 then cmd.pitRepair=true; if now-c.boxSince<c.repairTime then cmd.pitHold=true end end
+  end
+  -- 2.1.0 (cahier des charges, axe 5 : « aléas aux stands ») : en course, à chaque arrêt demandé d'une IA (règles ou
+  -- stratégie, c.askedTrack ; demande d'AC), un tirage : écrou lent (K.pitSlowShare des arrêts, K.pitSlowMin à
+  -- K.pitSlowMax s) ou incident rare (K.pitRareShare, K.pitRareMin à K.pitRareMax s). Le temps tiré court une fois la
+  -- voiture arrêtée, hors service d'AC, en même temps que l'arrêt minimal réglé ; c.extraDone : temps réellement ajouté
+  -- (aucune autre retenue), seul retiré de la perte apprise (src/pitloss.lua). Tirage différent à chaque arrêt et à chaque
+  -- course (seconde de l'arrivée). Jamais : voiture dépannée ou revenue (c.backAt), réparation, passage de pénalité,
+  -- drapeau rouge, voiture arrivée ou disqualifiée, profil Course hors d'une vraie course (t.realRace, posé par le moteur).
+  -- Une ligne par arrêt allongé.
+  -- Relecture du 14 décembre : état remis à zéro à chaque nouveau passage à l'emplacement, quel qu'il soit.
+  if a.inPitBox and c.extraSeen~=c.visit then c.extraSeen=c.visit; c.extraDrawn=nil; c.extraTime=0; c.extraRun=0; c.extraDone=0; c.extraLogged=false; c.repairHold=false end
+  if K.pitVariance and profile=='C' and t.realRace~=false and first and not pass and not cmd.pitRepair and not c.backAt and not underRed and a.inPitBox and a.valid and a.control
+   and not a.player and not a.safetyCar and not a.finished and not (dq and dq[i]) then
+   if c.extraDrawn~=c.visit then
+    c.extraDrawn=c.visit
+    c.extraAsked=not c.repairAsked and (c.askedTrack==true or a.requestingPit==true)
+    local salt=c.visit*31+K.pitSalt+math.floor(now)
+    local u=U.unit(seed,i,salt+7); local v=U.unit(seed,i,salt+11)
+    c.extraTime=u<K.pitRareShare and K.pitRareMin+(K.pitRareMax-K.pitRareMin)*v or u<K.pitRareShare+K.pitSlowShare and K.pitSlowMin+(K.pitSlowMax-K.pitSlowMin)*v or 0
+   end
+   -- Tour 2 de la relecture : réparation d'une panne par la stratégie (c.repairHold, posé à l'image d'avant) : aléa
+   -- annulé ; le temps ne court pas non plus pendant une réparation d'AC ; ligne et compte à la fin, avec le temps
+   -- réellement ajouté (rien si l'arrêt minimal ou une autre retenue l'a couvert : moins de K.pitExtraMin s).
+   if c.repairHold then c.repairHold=false; c.extraTime=0; c.extraDone=0 end
+   if c.extraAsked and c.extraTime>0 and c.extraRun<c.extraTime and not a.servingNative and not a.repairingNative and (a.kmh or 0)<=K.tyreStopSpeed then
+    if not cmd.pitHold then c.extraDone=c.extraDone+stepDt end
+    c.extraRun=c.extraRun+stepDt
+    cmd.pitHold=true
+    if c.extraRun>=c.extraTime and not c.extraLogged then
+     c.extraLogged=true
+     if c.extraDone>=K.pitExtraMin then
+      t.extraCount=(t.extraCount or 0)+1; t.extraTotal=(t.extraTotal or 0)+c.extraDone
+      if t.note then t.note('INFO',string.format('stands: arret de %s allonge de %.1f s (%s)',a.name,c.extraDone,c.extraTime>=K.pitRareMin and 'incident' or 'ecrou lent'),i) end
+     else c.extraDone=0 end
+    end
+   end
   end
  end
 end

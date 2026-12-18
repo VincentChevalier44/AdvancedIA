@@ -86,6 +86,12 @@ tests.LOCK_SC_SPEED_163=function()
  local c=f.cars[3]; c.pit=false; c.inPitBox=false; F.place(f,3,1400,200); e.states[3].paceCount=0; e.states[3].priorMap=nil
  local cap=Incidents.cap(t,f,3,e.run,e.delta,e.states,0)
  assert(cap>250,'1 km behind a Safety Car at 250 km/h: catches up: '..cap)
+ -- 2.1.0 (mutation « rattrapage fixe a 160 » survivante : à 1 km, la règle du 15 déc. ne limite plus rien) : allure
+ -- inconnue, une voiture à moins de K.scWatch m devant, loin de la voiture de sécurité : rattrapage relatif à elle.
+ F.place(f,3,2450-K.scWatch+10,200)
+ cap=Incidents.cap(t,f,3,e.run,e.delta,e.states,0)
+ local scKmh=f.cars[t.safety].kmh
+ assert(scKmh>200 and math.abs(cap-(scKmh+K.scCatchUp))<1e-6,'car close behind the queue, pace unknown: Safety Car speed + catch-up: '..cap)
 end
 -- Suzuka : voitures devant la voiture de sécurité sans l'avoir doublée (sorties avant elle) et des dizaines de lignes
 -- « reprend sa place » pour des voitures déjà dans l'ordre. Une voiture devant elle lève le pied jusqu'à être repassée ;
