@@ -1,0 +1,112 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 12 — Overlay, panneaux et diagnostic
+
+00:00:07.004 --> 00:00:10.952
+À gauche, le drapeau et son code : SC, VSC, FCY, ! pour un jaune, !! pour un double jaune, P pour un arrêt obligatoire.
+
+00:00:10.952 --> 00:00:14.900
+Au milieu, le titre puis une consigne courte d’une ligne.
+
+00:00:14.900 --> 00:00:18.848
+À droite, le delta temps en grand : vert positif, rouge clignotant négatif.
+
+00:00:18.848 --> 00:00:23.300
+Dessous, des pastilles quand elles s’appliquent : pénalité, place à rendre, stands fermés, dépassement interdit.
+
+00:00:23.804 --> 00:00:27.752
+VÉHICULE LENT (blanc) : une voiture devant, à moins de 300 m, roule sous la moitié de son allure ; le dépassement reste permis.
+
+00:00:27.752 --> 00:00:31.700
+AVERTISSEMENT (noir et blanc) : place encore à rendre, ou dernière infraction tolérée.
+
+00:00:31.700 --> 00:00:35.648
+VOITURE ENDOMMAGÉE (noir à disque orange) : affiché 20 s quand votre voiture subit un dégât mécanique notable.
+
+00:00:35.648 --> 00:00:40.100
+Ligne de session, passage de ligne (TOUR 4/8) et résumé de fin de course : place, gains, meilleur tour, dépassements.
+
+00:00:40.604 --> 00:00:44.552
+DÉVERROUILLER · DÉPLACER · TAILLE : glissez-le, tirez le coin, clic droit pour verrouiller.
+
+00:00:44.552 --> 00:00:48.500
+Taille de 0,50× à 2,50× ; fond opaque, atténué ou transparent ; affichage seulement avec une information ou en permanence.
+
+00:00:48.500 --> 00:00:52.448
+Il peut remplacer la case de session d’AC et reprendre les messages d’AC.
+
+00:00:52.448 --> 00:00:56.900
+Il masque les drapeaux et messages d’AC via deux options CSP, rendues à vos valeurs dès que l’app ne les masque plus.
+
+00:00:57.404 --> 00:01:01.352
+Un bip quand votre DRS devient disponible, même en hotlap ; badge DRS jusqu’à l’ouverture. L’app n’ouvre jamais votre DRS.
+
+00:01:01.352 --> 00:01:05.300
+Règles DRS : coupé sous la pluie et sous drapeaux, et un tour du leader après le départ, une SC ou un drapeau rouge.
+
+00:01:05.300 --> 00:01:09.248
+Les IA ouvrent leur DRS dans les zones, en ligne droite, quand CSP le dit disponible.
+
+00:01:09.248 --> 00:01:13.700
+Bips du delta façon F1, de plus en plus rapprochés ; volume de 25 à 400 %.
+
+00:01:14.204 --> 00:01:18.152
+Sur un circuit dont la config CSP allume ses panneaux selon le drapeau du joueur, l’app les allume avec ses drapeaux.
+
+00:01:18.152 --> 00:01:22.100
+Jaune : zone jaune devant vous, SC, VSC, FCY ; blanc : véhicule lent ; orange : piste glissante ; bleu : votre drapeau bleu.
+
+00:01:22.100 --> 00:01:26.048
+Rouge seulement quand CSP masque les drapeaux d’AC ; vert à la fin d’une neutralisation (5 s) ou d’une zone (3 s).
+
+00:01:26.048 --> 00:01:30.500
+L’app lit la configuration du circuit sans jamais l’écrire ; hors ligne seulement.
+
+00:01:31.004 --> 00:01:34.952
+Mises à jour, calibration des signes (« -1 / -1 » est normal dans AC), appels de phares, zones du circuit.
+
+00:01:34.952 --> 00:01:38.900
+Capacités CSP : chaque fonction utilisée, disponible, appel réussi, absente ou désactivée après trois échecs.
+
+00:01:38.900 --> 00:01:42.848
+IA PILOTÉES : état, décalage, niveau, agressivité, prudence et écart de chaque IA ; survolez pour la raison.
+
+00:01:42.848 --> 00:01:47.300
+Journal circulaire des 200 derniers événements, filtrable (TOUS, ERROR, WARN, INFO, DEBUG).
+
+00:01:47.804 --> 00:01:51.752
+Le journal de session s’écrit dans Documents/Assetto Corsa/logs/AdvancedIA.log ; les trois précédents sont gardés.
+
+00:01:51.752 --> 00:01:55.700
+Le fichier reste en français ; la fenêtre DIAGNOSTIC l’affiche dans la langue de l’interface.
+
+00:01:55.700 --> 00:01:59.648
+Chaque décision importante y a sa ligne : cessions, dépassements, drapeaux, sanctions, stratégie, météo.
+
+00:01:59.648 --> 00:02:04.100
+Un résumé par minute compte cessions, dépassements, refus et leurs raisons.
+
+00:02:04.604 --> 00:02:08.552
+Zones : marquez un début et une fin pour une section sans manœuvre, prudente ou d’attaque, puis ENREGISTRER.
+
+00:02:08.552 --> 00:02:12.500
+Fichiers lus comme des données, jamais exécutés : tracks/<circuit>.lua et Documents\Assetto Corsa\AdvancedIA\tracks.
+
+00:02:12.500 --> 00:02:16.448
+Mémoire des circuits (option) : allure de chaque modèle à chaque point du tour, votre allure, temps perdu aux stands.
+
+00:02:16.448 --> 00:02:20.900
+Utilisée seulement là où la session ne sait encore rien ; jamais une session mouillée, en ligne ou en replay.
+
+00:02:21.404 --> 00:02:25.352
+La fenêtre n’apparaît pas : en roulant, ouvrez-la depuis la barre des apps d’AC ; sinon, ouvrez la pause ou l’écran setup, ou cliquez son icône parmi les apps du setup.
+
+00:02:25.352 --> 00:02:29.300
+« IA natives » : aucune section cochée dans ce profil ; chargez un préréglage ou cochez une section.
+
+00:02:29.300 --> 00:02:33.248
+Les IA apparaissent autour de vous sur un long circuit : l’AI flood est coupé, relancez le jeu depuis Content Manager.
+
+00:02:33.248 --> 00:02:37.700
+Pas de voiture de sécurité : ajoutez son modèle à la grille ; sinon VSC ou FCY prennent le relais.

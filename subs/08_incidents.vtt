@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 8 — Incidents et drapeaux jaunes
+
+00:00:07.004 --> 00:00:10.952
+Une voiture est arrêtée sous 10 km/h pendant plus de 2 s ; vous compris.
+
+00:00:10.952 --> 00:00:14.900
+Un tête-à-queue est confirmé en 0,6 s, seulement avec une vraie perte de vitesse.
+
+00:00:14.900 --> 00:00:18.848
+Le contresens est confirmé après 2 s ; une grille immobile n’est jamais un incident.
+
+00:00:18.848 --> 00:00:23.300
+Un incident se termine après 2 s de conduite normale : une glissade qui se rattrape reste un seul incident.
+
+00:00:23.804 --> 00:00:27.752
+Une IA qui approche d’une voiture arrêtée, très lente, en tête-à-queue ou accidentée ralentit et la contourne du côté libre.
+
+00:00:27.752 --> 00:00:31.700
+Sans voie libre, elle freine fort derrière.
+
+00:00:31.700 --> 00:00:35.648
+Une voiture lente (sous 25 km/h) n’est évitée que si l’IA arrive 15 km/h plus vite ; dans un bouchon, elle suit.
+
+00:00:35.648 --> 00:00:40.100
+L’évitement n’est jamais limité par l’anti-zigzag.
+
+00:00:40.604 --> 00:00:44.552
+La zone va de 300 m avant à 50 m après l’incident, et reste 10 s après qu’il est dégagé.
+
+00:00:44.552 --> 00:00:48.500
+Interdit de dépasser dès 150 m avant la zone, pour les IA comme pour vous.
+
+00:00:48.500 --> 00:00:52.448
+Double jaune (voiture arrêtée sur la piste) : référence 15 % plus lente que l’allure habituelle, jugée au delta.
+
+00:00:52.448 --> 00:00:56.900
+Dans la zone : pas de dépassement, de cession, de bleu ni de défense ; les IA freinent à 5 m/s² et font la queue.
+
+00:00:57.404 --> 00:01:01.352
+Le delta compare votre temps à une référence : votre allure habituelle, ralentie selon la situation.
+
+00:01:01.352 --> 00:01:05.300
+Il démarre à +1 s et ne dépasse jamais +3 s : aucun crédit à prendre en accélérant ensuite.
+
+00:01:05.300 --> 00:01:09.248
+Un freinage normal est toujours permis : depuis votre vitesse au signal, après 2,5 s de réaction.
+
+00:01:09.248 --> 00:01:13.700
+Jugé à chaque mini-secteur (environ 250 m) : ce n’est pas un limiteur à 80 km/h.
+
+00:01:14.204 --> 00:01:18.152
+Trois voitures différentes en incident à moins de 100 m en cinq minutes : l’endroit devient un point difficile.
+
+00:01:18.152 --> 00:01:22.100
+Les IA y roulent avec 15 % de prudence en plus et n’y lancent aucun dépassement.
+
+00:01:22.100 --> 00:01:26.048
+Zone dangereuse : la vitesse y est aussi plafonnée à 4 % sous l’allure apprise (7 % après deux incidents de plus).
+
+00:01:26.048 --> 00:01:30.500
+Le point difficile est oublié après 10 minutes sans incident en course, 30 minutes ailleurs ; jamais votre voiture.
+
+00:01:31.004 --> 00:01:34.952
+Hors piste, l’IA accidentée reste immobile 3 à 8 s, puis attend qu’aucune voiture lancée ne puisse l’atteindre.
+
+00:01:34.952 --> 00:01:38.900
+Si moteur, suspension et boîte fonctionnent, on lui demande de redémarrer : trois essais au plus en 40 s.
+
+00:01:38.900 --> 00:01:42.848
+Remorquée à son stand si elle ne peut plus repartir : cassée, elle abandonne en course ; intacte, elle est réparée.
+
+00:01:42.848 --> 00:01:47.300
+Hors piste sans bouger : ramenée après 30 s ; une IA qui progresse, même au pas, n’est jamais récupérée.
+
+00:01:47.804 --> 00:01:51.752
+En essais, qualifications et course, l’app lit les dégâts des IA pendant qu’elles roulent.
+
+00:01:51.752 --> 00:01:55.700
+Une IA est appelée quand ses dégâts restent 3 s au-dessus d’un seuil.
+
+00:01:55.700 --> 00:01:59.648
+Jamais sous drapeau rouge, ni sous jaune ou neutralisation sauf voiture dangereuse, ni, en course, dans les 2 derniers tours.
+
+00:01:59.648 --> 00:02:04.100
+À son stand, elle est réparée ; la boîte de vitesses ne se répare pas aux stands.

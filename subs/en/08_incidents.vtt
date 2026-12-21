@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 8 — Incidents and yellow flags
+
+00:00:07.004 --> 00:00:10.952
+A car counts as stopped below 10 km/h for more than 2 s; you included.
+
+00:00:10.952 --> 00:00:14.900
+A spin is confirmed over 0.6 s, only with a real loss of speed.
+
+00:00:14.900 --> 00:00:18.848
+Wrong-way driving is confirmed after 2 s; a stationary grid is never an incident.
+
+00:00:18.848 --> 00:00:23.300
+An incident ends after 2 s of normal driving: a slide that settles stays a single incident.
+
+00:00:23.804 --> 00:00:27.752
+An AI approaching a stopped, very slow, spinning or crashed car slows down and goes round it on the free side.
+
+00:00:27.752 --> 00:00:31.700
+With no clear lane, it brakes hard behind it.
+
+00:00:31.700 --> 00:00:35.648
+A slow car (below 25 km/h) is only avoided if the AI arrives 15 km/h faster; in a traffic jam it simply follows.
+
+00:00:35.648 --> 00:00:40.100
+Avoidance is never limited by the anti-weaving rule.
+
+00:00:40.604 --> 00:00:44.552
+The zone runs from 300 m before to 50 m after the incident, and is held 10 s after it clears.
+
+00:00:44.552 --> 00:00:48.500
+No overtaking from 150 m before the zone, for the AI and for you.
+
+00:00:48.500 --> 00:00:52.448
+Double waved yellow (car stopped on the track): reference 15% slower than the usual pace, judged on the delta.
+
+00:00:52.448 --> 00:00:56.900
+In the zone: no overtaking, yielding, blue flag or defending; the AI brake at 5 m/s² and queue.
+
+00:00:57.404 --> 00:01:01.352
+The delta compares your time with a reference: your usual pace, slowed according to the situation.
+
+00:01:01.352 --> 00:01:05.300
+It starts at +1 s and never exceeds +3 s: no credit to take by flooring it afterwards.
+
+00:01:05.300 --> 00:01:09.248
+Normal braking is always allowed: from your speed at the signal, after a 2.5 s reaction.
+
+00:01:09.248 --> 00:01:13.700
+Judged at each mini-sector (about 250 m): it is not an 80 km/h limiter.
+
+00:01:14.204 --> 00:01:18.152
+Three different cars with an incident within 100 m in five minutes: the place becomes a difficult spot.
+
+00:01:18.152 --> 00:01:22.100
+The AI drive there with 15% more caution and start no overtake there.
+
+00:01:22.100 --> 00:01:26.048
+Danger zone: speed there is also capped 4% under the learnt pace (7% after two more incidents).
+
+00:01:26.048 --> 00:01:30.500
+The difficult spot is forgotten after 10 minutes without an incident in a race, 30 minutes elsewhere; never your car.
+
+00:01:31.004 --> 00:01:34.952
+Off the track, the crashed AI stays still 3 to 8 s, then waits until no car at speed could reach it.
+
+00:01:34.952 --> 00:01:38.900
+If engine, suspension and gearbox work, it is asked to restart: three attempts at most within 40 s.
+
+00:01:38.900 --> 00:01:42.848
+Towed to its box if it cannot move off: broken, it retires in a race; intact, it is repaired.
+
+00:01:42.848 --> 00:01:47.300
+Off the track without moving: returned after 30 s; an AI still making progress, even at walking pace, is never recovered.
+
+00:01:47.804 --> 00:01:51.752
+In practice, qualifying and race, the app reads AI damage while they drive.
+
+00:01:51.752 --> 00:01:55.700
+An AI is called in when its damage stays over a threshold for 3 s.
+
+00:01:55.700 --> 00:01:59.648
+Never under a red flag, nor under yellow or a neutralisation unless the car is unsafe, nor, in a race, in the last 2 laps.
+
+00:01:59.648 --> 00:02:04.100
+At its box it is repaired; gearbox damage cannot be repaired in the pits.

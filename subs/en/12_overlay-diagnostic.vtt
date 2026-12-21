@@ -1,0 +1,112 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 12 — Overlay, light panels and diagnostics
+
+00:00:07.004 --> 00:00:10.952
+On the left, the flag and its code: SC, VSC, FCY, ! for a yellow, !! for a double yellow, P for a mandatory stop.
+
+00:00:10.952 --> 00:00:14.900
+In the middle, the title then a short one-line instruction.
+
+00:00:14.900 --> 00:00:18.848
+On the right, the delta time, large: green when positive, flashing red when negative.
+
+00:00:18.848 --> 00:00:23.300
+Below, pills when they apply: penalty, place to give back, pit lane closed, no overtaking.
+
+00:00:23.804 --> 00:00:27.752
+SLOW VEHICLE (white): a car ahead, within 300 m, is going below half its usual pace; overtaking is allowed.
+
+00:00:27.752 --> 00:00:31.700
+WARNING (black and white): a place still to give back, or your last tolerated offence.
+
+00:00:31.700 --> 00:00:35.648
+CAR DAMAGED (black with an orange disc): shown for 20 s when your car gets notable mechanical damage.
+
+00:00:35.648 --> 00:00:40.100
+Session line, lap-line message (LAP 4/8) and end-of-race summary: place, gains, best lap, overtakes.
+
+00:00:40.604 --> 00:00:44.552
+UNLOCK · MOVE · SIZE: drag it, pull the corner, right-click to lock it again.
+
+00:00:44.552 --> 00:00:48.500
+Size from 0.50x to 2.50x; background opaque, dimmed or transparent; display only with information, or always.
+
+00:00:48.500 --> 00:00:52.448
+It can replace AC’s session box and take over AC’s messages.
+
+00:00:52.448 --> 00:00:56.900
+It hides AC’s flags and messages through two CSP options, given back to your values as soon as the app stops hiding them.
+
+00:00:57.404 --> 00:01:01.352
+A beep when your DRS becomes available, in hotlap too; a DRS badge until you open it. The app never opens your DRS.
+
+00:01:01.352 --> 00:01:05.300
+DRS rules: disabled in the rain and under flags, and for one leader lap after the start, a Safety Car or a red flag.
+
+00:01:05.300 --> 00:01:09.248
+The AI open their DRS in the zones, on a straight, when CSP reports it available.
+
+00:01:09.248 --> 00:01:13.700
+F1-style delta beeps, closer and closer together; volume from 25 to 400%.
+
+00:01:14.204 --> 00:01:18.152
+On a track whose CSP configuration lights its panels from the player’s flag, the app lights them with its own flags.
+
+00:01:18.152 --> 00:01:22.100
+Yellow: yellow zone ahead of you, SC, VSC, FCY; white: slow vehicle; orange: slippery track; blue: your blue flag.
+
+00:01:22.100 --> 00:01:26.048
+Red only when CSP hides AC’s own flags; green at the end of a neutralisation (5 s) or of a zone (3 s).
+
+00:01:26.048 --> 00:01:30.500
+The app reads the track configuration and never writes it; offline only.
+
+00:01:31.004 --> 00:01:34.952
+Updates, sign calibration ("-1 / -1" is normal in AC), headlight flashes, track zones.
+
+00:01:34.952 --> 00:01:38.900
+CSP capabilities: every function used, available, call succeeded, missing or disabled after three failures.
+
+00:01:38.900 --> 00:01:42.848
+AI CARS DRIVEN: state, offset, level, aggression, caution and gap of each AI; hover for the reason.
+
+00:01:42.848 --> 00:01:47.300
+Circular log of the last 200 events, with a filter (ALL, ERROR, WARN, INFO, DEBUG).
+
+00:01:47.804 --> 00:01:51.752
+The session log is written to Documents/Assetto Corsa/logs/AdvancedIA.log; the three previous ones are kept.
+
+00:01:51.752 --> 00:01:55.700
+The file stays in French; the DIAGNOSTICS window shows it in the interface language.
+
+00:01:55.700 --> 00:01:59.648
+Every important decision has its line: yields, overtakes, flags, sanctions, strategy, weather.
+
+00:01:59.648 --> 00:02:04.100
+A minute summary counts yields, overtakes, refusals and their reasons.
+
+00:02:04.604 --> 00:02:08.552
+Zones: mark a start and an end for a no-manoeuvre, caution or attack section, then SAVE.
+
+00:02:08.552 --> 00:02:12.500
+Files read as data, never executed: tracks/<track>.lua and Documents\Assetto Corsa\AdvancedIA\tracks.
+
+00:02:12.500 --> 00:02:16.448
+Track memory (option): each car model’s pace at every point of the lap, your pace, the time lost in the pits.
+
+00:02:16.448 --> 00:02:20.900
+Used only where the session knows nothing yet; never in a wet, online or replay session.
+
+00:02:21.404 --> 00:02:25.352
+The window does not appear: while driving, open it from AC’s apps bar; otherwise open the pause menu or the setup screen, or click its icon among the setup apps.
+
+00:02:25.352 --> 00:02:29.300
+"Native AI": no section ticked in this profile; load a preset or tick a section.
+
+00:02:29.300 --> 00:02:33.248
+AI appearing around you on a long track: AI flood is switched off, relaunch the game from Content Manager.
+
+00:02:33.248 --> 00:02:37.700
+No Safety Car: add its model to the grid; otherwise VSC or FCY take over.

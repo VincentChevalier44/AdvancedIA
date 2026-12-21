@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 3 — Pilotage et personnalité
+
+00:00:07.004 --> 00:00:10.952
+Niveau : 100 % correspond au niveau 100 de Content Manager ; jusqu’à 110 % en mode Automatique.
+
+00:00:10.952 --> 00:00:14.900
+Agressivité : freinage plus tardif et attaques plus franches ; 100 % = 95 % du maximum natif.
+
+00:00:14.900 --> 00:00:18.848
+Prudence : marge de sécurité derrière une voiture (1 = natif), ajustée à la situation.
+
+00:00:18.848 --> 00:00:23.300
+Dispersions du niveau, de l’agressivité et de la prudence : chaque IA reçoit un décalage fixe et tiré au sort.
+
+00:00:23.804 --> 00:00:27.752
+La graine de personnalité (Options globales) donne à chaque pilote ses délais, sa courtoisie, sa patience et son freinage.
+
+00:00:27.752 --> 00:00:31.700
+Même graine, mêmes pilotes ; « Nouveau tirage » en crée d’autres (si « Options globales » est cochée).
+
+00:00:31.700 --> 00:00:35.648
+Délai de réaction avant de céder : 0,25 à 0,9 s en journée circuit, 0,2 à 0,6 s ailleurs.
+
+00:00:35.648 --> 00:00:40.100
+Chaque voiture apprend son allure habituelle en 400 points du tour, tour après tour.
+
+00:00:40.604 --> 00:00:44.552
+Pertes de concentration (actives par défaut en journée circuit) : de temps en temps, quelques pour cent d’allure perdus une à trois secondes.
+
+00:00:44.552 --> 00:00:48.500
+Jamais en virage, au freinage, côte à côte, ni avec une voiture en tour lancé derrière.
+
+00:00:48.500 --> 00:00:52.448
+Erreurs de pilotage : blocage de roue au freinage ou patinage en sortie, déclenchés par les fonctions natives de CSP.
+
+00:00:52.448 --> 00:00:56.900
+Une erreur peut finir en sortie, tête-à-queue ou accident, donc en drapeau jaune ou en voiture de sécurité.
+
+00:00:57.404 --> 00:01:01.352
+Chaque IA a une humeur : pression, contact, erreur ou place perdue font monter son stress.
+
+00:01:01.352 --> 00:01:05.300
+Un pilote affirmé attaque plus, un timide devient prudent ; tous font alors plus d’erreurs.
+
+00:01:05.300 --> 00:01:09.248
+La fatigue grandit au fil d’un relais ; un arrêt aux stands repose un peu.
+
+00:01:09.248 --> 00:01:13.700
+Pilotage plus fin : remise des gaz progressive en sortie de virage, plus lente pour un amateur ou sous la pluie.
+
+00:01:14.204 --> 00:01:18.152
+Chaque écart (céder, dépasser, défendre, éviter) suit une vitesse et une accélération latérales bornées.
+
+00:01:18.152 --> 00:01:22.100
+Le côté occupé passe toujours en premier : l’IA revient sur sa ligne deux fois plus vite.
+
+00:01:22.100 --> 00:01:26.048
+Anti-zigzag : six changements de côté par minute au plus, puis 20 s sans manœuvre.
+
+00:01:26.048 --> 00:01:30.500
+Aucun changement de direction au freinage au-delà de 20 % de pédale, sauf pour éviter.
+
+00:01:31.004 --> 00:01:34.952
+Une IA ne va jamais vers le côté où une voiture plus rapide sera à sa hauteur dans une à deux secondes.
+
+00:01:34.952 --> 00:01:38.900
+Le côté réglé est une préférence : sans un mètre de place, l’IA cède de l’autre côté.
+
+00:01:38.900 --> 00:01:42.848
+Les écarts respectent la largeur réelle de la piste, jusqu’à 4 m de la trajectoire idéale.
+
+00:01:42.848 --> 00:01:47.300
+Gauche et droite sont toujours celles du pilote, quel que soit le signe mesuré par la calibration.

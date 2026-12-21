@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapter 3 — Driving and personality
+
+00:00:07.004 --> 00:00:10.952
+Level: 100% matches level 100 in Content Manager; up to 110% in Automatic mode.
+
+00:00:10.952 --> 00:00:14.900
+Aggression: later braking and more determined attacks; 100% = 95% of the native maximum.
+
+00:00:14.900 --> 00:00:18.848
+Caution: the safety margin behind another car (1 = native), adjusted to the situation.
+
+00:00:18.848 --> 00:00:23.300
+Level, aggression and caution spreads: each AI gets a fixed, random offset.
+
+00:00:23.804 --> 00:00:27.752
+The personality seed (Global options) gives each driver its delays, courtesy, patience and braking.
+
+00:00:27.752 --> 00:00:31.700
+Same seed, same drivers; "Regenerate personalities" draws new ones (if "Global options" is ticked).
+
+00:00:31.700 --> 00:00:35.648
+Reaction delay before yielding: 0.25 to 0.9 s on a track day, 0.2 to 0.6 s elsewhere.
+
+00:00:35.648 --> 00:00:40.100
+Every car learns its usual pace at 400 points of the lap, lap after lap.
+
+00:00:40.604 --> 00:00:44.552
+Lapses in focus (on by default on track days): now and then, a few per cent of pace lost for one to three seconds.
+
+00:00:44.552 --> 00:00:48.500
+Never in a corner, under braking, side by side, nor with a car on a flying lap behind.
+
+00:00:48.500 --> 00:00:52.448
+Driving mistakes: wheel lock-up under braking or wheelspin out of corners, triggered through CSP’s native functions.
+
+00:00:52.448 --> 00:00:56.900
+A mistake may end in an off, a spin or a crash, and so in a yellow flag or a Safety Car.
+
+00:00:57.404 --> 00:01:01.352
+Each AI has a mood: pressure, a contact, a mistake or a lost place raise its stress.
+
+00:01:01.352 --> 00:01:05.300
+An assertive driver attacks more, a timid one becomes careful; all of them then make more mistakes.
+
+00:01:05.300 --> 00:01:09.248
+Fatigue grows over a stint; a pit stop gives some rest.
+
+00:01:09.248 --> 00:01:13.700
+Finer driving: progressive throttle out of corners, slower for an amateur or in the rain.
+
+00:01:14.204 --> 00:01:18.152
+Every lateral move (yield, overtake, defend, avoid) follows a bounded lateral speed and acceleration.
+
+00:01:18.152 --> 00:01:22.100
+An occupied side always comes first: the AI returns to its line twice as fast.
+
+00:01:22.100 --> 00:01:26.048
+Anti-weaving: six side changes a minute at most, then 20 s without manoeuvres.
+
+00:01:26.048 --> 00:01:30.500
+No change of direction under braking beyond 20% pedal, except to avoid.
+
+00:01:31.004 --> 00:01:34.952
+An AI never moves towards the side where a faster car will be alongside within one to two seconds.
+
+00:01:34.952 --> 00:01:38.900
+The set side is a preference: with less than a metre of room, the AI yields on the other side.
+
+00:01:38.900 --> 00:01:42.848
+Offsets follow the real track width, up to 4 m off the racing line.
+
+00:01:42.848 --> 00:01:47.300
+Left and right are always the driver’s, whatever sign the calibration measures.

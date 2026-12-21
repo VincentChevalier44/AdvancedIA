@@ -1,0 +1,100 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 7 — Duels en course
+
+00:00:07.004 --> 00:00:10.952
+Une voiture plus lente à moins de 50 m, rattrapée en moins de 6 s avec au moins 3 km/h d’avance (en course).
+
+00:00:10.952 --> 00:00:14.900
+Ou bien l’IA est retenue : sous 93–95 % de son allure habituelle à cet endroit.
+
+00:00:14.900 --> 00:00:18.848
+Elle se prépare, déboîte, roule à côté, puis se rabat avec une marge : deux longueurs plus 10 m.
+
+00:00:18.848 --> 00:00:23.300
+Un côté occupé est toujours respecté ; l’attaque est abandonnée si le côté se ferme ou si un drapeau jaune sort.
+
+00:00:23.804 --> 00:00:27.752
+Côté : Opposé à la cession, Automatique, Gauche ou Droite ; le côté libre est toujours prioritaire.
+
+00:00:27.752 --> 00:00:31.700
+En course, Automatique choisit selon la position de la voiture devant et le prochain virage.
+
+00:00:31.700 --> 00:00:35.648
+Tentative ratée : en course, l’IA réessaie sur la même voiture après 20 s (45 s au plus) ; hors course, 45 s, puis 3 min, puis 10 min.
+
+00:00:35.648 --> 00:00:40.100
+En course, l’attente est de 180 s au plus et la paire est rejugée si l’écart se referme à 25 km/h ou plus.
+
+00:00:40.604 --> 00:00:44.552
+Contre un attaquant à moins de 12 m, une IA peut couvrir sa ligne une fois par attaquant et par tour.
+
+00:00:44.552 --> 00:00:48.500
+Un seul mouvement, d’au plus 0,35 de la demi-largeur, au moins 8 s entre deux défenses.
+
+00:00:48.500 --> 00:00:52.448
+Jamais contre une voiture qui la double d’un tour ou d’une classe plus rapide, jamais au freinage.
+
+00:00:52.448 --> 00:00:56.900
+La défense cesse dès que les voitures se chevauchent ; jamais de mouvement vers une voiture à côté.
+
+00:00:57.404 --> 00:01:01.352
+Au-delà de 150 km/h derrière une voiture, l’IA baisse sa prudence après 1 s pour profiter de l’aspiration.
+
+00:01:01.352 --> 00:01:05.300
+Recherche d’aspiration : elle se place derrière, reste dans le sillage et déboîte assez tard pour arriver à côté avant le freinage.
+
+00:01:05.300 --> 00:01:09.248
+Casser l’aspiration (course) : la voiture devant fait un seul écart pour s’éloigner d’un rival direct, et revient avant le freinage.
+
+00:01:09.248 --> 00:01:13.700
+Air sale : en virage, dans le sillage, l’IA lève un peu le pied et sa ligne devient de petites corrections.
+
+00:01:14.204 --> 00:01:18.152
+Deux voitures côte à côte à l’entrée d’un virage : celle dont le nez est devant de plus de 2,2 m a la priorité.
+
+00:01:18.152 --> 00:01:22.100
+L’IA dont le nez est derrière abandonne son attaque ou sa défense et lève doucement le pied.
+
+00:01:22.100 --> 00:01:26.048
+Elle ne va jamais vers l’autre voiture et ne réattaque pas pendant 1,5 s.
+
+00:01:26.048 --> 00:01:30.500
+La décision se prend dans la première seconde du virage : un dépassement déjà à côté n’est pas coupé.
+
+00:01:31.004 --> 00:01:34.952
+Aide au dépassement : quand l’attaquant est à côté avec de la place, le défenseur tient sa ligne.
+
+00:01:34.952 --> 00:01:38.900
+Poussée d’attaque : à moins d’1 s, l’IA pousse en ligne droite et au freinage (+3 %, 10 s au plus).
+
+00:01:38.900 --> 00:01:42.848
+Pas d’hésitation : une voiture à moins d’1 s avec de la place est attaquée après 0,2 s.
+
+00:01:42.848 --> 00:01:47.300
+Urgence des derniers tours : face à un rival direct, l’agressivité monte par paliers dans les 3 derniers tours.
+
+00:01:47.804 --> 00:01:51.752
+Une IA sur le point d’être prise d’un tour s’écarte pour laisser passer la voiture qui la double (vous ou une IA).
+
+00:01:51.752 --> 00:01:55.700
+Perte d’allure limitée : 8 % fixes ; côté automatique, à gauche ou à droite.
+
+00:01:55.700 --> 00:01:59.648
+Si vous êtes à moins de 40 m derrière, le bleu reste agité même sans être plus rapide : elle garde sa ligne en virage et s’écarte en sortie.
+
+00:01:59.648 --> 00:02:04.100
+Un bleu ne concerne qu’une voiture d’un tour de retard ; une voiture du même tour est simplement dépassée.
+
+00:02:04.604 --> 00:02:08.552
+Les IA sont réparties en classes par allure : une nouvelle classe s’ouvre à 8 % d’écart, quatre au plus.
+
+00:02:08.552 --> 00:02:12.500
+Une classe plus lente cède à une plus rapide, qui la dépasse plus facilement et a un bleu de plus longue portée.
+
+00:02:12.500 --> 00:02:16.448
+Les motifs de classes (par ex. lmp1:1,lmp3:2,gt3:3) priment sur le découpage automatique.
+
+00:02:16.448 --> 00:02:20.900
+Règles Endurance : la classe lente tient une ligne prévisible ; c’est à la plus rapide de dépasser proprement.

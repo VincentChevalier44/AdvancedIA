@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 9 — Neutralisations et drapeau rouge
+
+00:00:07.004 --> 00:00:10.952
+Une voiture arrêtée sur la piste plus de 15 s est un incident majeur.
+
+00:00:10.952 --> 00:00:14.900
+Il déclenche la neutralisation du jeu de règles : zone jaune locale, FCY, VSC ou voiture de sécurité.
+
+00:00:14.900 --> 00:00:18.848
+Si l’incident s’aggrave (3 voitures arrêtées sur la trajectoire, ou une voiture arrêtée longtemps), la voiture de sécurité remplace la neutralisation.
+
+00:00:18.848 --> 00:00:23.300
+Le drapeau rouge (3 voitures, piste bloquée) reste prioritaire ; une neutralisation dure au moins 30 s.
+
+00:00:23.804 --> 00:00:27.752
+FCY : tout le circuit roule au delta FCY, sans dépassement.
+
+00:00:27.752 --> 00:00:31.700
+VSC : tout le circuit roule au delta VSC ; la fin est annoncée 12 s avant le vert (FIN DE VSC).
+
+00:00:31.700 --> 00:00:35.648
+Après une FCY ou une VSC, la course reprend aussitôt, sans attente du DRS.
+
+00:00:35.648 --> 00:00:40.100
+Le bandeau et les messages annoncent chaque phase.
+
+00:00:40.604 --> 00:00:44.552
+Appel : le peloton passe au delta FCY (jamais au-dessus de 90 km/h) pendant que la voiture reste 10 s au stand.
+
+00:00:44.552 --> 00:00:48.500
+Libérée à son stand, elle descend la voie des stands et rejoint la piste seule, juste devant le leader.
+
+00:00:48.500 --> 00:00:52.448
+Sinon, elle est posée sur la piste via CSP, 200 m devant le leader, toujours hors de votre vue.
+
+00:00:52.448 --> 00:00:56.900
+Elle doit être sur la grille : ajoutez son modèle (par défaut ferrari_458_s3) dans Content Manager.
+
+00:00:57.404 --> 00:01:01.352
+Elle roule à son allure, sans plafond, et attend que la file soit formée.
+
+00:01:01.352 --> 00:01:05.300
+Personne ne la dépasse : une IA qui passe quand même doit rendre la place et est sanctionnée.
+
+00:01:05.300 --> 00:01:09.248
+Les voitures rejoignent la file à leur allure −10 %, puis roulent en file indienne sans dépasser.
+
+00:01:09.248 --> 00:01:13.700
+Incident dégagé, 60 s écoulées et peloton regroupé : « Elle rentre ce tour · restez en file ».
+
+00:01:14.204 --> 00:01:18.152
+File formée, à au moins 3 tours de la fin : les voitures prises d’un tour peuvent se dédoubler, une à la fois, nommément.
+
+00:01:18.152 --> 00:01:22.100
+La voiture de sécurité rentre alors à la fin du tour suivant ; jamais en course multi-classe.
+
+00:01:22.100 --> 00:01:26.048
+Dernier tour sous voiture de sécurité : elle rentre à la fin du tour, sans drapeau vert, arrivée dans l’ordre de la file.
+
+00:01:26.048 --> 00:01:30.500
+Au vert : pas de dépassement avant la ligne pour la file ; une voiture ailleurs sur la piste peut attaquer aussitôt.
+
+00:01:31.004 --> 00:01:34.952
+Course : au moins 3 voitures arrêtées 10 s à cause d’un incident, sans passage de 2,5 m ; ou un carambolage : 5 voitures immobilisées au moins 10 s dans les mêmes 200 m.
+
+00:01:34.952 --> 00:01:38.900
+Toutes les IA rentrent à leur stand au delta drapeau rouge (+60 %), sans dépasser ; vous aussi.
+
+00:01:38.900 --> 00:01:42.848
+L’ordre est figé au moment du drapeau rouge, vous compris.
+
+00:01:42.848 --> 00:01:47.300
+Les voitures arrêtées sont dépannées, puis la relance vient quand la piste est dégagée ; sinon, elle a lieu quand même et un départ arrêté devient lancé.
+
+00:01:47.804 --> 00:01:51.752
+La voiture de sécurité sort la première ; les voitures la suivent une par une, dans l’ordre figé.
+
+00:01:51.752 --> 00:01:55.700
+Départ lancé (RS) derrière la voiture de sécurité : règles de base, GT, Endurance.
+
+00:01:55.700 --> 00:01:59.648
+Départ arrêté (SS) depuis la grille : F1 2025 et F1 2026 ; chaque voiture rejoint sa case, cinq feux puis extinction.
+
+00:01:59.648 --> 00:02:04.100
+Reprendre sa place classée n’est pas un dépassement ; le DRS reste coupé un tour.

@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 10 — Règles, pénalités et sanctions
+
+00:00:07.004 --> 00:00:10.952
+Règles de base, F1 2025, F1 2026, GT et Endurance, appliqués ensemble à Essais, Qualifications et Course.
+
+00:00:10.952 --> 00:00:14.900
+Journée circuit et Hotlap ne sont jamais modifiés par un jeu de règles.
+
+00:00:14.900 --> 00:00:18.848
+Deux interrupteurs indépendants : arrêt obligatoire en course et voiture de sécurité.
+
+00:00:18.848 --> 00:00:23.300
+Le même choix existe en un clic sur l’ACCUEIL ; il est verrouillé pendant une course.
+
+00:00:23.804 --> 00:00:27.752
+Partout : pas de changement de direction au freinage, une défense par ligne droite, réparations à chaque arrêt.
+
+00:00:27.752 --> 00:00:31.700
+F1 : arrêt obligatoire avec deux gommes sèches différentes (entre 20 et 95 % de la course), carburant de course dès le départ.
+
+00:00:31.700 --> 00:00:35.648
+GT : FCY, stands ouverts, arrêt entre 25 et 35 min d’une course d’une heure, BoP émulée et grades Pro-Am.
+
+00:00:35.648 --> 00:00:40.100
+Endurance : Slow Zone à 80 km/h, relais de 50 min au plus, classe lente à la ligne prévisible.
+
+00:00:40.604 --> 00:00:44.552
+Delta négatif : un mini-secteur franchi sous −0,50 s.
+
+00:00:44.552 --> 00:00:48.500
+Dépassement sous drapeau : en zone jaune ou 150 m avant, sous neutralisation ou drapeau rouge.
+
+00:00:48.500 --> 00:00:52.448
+Un dépassement fait dans les 10 s du drapeau est pardonné si vous rendez la place.
+
+00:00:52.448 --> 00:00:56.900
+Sanction : coupure des gaz native d’AC (5 s) ; au-delà de 5 infractions, drapeau noir en course.
+
+00:00:57.404 --> 00:01:01.352
+AC ne peut pas sanctionner une IA : tout est appliqué par l’app, et les pénalités de temps vont au classement corrigé.
+
+00:01:01.352 --> 00:01:05.300
+Limites de piste : trois roues dehors 0,3 s ; avertissements puis pénalité de temps en course, tour invalidé en essais et qualifs.
+
+00:01:05.300 --> 00:01:09.248
+Procédures : faux départ, excès de vitesse dans les stands, ligne de sortie franchie : drive-through (défaut), stop-and-go ou pénalité de temps.
+
+00:01:09.248 --> 00:01:13.700
+Drapeau noir : contresens, pénalité ignorée ou trop de pénalités ; l’IA est ramenée et garée à son stand.
+
+00:01:14.204 --> 00:01:18.152
+En virage, la voiture dont le nez est derrière est fautive.
+
+00:01:18.152 --> 00:01:22.100
+En ligne droite : celle qui percute par l’arrière, ou celle qui se rabat sur l’autre.
+
+00:01:22.100 --> 00:01:26.048
+Doute (départ, carambolage, frottement léger, nez à nez, neutralisation) : incident de course, personne n’est pénalisé.
+
+00:01:26.048 --> 00:01:30.500
+Jugé 6 s après le contact : grave si l’autre part en tête-à-queue, sort ou perd deux places.
+
+00:01:31.004 --> 00:01:34.952
+Pour ceux qui trouvent les pénalités d’AC trop sévères : coupez d’abord les pénalités d’AC dans Content Manager.
+
+00:01:34.952 --> 00:01:38.900
+Mêmes règles que les IA : au moins trois roues dehors 0,3 s, à 40 km/h ou plus.
+
+00:01:38.900 --> 00:01:42.848
+Essais et qualifs : tour invalidé dans l’app, ou simple avertissement.
+
+00:01:42.848 --> 00:01:47.300
+Course : 3 avertissements, puis pénalité de temps (classement corrigé) ou coupure des gaz d’AC.
+
+00:01:47.804 --> 00:01:51.752
+Une fois par course, quand tout le monde a fini, ou 90 s après votre arrivée.
+
+00:01:51.752 --> 00:01:55.700
+Écrit dans Documents/Assetto Corsa/logs/AdvancedIA-race.csv ; les cinq derniers rapports sont gardés.
+
+00:01:55.700 --> 00:01:59.648
+Une ligne par voiture, dans l’ordre corrigé : avertissements, pénalités, drive-through, contacts fautifs…
+
+00:01:59.648 --> 00:02:04.100
+Une course interrompue écrit un rapport partiel (complete=0).

@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.500
+Chapitre 2 — La fenêtre, les profils et les préréglages
+
+00:00:07.004 --> 00:00:10.952
+ACCUEIL : session détectée, préréglages intégrés, règles de course, liste « À VÉRIFIER », préréglages personnels.
+
+00:00:10.952 --> 00:00:14.900
+RÉGLAGES : barre latérale en quatre groupes, PILOTAGE, TRAFIC, COURSE ET SÉCURITÉ, AVANCÉ.
+
+00:00:14.900 --> 00:00:18.848
+RÈGLES DE COURSE : interrupteurs, arrêt obligatoire, voiture de sécurité et jeux de règles de championnat.
+
+00:00:18.848 --> 00:00:23.300
+DIAGNOSTIC : mises à jour, calibration, appels de phares, zones, capacités CSP, tableau des IA, journal.
+
+00:00:23.804 --> 00:00:27.752
+Cinq profils indépendants : Journée circuit, Essais, Qualifications, Course et Hotlap.
+
+00:00:27.752 --> 00:00:31.700
+Avec « Profil automatique », le profil suit la session déclarée dans race.ini par Content Manager.
+
+00:00:31.700 --> 00:00:35.648
+En week-end de course : essais, puis qualifications, puis course : le profil change à chaque session.
+
+00:00:35.648 --> 00:00:40.100
+Cliquer un profil ne fait que l’afficher pour le régler ; sans profil automatique, ce clic le choisit.
+
+00:00:40.604 --> 00:00:44.552
+Chaque profil a 16 sections (Options globales comprises), plus les règles de course dans leur onglet.
+
+00:00:44.552 --> 00:00:48.500
+Une section décochée garde ses valeurs mais ne s’applique plus ; ses réglages restent visibles, grisés.
+
+00:00:48.500 --> 00:00:52.448
+Aucune section cochée : l’app n’envoie aucune commande (« IA natives »).
+
+00:00:52.448 --> 00:00:56.900
+Le compteur montre les réglages modifiés ; un clic droit remet un réglage à sa valeur par défaut.
+
+00:00:57.404 --> 00:01:01.352
+Un clic règle le profil concerné et coche toutes les sections utiles dans cette session.
+
+00:01:01.352 --> 00:01:05.300
+Nordschleife Touristenfahrten et Journée circuit : cession et espacement pour la journée circuit.
+
+00:01:05.300 --> 00:01:09.248
+Essais libres et Qualifications tour lancé : cession, sanctions, tours lancés prioritaires.
+
+00:01:09.248 --> 00:01:13.700
+Course réaliste et Endurance multi-classes : drapeaux bleus, départ, stratégie, sanctions, classes.
+
+00:01:14.204 --> 00:01:18.152
+Activé par défaut : à chaque nouvelle session, son préréglage intégré est appliqué et allumé.
+
+00:01:18.152 --> 00:01:22.100
+Journée circuit → Nordschleife Touristenfahrten sur son circuit, Journée circuit ailleurs ; Essais → Essais libres ; Qualifs → Qualifications tour lancé ; Course → Course réaliste.
+
+00:01:22.100 --> 00:01:26.048
+Vos règles de championnat, vos préférences et vos motifs de classes sont conservés.
+
+00:01:26.048 --> 00:01:30.500
+Vos préréglages gagnent : un profil chargé depuis un préréglage personnel (Perso) n’est jamais remplacé.
+
+00:01:31.004 --> 00:01:34.952
+Tapez un nom puis ENREGISTRER : le profil affiché et les options globales sont sauvegardés.
+
+00:01:34.952 --> 00:01:38.900
+Jusqu’à 16 préréglages, noms de 64 octets au plus ; ils survivent aux mises à jour.
+
+00:01:38.900 --> 00:01:42.848
+EXPORTER écrit vos préréglages et vos cinq profils dans Documents\Assetto Corsa\AdvancedIA\AdvancedIA-presets.ini.
+
+00:01:42.848 --> 00:01:47.300
+IMPORTER relit ce fichier ; rien ne change avant CONFIRMER, chaque valeur est vérifiée.
+
+00:01:47.804 --> 00:01:51.752
+Un réglage : clic droit, retour à la valeur par défaut du profil.
+
+00:01:51.752 --> 00:01:55.700
+Une section : RÉINITIALISER LA SECTION, en haut de la section.
+
+00:01:55.700 --> 00:01:59.648
+Un profil entier : ACCUEIL › RESTAURER <profil>.
+
+00:01:59.648 --> 00:02:04.100
+Tout : remettre d’abord la répartition sur Natif et décocher les deux options CSP, puis, jeu fermé, supprimer Documents/Assetto Corsa/cfg/extension/state/lua/app/AdvancedIA.ini.
