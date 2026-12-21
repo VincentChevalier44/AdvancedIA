@@ -12,7 +12,7 @@ AdvancedIA is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP).
 - **Author:** VincentChevalier44. MIT License.
 - **Support my work:** AdvancedIA is and stays free. If you enjoy it and want to support the time I spend on it, you can do so on Patreon: https://www.patreon.com/cw/WHKRacing. Thank you!
 
-<p align="center"><a href="https://www.patreon.com/cw/WHKRacing" target="_blank"><img src="https://raw.githubusercontent.com/VincentChevalier44/SetupLab/main/assets/WHK-Patreon-02-Pit-Crew-EN-Grand.png" alt="Patreon WHK Racing" width="50%"></a></p>
+<p align="center"><a href="https://www.patreon.com/cw/WHKRacing" target="_blank"><img src="docs/patreon-support.png" alt="Support WHK Racing on Patreon" width="70%"></a></p>
 
 ## Contents
 
