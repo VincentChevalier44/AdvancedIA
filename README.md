@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/banner.jpg" width="100%" alt="AdvancedIA, more human, more racing: smarter opponents, more immersive offline racing. Human-like AI, overtaking and defence, flags and Safety Car, pit and weather strategy."></p>
+<p align="center"><img src="docs/banner.gif" width="100%" alt="AdvancedIA, more human, more racing: smarter opponents, more immersive offline racing. Human-like AI, overtaking and defence, flags and Safety Car, pit and weather strategy."></p>
 
 # AdvancedIA
 
@@ -2302,7 +2302,7 @@ sounds/                 delta-beep.wav, drs-available-beep.wav
 tracks/                 optional per-track zone files (<trackId>.lua); none shipped
 tests/                  offline test bench (Python + LuaJIT through lupa); never loaded by the game
 docs/                   CSP API notes, measurements, validation status, settings inventory, changelog archive,
-                        official icon (icon-512.png) and banner (banner.jpg)
+                        official icon (icon-512.png) and banner (banner.gif, still: banner.jpg)
 dist/                   the current release package and its .sha256 (built by tests/package.py)
 ```
 
