@@ -34,7 +34,7 @@ local function lapAtTime(dt,a,lapTime) if not (finite(lapTime) and lapTime>0) th
 -- instants en millisecondes.
 local function lapAt(target,a,ctx)
  if not finite(target) or target<0 then return -1 end
- if ctx.lapRace then return lapAtLeader(math.ceil(target*ctx.laps-1e-9),a,ctx.lead) end
+ if ctx.lapRace and not ctx.csp then return lapAtLeader(math.ceil(target*ctx.laps-1e-9),a,ctx.lead) end
  if ctx.csp then return lapAtTime((target-ctx.position)/1000,a,ctx.lapTime) end
  if ctx.duration>0 then return lapAtTime((target-ctx.position)*ctx.duration,a,ctx.lapTime) end
  return -1
@@ -44,7 +44,7 @@ local function lastLapAt(target,a,ctx)
  if not finite(target) or target<0 then return -1 end
  -- Course aux tours : ouverte tant que L/laps <= target (dernier L entier) ; le tour en cours de la voiture quand le
  -- meneur boucle ce L-ième tour se termine avant que le meneur boucle le suivant.
- if ctx.lapRace then return lapAtLeader(floor(target*ctx.laps+1e-9),a,ctx.lead) end
+ if ctx.lapRace and not ctx.csp then return lapAtLeader(floor(target*ctx.laps+1e-9),a,ctx.lead) end
  local n=lapAt(target,a,ctx)
  return n>0 and n-1 or -1
 end
@@ -108,7 +108,7 @@ function M.publish(b,out,e,frame)
      if applies then v3=max(0,mand-v2) end
      local current=(a.lap or 0)+1
      -- Arrêt obligatoire encore dû : point d'appel retenu par src/pits.lua (jamais avant le tour en cours).
-     if ai and v3>0 and finite(pc.mandAt) and pc.mandAt>=0 then local n=lapAt(pc.mandAt,a,ctx); if n>0 then v4=max(n,current) end end
+     if ai and v3>0 and finite(pc.mandAt) and pc.mandAt>=0 then local n=lapAt(pc.mandAt,a,ctx); if n>0 and (total<=0 or max(n,current)<=total) then v4=max(n,current) end end
      -- Prochain arrêt : appel en cours (tour en cours), arrêt prévu par la stratégie (appelé au tour qui suit nextLap
      -- tours bouclés), arrêt obligatoire.
      local stop=-1
@@ -125,7 +125,7 @@ function M.publish(b,out,e,frame)
      -- Tours du relais visé (src/strategy.lua, remis à 0 quand il n'y en a pas).
      if ai and (cmd.stratLaps or 0)>0 then v7=floor(cmd.stratLaps) end
      local from,to=-1,-1
-     if applies then from=lapAt(pits.open,a,ctx); to=lastLapAt(pits.close,a,ctx); if from<0 or to<0 then from,to=-1,-1 end end
+     if applies then from=lapAt(pits.open,a,ctx); to=lastLapAt(pits.close,a,ctx); if from<1 and to>=1 then from=1 end; if from<1 or to<from or total>0 and from>total then from,to=-1,-1 elseif total>0 then to=min(to,total) end end
      v8=from
      if c.valid~=v1 then c.valid=v1; write=true end
      if c.windowStops~=v2 then c.windowStops=v2; write=true end

@@ -21,13 +21,19 @@ end
 -- (live.critical) ; 2.0.6 l (relecture, tour 6, Q ; décision du pilote du 24 novembre) : une IA en pneus secs sous
 -- forte pluie est appelée en plus des K.wxPitWave (jamais retenue ni comptée dans la vague) ; une IA appelée garde sa place jusqu'à la voie des stands, K.wxCallMax s au plus (relecture : une IA
 -- qui ne rentre pas libère sa place et repasse derrière les autres pendant le même temps).
+-- 2.2.0 (décision du pilote du 22 déc.) : l'appel dure au moins K.wxCallLaps tour : K.wxCallMax (180 s) est plus court qu'un
+-- tour de la Nordschleife, l'appel expirait avant les stands. Tour : le meilleur de la voiture, sinon la longueur du circuit.
+local function callTime(a,length)
+ local lap=a.bestLap or 0; if lap<K.fuelLapTimeMin then lap=(length or 0)/K.wxCallSpeed end
+ return math.max(K.wxCallMax,K.wxCallLaps*lap)
+end
 local function stagger(live,frame,commands,now)
  local busy=0
  for i=1,frame.count do
   if not commands[i].weatherPit then live.called[i]=false; live.calledAt[i]=nil
   elseif live.critical[i] then live.called[i]=true
   elseif live.called[i] and not frame.cars[i].pit then
-   if now-(live.calledAt[i] or now)>=K.wxCallMax then live.called[i]=false; live.calledAt[i]=nil; live.skipUntil[i]=now+K.wxCallMax
+   if now-(live.calledAt[i] or now)>=callTime(frame.cars[i],frame.length) then live.called[i]=false; live.calledAt[i]=nil; live.skipUntil[i]=now+K.wxCallMax
    else busy=busy+1 end
   end
  end

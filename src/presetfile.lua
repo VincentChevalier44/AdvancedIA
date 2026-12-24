@@ -53,7 +53,7 @@ function M.build(profiles,g,presets)
  local nProfiles,nPresets=0,0
  for _,profile in ipairs(C.profiles) do
   if profiles[profile] then
-   local fields=Presets.encode({name='profile '..profile,profile=profile,p=profiles[profile],g=g})
+   local fields=Presets.encode({name='profile '..profile,profile=profile,p=profiles[profile],g=g,manual=Presets.manualText(profile,g)})
    for _,key in ipairs(Presets.globalKeys) do fields['g_'..key]=nil end
    section(out,'profile.'..profile,fields); nProfiles=nProfiles+1
   end
@@ -104,7 +104,7 @@ end
 local function store(fields,g)
  local profile=fields.profile
  local defaults=C.defaults((profile=='J' or profile=='P' or profile=='Q' or profile=='C' or profile=='H') and profile or 'J')
- local out={name=fields.name,profile=profile,schemaVersion=tonumber(fields.schemaVersion),revision=tonumber(fields.revision)}
+ local out={name=fields.name,profile=profile,schemaVersion=tonumber(fields.schemaVersion),revision=tonumber(fields.revision),mandatoryManual=fields.mandatoryManual}
  for key,default in pairs(defaults) do
   local raw=fields['p_'..key]; if raw~=nil then out['p_'..key]=typed(raw,default) end
  end
@@ -112,7 +112,9 @@ local function store(fields,g)
   local raw=fields['g_'..key]
   if excluded[key] or raw==nil then out['g_'..key]=g[key] else out['g_'..key]=typed(raw,C.globalDefaults[key]) end
  end
- return out
+ -- Réglages plus récents que la version du fichier : valeur par défaut, jamais comptés « hors plage ».
+ local absent=0; for key in pairs(defaults) do if C.schemaKey(key) and fields['p_'..key]==nil then absent=absent+1 end end
+ return out,absent
 end
 -- Import préparé, rien n'est changé : profils validés, options globales, préréglages relus ; valeurs corrigées et
 -- préréglages ignorés comptés. nil et la raison si le fichier ne contient rien d'utilisable.
@@ -122,8 +124,9 @@ function M.prepare(doc,g)
   local fields=doc.sections['profile.'..profile]
   if fields then
    fields.profile=profile; fields.name=fields.name or ('profile '..profile)
-   local ok,entry,errors=pcall(Presets.decode,store(fields,g))
-   if ok and entry and entry.profile==profile then staged.profiles[profile]=entry.p; staged.nProfiles=staged.nProfiles+1; staged.corrected=staged.corrected+errors
+   local raw,absent=store(fields,g)
+   local ok,entry,errors=pcall(Presets.decode,raw)
+   if ok and entry and entry.profile==profile then staged.profiles[profile]=entry.p; if profile=='C' then staged.manual=Presets.manualValue(entry.manual) end; staged.nProfiles=staged.nProfiles+1; staged.corrected=staged.corrected+math.max(0,errors-absent)
    else staged.skipped=staged.skipped+1 end
   end
  end
@@ -141,22 +144,49 @@ function M.prepare(doc,g)
   -- être relues (avant : chacune décodée et validée, puis ignorée).
   if name:match('^preset%.%d+$') and #staged.presets>=K.maxPresets then staged.skipped=staged.skipped+1
   elseif name:match('^preset%.%d+$') then
-   local ok,entry,errors=pcall(Presets.decode,store(doc.sections[name],g))
-   if ok and entry and #staged.presets<K.maxPresets then staged.presets[#staged.presets+1]=entry; staged.corrected=staged.corrected+errors
+   local raw,absent=store(doc.sections[name],g)
+   local ok,entry,errors=pcall(Presets.decode,raw)
+   if ok and entry and #staged.presets<K.maxPresets then staged.presets[#staged.presets+1]=entry; staged.corrected=staged.corrected+math.max(0,errors-absent)
    else staged.skipped=staged.skipped+1 end
   end
  end
  if staged.nProfiles==0 and not staged.globals and #staged.presets==0 then return nil,'empty' end
  return staged
 end
+-- Marque d'un profil importé : préréglage intégré reconnu (comme la tuile de l'accueil), sinon « Perso ». 2.2.0 (relecture
+-- du 22 déc.) : sans marque, le préréglage de la session effaçait les réglages importés à la première image de la séance.
+local bare={}
+local function markImported(g,profile,p)
+ local mark=C.mark(g,profile)
+ if mark~=C.personalMark and C.recommended[profile] then
+  local own=Presets.signature(profile,p,bare,nil,C.presetMatchSkip)
+  -- Journée circuit : préréglage du circuit de l'auteur du fichier (Circuit ou Nordschleife), l'app choisit ensuite le bon.
+  for _,name in ipairs(profile=='J' and {'Circuit','Nordschleife',mark} or {mark~='' and mark or C.recommended[profile]}) do
+   local builtin=name~='' and C.preset(name,profile,{})
+   if builtin and Presets.signature(profile,builtin,bare,nil,C.presetMatchSkip)==own then
+    -- Autre préréglage choisi avant par le joueur : le préréglage importé prend sa place (journée circuit : l'app choisit
+    -- entre Circuit et Nordschleife). Le départ de la course n'entre pas dans la comparaison : gardé comme son réglage.
+    C.clearRetouches(g,profile); if mark~='' and not (profile=='J' and (mark=='Circuit' or mark=='Nordschleife')) then C.setMark(g,profile,name) end
+    if p.raceStart~=builtin.raceStart then C.retouch(g,profile,'raceStart') end
+    return
+   end
+  end
+ end
+ C.clearRetouches(g,profile); C.setMark(g,profile,C.personalMark)
+end
 -- Import appliqué (après confirmation) : réglages des profils et options globales, puis préréglages enregistrés (un
 -- nom existant est remplacé ; plus de place : ignoré). Rend le nombre de préréglages enregistrés.
+-- Profil jamais touché par l'auteur du fichier (valeurs d'usine, aucun onglet) : celui du joueur est gardé.
+local function untouched(profile,p) return Presets.signature(profile,p,bare)==Presets.signature(profile,C.validate(profile,C.defaults(profile)),bare) end
 function M.apply(staged,profiles,g,host,save)
  for profile,p in pairs(staged.profiles) do
   local target=profiles[profile]
-  if target then C.validate(profile,p,target); target.configured=true end
+  if target and not untouched(profile,p) then C.validate(profile,p,target); target.configured=true end
  end
  if staged.globals then for key,v in pairs(staged.globals) do g[key]=v end end
+ if staged.manual~=nil and profiles.C and not untouched('C',staged.profiles.C) then g.mandatoryManual=staged.manual end
+ -- Profil jamais réglé chez l'auteur (aucun onglet) : aucune marque, sinon l'app resterait coupée dans cette séance.
+ for profile,p in pairs(staged.profiles) do if profiles[profile] and p.configured and C.anySection(p) then markImported(g,profile,profiles[profile]) end end
  local saved=0
  for _,entry in ipairs(staged.presets) do
   if save(host,entry) then saved=saved+1 else staged.skipped=staged.skipped+1 end

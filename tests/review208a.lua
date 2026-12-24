@@ -79,6 +79,19 @@ tests.LOCK_APP_TOW_208=function()
  -- poussée ; plus tard, même réglage : poussée.
  seen=tow(10,0,{care=false,z=-2000}); assert(last(seen)==0,'lap 1, careful first lap off: no push')
  seen=tow(10,0,{care=false}); assert(last(seen)>0,'later lap, careful first lap off: push')
+ -- 2.2.0 (décision du pilote du 22 décembre, questionnaire) : au premier tour aussi, une fois le premier virage passé.
+ do -- Course du 22 décembre à 16 h : virage pas encore appris au premier tour, freinage annoncé à 1 100 m : lu sur le tracé.
+  local Snapshot=require('src/snapshot'); local real=Snapshot.turnInfo; local shape
+  Snapshot.turnInfo=function() return shape() end
+  local function first() return last((tow(10,0,{care=false,z=-2000,each=function(e2) e2.states[3].towCornered=true end}))) end
+  local fine,why=pcall(function()
+   shape=function() return 0,nil,0,nil,0 end; assert(first()>0,'lap 1 after the first corner, straight ahead: push')
+   assert(last((tow(10,0,{care=false,z=-2000})))==0,'lap 1, clear straight ahead but first corner not passed yet: no push')
+   shape=function() return 1,190,1.2,180,0 end; assert(first()==0,'lap 1, corner 180 m ahead, not learned yet: no push')
+   shape=function() return 1,190,0.1,180,0 end; assert(first()>0,'lap 1, slight bend: push')
+   shape=function() return 0,nil,0 end; assert(first()==0,'lap 1, unreadable track: no push')
+  end); Snapshot.turnInfo=real; assert(fine,why)
+ end
  seen=tow(10,0,{player=true}); assert(last(seen)==0,'behind the player: no push (pilot decision)')
  seen=tow(10,0,{safetyCar=true}); assert(last(seen)==0,'behind the Safety Car: no push')
  seen=tow(10,0,{leadBrake=function() return 0.6 end}); assert(last(seen)==0,'car ahead braking: no push')

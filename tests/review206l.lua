@@ -126,10 +126,11 @@ tests.LOCK_FIRSTLAP_NO_LAUNCH_POINT_206=function()
  assert(r.c2np>=250/3.6*K.overlapYieldBrakeLead,'lap 2: next braking point beyond 2 s on the stretch ('..string.format('%.0f',r.c2np)..' m)')
  assert(r.c2cau<=0.9,'lap 2: no C2 closure on the stretch before the launch spot ('..string.format('%.2f',r.c2cau)..')')
  -- Interrupteur coupé : la règle d'avant (points fantômes appris, C2 fermée), et les vrais freinages aux mêmes endroits.
- local was=K.firstLapLaunchReal
- K.firstLapLaunchReal=false
+ -- 2.2.0 : témoin joué sans la règle « à fond jusqu'au freinage » (K.flatLate, demande du pilote du 23 décembre 2026), qui a ses propres verrous.
+ local was,late=K.firstLapLaunchReal,K.flatLate
+ K.firstLapLaunchReal=false; K.flatLate=false
  local ok,o=pcall(scene)
- K.firstLapLaunchReal=was; assert(ok,o)
+ K.firstLapLaunchReal=was; K.flatLate=late; assert(ok,o)
  assert(o.afterLight==1 and near(o.points[1],o.launchSpline) and has(o.points,o.light2Spline) and count(o.e,LINE)==0,'switch off: phantoms learnt as before, no line')
  assert(has(o.points,r.cornerSpline) and has(o.points2,r.chicaneSpline) and near(o.cornerSpline,r.cornerSpline),'same corner and chicane splines as the rule before')
  assert(o.c2cau>1.0,'switch off: C2 closed before the phantom as before ('..string.format('%.2f',o.c2cau)..')')
@@ -164,5 +165,15 @@ tests.LOCK_FIRSTLAP_NO_LAUNCH_POINT_206=function()
   if kind[3] then assert(learnt==1 and g.fl.count==1 and count(g,'freinage leger au lancement')==0,kind[1]..(kind[2] and ' (forced)' or '')..': learnt as before')
   else assert(learnt==1 and g.fl.count==0 and count(g,'premier tour: freinage leger au lancement ignore, Driver_2 a ')==1,kind[1]..': standing launch, braking at a held speed: point removed at the release, one line') end
  end
+end
+-- Accord du pilote du 24 décembre 2026 (questionnaire) : la même décision du 29 novembre, vérifiée avec la règle « à fond jusqu'au point de freinage »
+-- (K.flatLate) en service : aucun point laissé par un frein léger du lancement, vrais virages appris ; règle du lancement coupée : le point fantôme revient.
+tests.LOCK_NO_LAUNCH_POINT_WHILE_FLAT_OUT_220W=function()
+ assert(K.flatLate==true,'flat-out rule on by default')
+ local r=scene()
+ assert(K.flatLate==true and r.afterLight==0 and r.linesLight==1 and r.afterLight2==0,'flat-out rule on: a light brake of the launch leaves no braking point ('..r.afterLight..', '..r.afterLight2..')')
+ assert(r.cornerAtOnset==1 and near(r.points[1],r.cornerSpline) and near(r.points2[2],r.chicaneSpline),'flat-out rule on: real corners learnt at their onset')
+ local was=K.firstLapLaunchReal; K.firstLapLaunchReal=false; local ok,o=pcall(scene); K.firstLapLaunchReal=was; assert(ok,o)
+ assert(o.afterLight==1 and near(o.points[1],o.launchSpline),'launch rule off: the phantom point is back, so this check really sees it')
 end
 return tests

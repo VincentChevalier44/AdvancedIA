@@ -296,12 +296,16 @@ return function(source)
  end)
  check('plafond natif et grip soumis à la section globale explicite',function()
   HOST=H.create(false); assert(loadstring(source))()
+  -- 2.2.0 (demande du pilote du 23 décembre 2026 : une IA à 110 % « au top ») : l'option historique jugée seule, adhérence propre au 110 % coupée ici.
+  local KT=require('src/config').K; local topGrip=KT.topGrip; KT.topGrip=0
   local e=HUMANAI.engine; e.profiles.J.section_general=true; E.changed(e); H.tick(HOST,5)
   assert(not HUMANAI.host.caps.native110 and HOST.extraGrip==0)
   e.g.useGripBoost=true; e.g.levelMode='grip'; e.p.levelPct=110; e.p.paceSpreadPct=0; e.p.paceDriftPct=0
   E.changed(e); H.tick(HOST,5); assert(HOST.extraGrip==0)
   e.p.section_globals=true; E.changed(e); H.tick(HOST,5); assert(math.abs(HOST.extraGrip-1.248)<0.002)
   e.p.section_globals=false; E.changed(e); H.tick(HOST,1); assert(math.abs(HOST.extraGrip-1.2)<1e-9)
+  KT.topGrip=topGrip; E.changed(e); H.tick(HOST,5); assert(math.abs(HOST.extraGrip-1.2*(1+topGrip))<0.002,'110 %: its own grip, option or not ('..tostring(HOST.extraGrip)..')')
+  e.p.levelPct=100; E.changed(e); H.tick(HOST,5); assert(math.abs(HOST.extraGrip-1.2)<0.002,'100 %: normal grip')
  end)
  -- 2.1.0 (décision du pilote du 15 décembre : « vrai mode 3 + sonde ») : IA armée d'une voiture à quatre modes MGU-K :
  -- mode 3 écrit, mode d'avant rendu à la fin du tour armé et à l'extinction ; sonde au journal (mode relu, batterie).
@@ -471,7 +475,7 @@ return function(source)
      assert(not drawn('set_'..s.key),profile..': '..s.key..' never shown')
     elseif C.uiHidden(profile,s.key) then
      HUMANAI.engine.p['section_'..s.group]=true; section(s.group,s.key); redraw()
-     local note=(C.penaltyKeys[s.key] or C.sanctionKeys[s.key] and C.solo(profile)) and L.penaltiesTrackDay or (C.raceKeys[s.key] or C.sanctionRaceKeys[s.key] or C.raceOnlyKeys[s.key] or C.startUiKeys[s.key]) and L.raceOnlySetting or C.spawnKeys[s.key] and (C.hidden(profile,'spawnMode') and L.spawnNotAvailable or L.floodNotAvailable) or (s.key=='qualiTraffic' or s.key=='qualiRuns') and L.qualiOnlySetting or C.sanctionPracticeKeys[s.key] and L.qualiOnlySetting or s.key=='qualiCoolLaps' and (C.hidden(profile,'qualiTraffic') and L.qualiOnlySetting or L.qualifyingOnlySetting) or s.key=='damagePit' and L.damagePitTrackDay or C.trackDayOnlyKeys[s.key] and L.trackDayOnlySetting or C.notRaceKeys[s.key] and L.notInRaceSetting or L.enduranceNotAvailable; local shown=false
+     local note=(C.penaltyKeys[s.key] or C.sanctionKeys[s.key] and C.solo(profile)) and L.penaltiesTrackDay or (C.raceKeys[s.key] or C.sanctionRaceKeys[s.key] or C.raceOnlyKeys[s.key] or C.startUiKeys[s.key]) and L.raceOnlySetting or C.spawnKeys[s.key] and (C.hidden(profile,'spawnMode') and L.spawnNotAvailable or L.floodNotAvailable) or (s.key=='qualiTraffic' or s.key=='qualiRuns') and L.qualiOnlySetting or s.key=='qualiFormat' and L.qualifyingOnlySetting or C.sanctionPracticeKeys[s.key] and L.qualiOnlySetting or s.key=='qualiCoolLaps' and (C.hidden(profile,'qualiTraffic') and L.qualiOnlySetting or L.qualifyingOnlySetting) or s.key=='damagePit' and L.damagePitTrackDay or C.trackDayOnlyKeys[s.key] and L.trackDayOnlySetting or C.notRaceKeys[s.key] and L.notInRaceSetting or L.enduranceNotAvailable; local shown=false
      for _,t in ipairs(HOST.drawnTexts) do if #t>15 and note:find(t,1,true)==1 then shown=true end end
      assert(shown and not drawn('set_'..s.key),profile..': '..s.key..' hidden')
      assert(C.validate(profile,HUMANAI.engine.p)[s.key]==s.defaults[profile],profile..': '..s.key..' back to its default')
@@ -1206,7 +1210,7 @@ return function(source)
   HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3
   assert(loadstring(source))()
   local e=HUMANAI.engine; course161(e.profiles.C); e.profiles.C.rulesDrsLaps=0; E.changed(e); H.tick(HOST,1)
-  HOST.cars[0].drsPresent=true; HOST.cars[0].drsAvailable=true; H.tick(HOST,0.5)
+  HOST.cars[0].lapCount=5; H.tick(HOST,10); HOST.cars[0].drsPresent=true; HOST.cars[0].drsAvailable=true; H.tick(HOST,0.5)
   assert(HOST.played==1 and HOST.sounds[1]=='apps/lua/AdvancedIA/sounds/drs-available-beep.wav','beep played from the app folder')
   assert(HOST.beepInterior==1 and HOST.beepVolume==2 and HOST.beepChannel=='main','full level in the cockpit view (CSP default 25 %), main channel')
   HOST.transparent={}; script.HUMANAI__HUD(); assert(e.panel.kind=='drs' and HOST.transparent.AdvancedIA_overlay,'DRS shown on the overlay')
@@ -1681,11 +1685,11 @@ return function(source)
   go('home'); press('profile_C'); go('rules'); redraw()
   assert(lit('rules_base') and drawn('rules_F1') and drawn('rules_GT') and drawn('rules_Endurance') and not drawn('rules_F1_2026'),'categories first, no season outside F1')
   press('rules_F1'); redraw()
-  assert(C.ruleCategory('C',e.profiles.C)=='F1' and lit('rules_F1') and lit('rules_F1_2015') and drawn('rules_F1_2026') and drawn('rules_F1_1950'),'F1: eras offered, 2015-2025 first')
+  assert(C.ruleCategory('C',e.profiles.C)=='F1' and lit('rules_F1') and lit('rules_F1_2025') and drawn('rules_F1_2026') and drawn('rules_F1_2015') and drawn('rules_F1_1950'),'F1: seasons offered, 2025 first (2.2.0: 2015 is its own season)')
   press('rules_F1_2027'); redraw()
   assert(C.ruleCategory('C',e.profiles.C)=='F1_2027' and lit('rules_F1_2027') and not lit('rules_F1_2026') and e.profiles.C.overtakeMode and e.profiles.C.overtakeModeBoostPct==3,'2027: as 2026, Overtake Mode +3 %')
   press('rules_F1_2026'); redraw()
-  assert(C.ruleCategory('C',e.profiles.C)=='F1_2026' and C.ruleCategory('P',e.profiles.P)=='F1_2026' and lit('rules_F1') and lit('rules_F1_2026') and not lit('rules_F1_2015'),'2026 season applied')
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2026' and C.ruleCategory('P',e.profiles.P)=='F1_2026' and lit('rules_F1') and lit('rules_F1_2026') and not lit('rules_F1_2025'),'2026 season applied')
   press('rules_F1_1950'); redraw()
   assert(C.ruleCategory('C',e.profiles.C)=='F1_1950' and lit('rules_F1_1950') and e.profiles.C.safetyCarEscalation==false and e.profiles.C.aiDrs==false and e.profiles.C.neutralization=='local' and e.profiles.C.mandatoryStops==0,'1950-1981 era: no SC, no DRS, no stop')
   -- Relecture du 14 déc. (constat majeur) : jamais d'arrêt imposé par la distance dans une époque sans arrêt.
@@ -1695,12 +1699,17 @@ return function(source)
   assert(C.ruleCategory('C',e.profiles.C)=='F1_1993' and not byDistance().mandatoryByDistance and byDistance().mandatoryStops==0,'1993-2006 era: no stop from the distance')
   press('mandatory_stop'); redraw()
   assert(e.g.mandatoryManual and byDistance().mandatoryStops==1 and C.ruleCategory('C',e.profiles.C,C.switchKeys)=='F1_1993','switch still wins in an era')
-  press('rules_F1_2015'); redraw()
-  assert(byDistance().mandatoryByDistance and not e.g.mandatoryManual,'2015-2025: the distance decides again')
+  -- 2.2.0 (règles FIA, décision du pilote du 21 déc.) : en F1 2025, le règlement décide de nouveau (arrêt sur toute course
+  -- sèche, jamais selon la distance) ; l'interrupteur réglé à la main est oublié.
+  press('rules_F1_2025'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1' and not byDistance().mandatoryByDistance and byDistance().mandatoryStops==1 and not e.g.mandatoryManual,'2025: the rule set decides again')
   press('rules_F1_2007'); redraw()
   assert(C.ruleCategory('C',e.profiles.C)=='F1_2007' and lit('rules_F1_2007') and e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange and e.profiles.C.pitFuel=='refuel' and not e.profiles.C.aiDrs,'2007-2009 era: one stop, two compounds, refuelling')
   press('rules_F1_2010'); redraw()
-  assert(C.ruleCategory('C',e.profiles.C)=='F1_2010' and e.profiles.C.neutralization=='sc' and e.profiles.C.rulesDrsLaps==2 and e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange,'2010-2014 era')
+  -- 2.2.0 (saisons de Codex gardées, décision du pilote du 21 déc.) : 2010 seule, sans DRS ; DRS à partir de 2011.
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2010' and e.profiles.C.neutralization=='sc' and e.profiles.C.rulesDrs==false and e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange,'2010 season')
+  press('rules_F1_2011'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1_2011' and e.profiles.C.neutralization=='sc' and e.profiles.C.rulesDrs~=false and e.profiles.C.rulesDrsLaps==2 and e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange,'2011-2014 seasons: DRS')
   press('rules_F1_2026'); redraw()
   press('rules_GT'); redraw()
   assert(C.ruleCategory('C',e.profiles.C)=='GT' and not drawn('rules_F1_2026'),'GT: no season')
@@ -1709,11 +1718,11 @@ return function(source)
   assert(drawnText(W.upper(L.ruleNames.F1_2026)),'applied rule set shown in the card')
   -- Accueil aligné (décision du pilote du 14 déc.) : catégorie puis saison, mêmes jeux de règles.
   go('home'); redraw()
-  assert(lit('homerule_F1') and lit('homerule_F1_2026') and drawn('homerule_F1_2015') and drawn('homerule_F1_2007') and drawn('homerule_GT'),'home: category then season')
-  press('homerule_F1_2015'); redraw()
-  assert(C.ruleCategory('C',e.profiles.C)=='F1' and lit('homerule_F1_2015'),'home: 2015-2025 era applied')
+  assert(lit('homerule_F1') and lit('homerule_F1_2026') and drawn('homerule_F1_2025') and drawn('homerule_F1_2007') and drawn('homerule_GT'),'home: category then season')
+  press('homerule_F1_2025'); redraw()
+  assert(C.ruleCategory('C',e.profiles.C)=='F1' and lit('homerule_F1_2025'),'home: 2025 season applied')
   press('homerule_Endurance'); redraw()
-  assert(C.ruleCategory('C',e.profiles.C)=='Endurance' and not drawn('homerule_F1_2015'),'home: no season outside F1')
+  assert(C.ruleCategory('C',e.profiles.C)=='Endurance' and not drawn('homerule_F1_2025'),'home: no season outside F1')
   press('homerule_F1'); redraw()
   assert(C.ruleCategory('C',e.profiles.C)=='F1','home: last season picked')
   HOST.space={x=1000,y=780}; pause(false); HUMANAI.release()
@@ -1781,7 +1790,8 @@ return function(source)
   -- fixes : jeu de règles refait seulement après une modification).
   press('rules_F1'); P.C.pitWindowOpenPct=30; P.C.mandatoryStops=0; E.changed(HUMANAI.engine); redraw(); assert(not lit('rules_F1'),'F1 edited on the right: custom')
   press('rules_reset'); redraw()
-  assert(lit('rules_F1') and P.C.pitWindowOpenPct==20 and P.C.mandatoryStops==1 and P.C.safetyCarEscalation,'reset to the closest rule set')
+  -- 2.2.0 (règles FIA) : fenêtre du jeu de règles F1 (0 %, pas de fenêtre), et non plus 20 %.
+  assert(lit('rules_F1') and P.C.pitWindowOpenPct==C.rulePresets.F1.pitWindowOpenPct and P.C.pitWindowOpenPct~=30 and P.C.mandatoryStops==1 and P.C.safetyCarEscalation,'reset to the closest rule set')
   -- Beta 1.29 (demande du pilote) : journée circuit et hotlap affichés : arrêt obligatoire et voiture de sécurité sans
   -- objet ; leurs vues restent fermées, interrupteurs éteints, une note renvoie aux profils du week-end.
   local function noted(note) for _,t in ipairs(HOST.drawnTexts) do if #t>15 and note:find(t,1,true)==1 then return true end end return false end
@@ -1993,7 +2003,8 @@ return function(source)
    assert(Desk.layout(g,1).x==-1 and not Desk.detached(g,1),'desktop 1 reset')
    assert(Desk.layout(g,2).x==50 and Desk.layout(g,2).y==60,'desktop 2 keeps the old global place')
    HOST.transparent={}; script.HUMANAI__HUD(); w=HOST.transparent.AdvancedIA_overlay
-   assert(math.abs(w.x-cx)<1e-6 and not HOST.transparent.AdvancedIA_overlay_line,'desktop 1 centred again')
+   -- Décision du pilote du 22 décembre : replacé à la taille par défaut (0,85), donc centré avec cette largeur.
+   assert(g.overlayScale==C.globalDefaults.overlayScale and math.abs(w.x-(1920-600*g.overlayScale)/2)<=1 and not HOST.transparent.AdvancedIA_overlay_line,'desktop 1 centred again, default size')
    -- Texte stocké : chiffres seulement ; autre chose : valeur par défaut.
    local bad={}; for k,v in pairs(g) do bad[k]=v end; bad.overlayLayout='1,2,3,4;os.exit()'
    assert(C.validateGlobals(bad).overlayLayout=='','unsafe text refused')
@@ -2076,7 +2087,7 @@ return function(source)
    Desk.resetElement(g,1,'info'); frame()
    assert(Desk.shown(g,1,'info') and Desk.place(g,1,'info')==nil and HOST.hits['##aai_overlay_info'] and not HOST.transparent.AdvancedIA_overlay_info,'info back under the panel')
    -- Tout replacer sur ce bureau (bouton de la section Overlay) : éléments et place par défaut ; bureau 2 garde son choix.
-   pause(true); section('overlay'); press('overlay_recenter'); pause(false)
+   pause(true); section('overlay'); press('overlay_recenter'); g.overlayScale=1 --[[ scène à la taille 1 ; replacer rend 0,85 depuis le 22 déc. ]]; pause(false)
    assert(g.overlayParts:find('^0,%-1,%-1,%-1,%-1;')~=nil or Desk.place(g,1,'pills')==nil,'desktop 1 parts reset')
    assert(Desk.place(g,1,'pills')==nil and Desk.shown(g,1,'line') and not Desk.shown(g,2,'panel'),'desktop 2 keeps its choice')
    -- Texte stocké : chiffres seulement ; autre chose : valeur par défaut.
@@ -2207,7 +2218,7 @@ return function(source)
   press('overlay_lock'); assert(not g.overlayLocked,'unlocked from the settings')
   press('overlay_background'); assert(g.overlayBackground=='ghost'); press('overlay_background'); assert(g.overlayBackground=='transparent')
   press('overlay_overlayExplain'); assert(not g.overlayExplain)
-  g.overlayX=300; g.overlayY=200; g.overlayScale=1.6; redraw(); press('overlay_recenter'); assert(g.overlayX==-1 and g.overlayY==-1 and g.overlayScale==1,'put back on screen')
+  g.overlayX=300; g.overlayY=200; g.overlayScale=1.6; redraw(); press('overlay_recenter'); assert(g.overlayX==-1 and g.overlayY==-1 and g.overlayScale==C.globalDefaults.overlayScale and g.overlayScale==0.85,'put back on screen, default size (decision of 22 Dec)')
   g.overlayContent=50; g.panelOpacity=20; g.offsetSign=-1; g.cspHideFlags=false; g.cspMessagesLost=true; redraw(); press('reset_overlay')
   assert(g.overlayLocked and g.overlayBackground=='solid' and g.overlayExplain and g.overlayContent==100 and g.panelOpacity==C.globalDefaults.panelOpacity and g.offsetSign==-1,'overlay reset, nothing else')
   assert(g.cspHideFlags and not g.cspMessagesLost,'Beta 1.40: CSP options reset too')
@@ -2972,13 +2983,15 @@ return function(source)
   -- Tour 2 de la relecture : la distance décide : course connue et courte (pas d'arrêt) : « sans effet » ; course
   -- longue ou pas encore connue : la fenêtre sert.
   local keepSprint,keepProfile=e.pits.sprint,e.profile
+  -- 2.2.0 (décision du pilote du 21 déc., soir) : le WEC n'impose plus d'arrêt ; règle de la distance vue avec le GT Sprint.
+  local keepSport=e.profiles.C.sport; e.profiles.C.sport='GT'
   e.g.mandatoryManual=false; e.profile='C'; e.pits.sprint=true; redraw(); assert(contains(' · '..L.windowInert),'short race decided by the distance: no effect')
   e.pits.sprint=false; redraw(); assert(not contains(L.windowInert),'stop imposed by the race distance: the window is in use')
   e.pits.sprint=nil; redraw(); assert(not contains(L.windowInert),'race not known yet: the window may be in use')
   -- Tour 3 : arrêt réglé à 1 par le jeu de règles, levé par la distance (course courte) : « sans effet » aussi.
   e.profiles.C.mandatoryStops=1; e.pits.sprint=true; redraw(); assert(contains(' · '..L.windowInert),'stored value 1, stop waived by the distance: no effect')
   e.profiles.C.mandatoryStops=0
-  e.pits.sprint=keepSprint; e.profile=keepProfile
+  e.pits.sprint=keepSprint; e.profile=keepProfile; e.profiles.C.sport=keepSport
   e.profiles.C.mandatoryStops=1; e.g.mandatoryManual=true; redraw(); assert(not contains(L.windowInert),'pit window shown with a mandatory stop')
   e.profiles.C.mandatoryStops=keepStops; e.g.mandatoryManual=keepManual; redraw()
   press('rules_view_safety'); redraw(); assert(g.safetyCarModel=='' or drawnText(W.upper(L.safetyPhaseStrip[1])),'safety car phase strip')
@@ -3077,8 +3090,9 @@ return function(source)
   P.infractions(panel,1,5); panel.noPass=true; panel.passed=false; flag('yellow'); assert(has(HOST.panelTexts,W.upper(panel.passOk)),'pills in capitals')
   panel.noPass=false; flag('pit'); assert(has(HOST.panelTexts,W.upper(L.pitPill)),'pit pill under the mandatory stop')
   panel.blueGap=0.8; e.delta.value=nil; flag('blue')
-  local gap=W.upper(string.format(L.blueGap,(string.format('%.1f',0.8):gsub('%.',L.decimalMark))))
-  assert(has(HOST.panelTexts,gap) and not package.loaded['src/ui'].overlayParts(HUMANAI.panel).pills,'blue gap boxed right of the title, no pill row')
+  -- 2.2.0 (demande du pilote du 22 déc. : texte coupé) : libellé et écart sur deux lignes, dans la même case.
+  local gap=(string.format('%.1f s',0.8):gsub('%.',L.decimalMark))
+  assert(has(HOST.panelTexts,gap) and has(HOST.panelTexts,L.blueBehind) and not package.loaded['src/ui'].overlayParts(HUMANAI.panel).pills,'blue gap boxed right of the title, no pill row')
   -- N7 : drapeau noir de l'app : nombre d'infractions.
   local own=P.new(); P.infractions(own,6,5); P.native(own,{flagOwned=false,flag=C.K.flagStop,player=0,cars={}},10,nil,'C')
   assert(own.kind=='black' and own.short==string.format(L.flagShort.blackCount,6),'black flag: offences count')
@@ -3141,27 +3155,28 @@ return function(source)
   -- Beta 1.47 : app coupée (bouton APP) : valeurs d'origine rendues ; rallumée : cochées à nouveau.
   g.enabled=false; H.tick(HOST,0.2); assert(HOST.files[gui]==original,'app switched off: originals back')
   g.enabled=true; H.tick(HOST,0.2); assert(HOST.files[gui]==hidden and HOST.guiWrites==7)
-  -- Déchargement sans relecture par CSP : gardées jusqu'au lancement suivant ; relance dans la même partie : rien d'écrit.
+  -- 2.2.0 (décision du pilote du 21 déc., cas AnklaX : inverse la décision 1.47) : valeurs d'origine rendues à chaque
+  -- fermeture (déchargement de l'app), fichier d'origine à l'octet près.
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
-  assert(HOST.files[gui]==hidden and HOST.files[state],'kept until the next launch (CSP reads gui.ini at launch)')
-  assert(loadstring(source))(); H.tick(HOST,1); assert(HOST.guiWrites==7,'relaunched in the same game: no write')
+  assert(HOST.files[gui]==original and HOST.files[state]==nil and #HOST.guiWatchers==0 and HOST.guiWrites==C.K.cspWritesMax,'given back at every close, watcher closed')
+  -- Relance dans la même partie après K.cspWritesMax écritures : plafond atteint, rien d'écrit, dit une fois.
+  assert(loadstring(source))(); H.tick(HOST,1); e=HUMANAI.engine; g=e.g
+  assert(HOST.files[gui]==original and HOST.guiWrites==C.K.cspWritesMax and count('ecritures de gui.ini dans cette partie')==1,'write cap of the game: left as is')
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
-  -- Lancement suivant : option appliquée par CSP ; le message témoin la vérifie une fois.
+  -- Lancement suivant (nouvelle partie) : options écrites, appliquées par CSP à sa relecture ; témoin vérifié une fois.
   local files={[gui]=HOST.files[gui],[state]=HOST.files[state]}
-  HOST=H.create(true); for k,v in pairs(files) do HOST.files[k]=v end; HOST.hideRaceFlags=true; HOST.hideSystemMessages=true
+  HOST=H.create(true); for k,v in pairs(files) do HOST.files[k]=v end
   assert(loadstring(source))(); H.tick(HOST,0.5); e=HUMANAI.engine; g=e.g
-  assert((HOST.guiWrites or 0)==0,'applied at launch: nothing to write')
-  for _=1,C.K.probeFrames+1 do script.HUMANAI__HUD() end
-  assert(count('option de CSP comprise')==1 and not g.cspMessagesLost,'probe received with the CSP option')
-  -- Relecture par CSP en cours de partie, puis déchargement : Beta 1.47, laissées cochées (cases cochées dans Content
-  -- Manager), valeurs d'origine gardées.
-  g.cspHideMessages=false; H.tick(HOST,0.2); assert(HOST.files[gui]==original)
-  g.cspHideMessages=true; H.tick(HOST,0.2); assert(HOST.files[gui]==hidden)
+  assert(HOST.files[gui]==hidden and HOST.guiWrites==1,'next launch: written again')
+  HOST.hideRaceFlags=true; HOST.hideSystemMessages=true
   H.reloadGui(HOST); H.tick(HOST,2.5)
   assert(count('gui.ini relu par CSP en cours de partie')==1,'live reload logged')
+  for _=1,C.K.probeFrames+1 do script.HUMANAI__HUD() end
+  assert(count('option de CSP comprise')==1 and not g.cspMessagesLost,'probe received with the CSP option')
+  -- Déchargement après la relecture : rendues aussi, jamais « laissées cochées ».
   HOST.releasing=true; HUMANAI.release(); HOST.releasing=false
-  assert(HOST.files[gui]==hidden and HOST.files[state]~=nil and #HOST.guiWatchers==0,'kept ticked on unload, watcher closed')
-  assert(count('options laissees cochees')==1,'unload noted once in the journal')
+  assert(HOST.files[gui]==original and HOST.files[state]==nil and #HOST.guiWatchers==0,'given back after a live reload too')
+  assert(count('options laissees cochees')==0,'never left ticked')
   -- Retour arrière depuis l'app (vers une version d'avant ces options, qui ne les rendrait jamais) : valeurs d'origine
   -- rendues au déchargement.
   assert(loadstring(source))(); H.tick(HOST,0.5); e=HUMANAI.engine; HUMANAI.host.updater.after='rollback'
@@ -5519,6 +5534,8 @@ return function(source)
   assert(C.K.ailsSupport==true,'K.ailsSupport (pass 30)')
   local function run(o)
    local out={}
+   -- Ligne « image lente » : horloge réelle (machine chargée), jamais comparée d'une marche à l'autre.
+   local slowMs=C.K.slowFrameMs; C.K.slowFrameMs=math.huge
    o.file=ailsFile(); o.channel=true
    local bus=ails206(o,function(e,b,path)
     e.zones[#e.zones+1]={kind='caution',source='user',from=0.7,to=0.72,noYield=false,noOvertake=false,maxOffset=1,note=''}; Zn.index(e.zones)
@@ -5531,6 +5548,7 @@ return function(source)
     table.sort(values); out.values=table.concat(values,'\n')
     out.storeWrites=HOST.storeWrites; out.trackWrites=HOST.trackWrites or 0; out.calls=HOST.calls; out.zones=#e.zones; out.file=HOST.files[path]
    end)
+   C.K.slowFrameMs=slowMs
    out.reads=bus.reads; out.listeners=#bus.listeners; out.sent=#bus.sent
    return out
   end
@@ -5538,7 +5556,9 @@ return function(source)
   local off=run({installed=true,off=true})
   local absent=run({installed=false})
   assert(run({installed=false,lines=lines}).lines==0 and run({installed=true,off=true,lines=lines}).lines==0,'lines key present without AI Line Studio, or switch off: no line')
-  for _,k in ipairs({'log','files','values','storeWrites','trackWrites','calls','zones','reads','file'}) do assert(absent[k]==off[k],'AI Line Studio absent: '..k..' differs from K.ailsSupport=false') end
+  -- Première ligne différente citée (échec du 22 décembre sous forte charge, jamais revu seul : cause à lire, pas à supposer).
+  local function first(a,b) a,b=tostring(a)..'\n',tostring(b)..'\n'; local ga,gb=a:gmatch('(.-)\n'),b:gmatch('(.-)\n'); while true do local p,q=ga(),gb(); if p~=q then return tostring(p):sub(1,200)..' <> '..tostring(q):sub(1,200) elseif p==nil then return '' end end end
+  for _,k in ipairs({'log','files','values','storeWrites','trackWrites','calls','zones','reads','file'}) do assert(absent[k]==off[k],'AI Line Studio absent: '..k..' differs from K.ailsSupport=false: '..(absent[k]==off[k] and '' or first(absent[k],off[k]))) end
   assert(absent.lines==0 and absent.listeners==0 and absent.sent==0,'absent: no line, no listener, nothing sent')
   -- Témoin : installée, même marche : une ligne au lancement et une lecture du fichier avant chaque enregistrement.
   local present=run({installed=true})
@@ -5757,8 +5777,12 @@ return function(source)
    H.tick(HOST,2)
    return engine
   end
+  -- 2.2.0 (apport de Codex gardé, décision du pilote du 21 déc.) : une espace est désormais acceptée (tracés BTG de la
+  -- Nordschleife) ; le nom inutilisable de l'exemple porte un point.
   local e=boot('gp 2019')
-  assert(e.frame.trackKey=='','scene: no file key for a layout folder with a space')
+  assert(e.frame.trackKey=='test__-sp-gp_s2019' and lines156(e,line)==0,'layout folder with a space: usable since 2.2.0, nothing said')
+  e=boot('gp.2019')
+  assert(e.frame.trackKey=='','scene: no file key for a layout folder with a dot')
   assert(lines156(e,line)==1,'said once at the track load: '..lines156(e,line))
   assert((HOST.trackWrites or 0)==0,'nothing written')
   e=boot('gp_2019')
@@ -7301,6 +7325,254 @@ return function(source)
   pause(false)
  end)
  -- <<< cas du 14 décembre (review210wb)
+ -- >>> relecture du 21 décembre au soir (tests/review220r.lua)
+ -- Erreur répétée du moteur avant le calcul de la garde : la permission d'écrire, retirée à chaque image, n'était plus
+ -- rétablie et aucune IA n'était rendue à AC (3 IA tenues après 661 images ; la 2.1.0 les rendait dès la première).
+ local function racing()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.configType=3; assert(loadstring(source))()
+  for _,s in ipairs(C.sections) do for _,p in pairs(HUMANAI.engine.profiles) do p['section_'..s]=true end end
+  H.tick(HOST,8)
+  local h=HUMANAI.host
+  local function owned() local n=0; for i=1,4 do if h.cars[i].owned then n=n+1 end end return n end
+  assert(owned()==3,'scene: three AI held, '..owned()); return owned
+ end
+ check('LOCK_ENGINE_ERROR_GIVES_BACK_220R',function()
+  local owned=racing(); local HI=require('src/hudinfo'); local keep=HI.update; HI.update=function() error('probe') end
+  -- Pas H.tick, qui refuse toute erreur : ici elle est voulue.
+  local function run(n) for _=1,n do HOST.sim.gameTime=HOST.sim.gameTime+1/60; HOST.sim.currentSessionTime=HOST.sim.currentSessionTime+1000/60; script.update(1/60) end end
+  local ok,err=pcall(function() run(1); assert(HUMANAI.engine.panic and owned()==0,'first error: the AI are given back, '..owned()..' held'); run(60); assert(owned()==0,'still given back') end)
+  HI.update=keep; assert(ok,err); HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))()
+ end)
+ -- Lecture du jeu ratée pendant le déchargement : l'état lu juste avant sert, tout est rendu.
+ check('LOCK_RELEASE_AFTER_FAILED_READ_220R',function()
+  local owned=racing(); local sim=ac.getSim; HOST.releasing=true; ac.getSim=function() error('unload') end
+  local ok,err=pcall(HUMANAI.release); ac.getSim=sim; HOST.releasing=false
+  assert(ok,err); assert(owned()==0,'failed read at unload: '..owned()..' AI still held')
+  HOST=H.create(true); assert(loadstring(source))()
+ end)
+ -- Règlement F1 d'une 2.1.0 (valeurs reconnues, jamais choisi) : cliquer dessus le choisit ; clic droit sur l'arrêt
+ -- obligatoire : règle de la saison rendue (un arrêt, deux gommes), pas éteinte.
+ check('LOCK_RULE_CLICK_RECOGNISED_SET_220R',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  local e=HUMANAI.engine
+  go('home'); press('profile_C'); go('rules'); redraw(); press('rules_F1'); redraw(); press('rules_F1_2024'); redraw()
+  assert(e.profiles.C.sport=='F1_2024' and e.profiles.C.mandatoryStops==1 and lit('mandatory_stop'),'scene: F1 2024')
+  local r=HOST.hits['##aai_mandatory_stop']; HOST.mouse={x=r.x+1,y=r.y+1}; HOST.rightClick='##aai_mandatory_stop'; main(); HOST.mouse={x=-1e6,y=-1e6}; redraw()
+  assert(e.profiles.C.mandatoryStops==1 and e.profiles.C.pitCompoundChange==true and e.g.mandatoryManual==false,'right click: the season rule is kept')
+  for _,x in ipairs({'P','Q','C'}) do e.profiles[x].sport='' end; E.changed(e); redraw()
+  press('rules_F1_2024'); redraw(); assert(e.profiles.C.sport=='F1_2024' and e.profiles.Q.sport=='F1_2024','one click chooses the recognised rule set')
+  -- Depuis l'alignement sur les textes officiels, 2024 a les valeurs de 2025 : aussi une saison reconnue sous son propre nom.
+  local own; for _,name in ipairs({'F1_2018','F1_2015','F1_2011','F1_2010','F1_2007'}) do
+   if not own and C.rulePresets[name] then C.applyRules(name,e.profiles,e.g); for _,x in ipairs({'P','Q','C'}) do e.profiles[x].sport='' end; E.changed(e); if C.ruleCategory('C',e.profiles.C,C.switchKeys)==name then own=name end end
+  end
+  assert(own,'scene: a season recognised under its own name'); redraw(); press('rules_'..own); redraw(); assert(e.profiles.C.sport==own and e.profiles.Q.sport==own,'recognised season chosen in one click: '..own..', got '..tostring(e.profiles.C.sport))
+  pause(false)
+ end)
+ -- <<< relecture du 21 décembre au soir
+ -- Relecture du 22 décembre (overlay) : carburant du joueur jamais lu ; « rendez la place », « stands fermés » et la case
+ -- « REPRISE » encore affichés une fois la course finie ou l'app coupée ; départ expliqué comme une reprise après un drapeau rouge.
+ check('LOCK_OVERLAY_STALE_INFO_220S',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.sim.fuelConsumptionRate=1; HOST.session={laps=10,durationMinutes=0,isTimedRace=false}
+  for i=0,3 do local a=HOST.cars[i]; a.racePosition=i+1; a.lapCount=5; a.fuel=20; a.maxFuel=100; a.fuelPerLap=2.5 end
+  assert(loadstring(source))(); H.tick(HOST,2); local e=HUMANAI.engine; local t=e.incidents; local me=e.frame.cars[e.frame.player]
+  assert(me.fuel==20 and me.fuelPerLap==2.5,'player fuel read, '..tostring(me.fuel))
+  local fuel=false; for k=1,e.hud.stripCount do if e.hud.strip[k].label==L.hudFuel then fuel=true end end; assert(fuel,'fuel shown in the session line')
+  local function shown() local seen={}; local real=ui.dwriteDrawTextClipped; ui.dwriteDrawTextClipped=function(text,...) seen[#seen+1]=text; if real then return real(text,...) end end
+   HUMANAI.drawFlags(); ui.dwriteDrawTextClipped=real; return table.concat(seen,' | ') end
+  t.neutral=true; t.neutralMode='vsc'; t.neutralUntil=e.time+60; t.neutralSince=e.time; t.pitsClosed=true; e.penalties.giveBack=3; e.penalties.giveBackUntil=e.time+5
+  local running=shown(); HOST.sim.isSessionFinished=true; for i=0,3 do HOST.cars[i].isRaceFinished=true; HOST.cars[i].lapCount=10 end; HOST.sim.raceFlagType=C.K.flagFinished; HOST.nativeFlag=C.K.flagFinished
+  H.tick(HOST,28); local over=shown()
+  local closed=assert(L.pitClosedPill)
+  assert(e.guard~='ready' and t.pitsClosed and running~=over,'scene: the engine stopped, its last state kept'); assert(not over:find(closed,1,true),'pits closed: gone after the finish, '..over)
+  local Panel=require('src/panel'); t.reds=0; t.neutral=false; local p=e.panel; p.at=-math.huge; Panel.update(p,t,e.frame,e.run,'C',e.time,e.lights,e); assert(p.noRed==true and L.flagExplain.standingStart~=L.flagExplain.standing,'first start: its own explanation')
+ end)
+ -- Photos en jeu du 22 décembre : drapeau bleu, départ, tour et drapeau noir invisibles une fois sur deux (dessinés de la
+ -- couleur du fond au creux du clignotement).
+ check('LOCK_FLAG_NEVER_INVISIBLE_220T',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))(); H.tick(HOST,1); local e=HUMANAI.engine; local p=e.panel
+  local fills,lines={},{}; local rf,rr=ui.drawRectFilled,ui.drawRect; local function lum(c) return math.max(c.r,c.g,c.b) end
+  ui.drawRectFilled=function(a,b,c,...) fills[#fills+1]={w=b.x-a.x,h=b.y-a.y,l=lum(c)}; return rf(a,b,c,...) end
+  ui.drawRect=function(a,b,c,...) lines[#lines+1]=lum(c); return rr(a,b,c,...) end
+  local ok,err=pcall(function()
+   for _,kind in ipairs({'blue','red','green','yellow','lap','pit','start','black','sc','vsc','rolling','standing'}) do
+    for step=0,3 do
+     e.time=e.time+0.13; p.kind=kind; p.at=e.time; p.changedAt=e.time; p.title=L.flagTitles[kind] or 'X'; p.short=''; p.explain=''; fills={}; lines={}; HUMANAI.drawFlags()
+     local best=0; for _,f in ipairs(fills) do if math.abs(f.w-f.h)<1 and f.w>30 and f.l>best then best=f.l end end; for _,l in ipairs(lines) do if l>best then best=l end end
+     assert(best>=0.4,kind..': flag visible at step '..step..', '..best)
+    end
+   end
+   -- Pastille clignotante à texte sombre (« vous avez doublé ») : jamais posée sur le fond sombre du bandeau.
+   local rq,rt=ui.drawQuadFilled,ui.dwriteDrawTextClipped; local last,seen=nil,0
+   ui.drawQuadFilled=function(a,b,c,d,color) last=lum(color); return rq(a,b,c,d,color) end
+   ui.dwriteDrawTextClipped=function(text,size,p1,p2,h,v,wrap,color) if text==package.loaded['src/widgets'].upper(p.passBad) then seen=seen+1; assert(math.abs(last-lum(color))>=0.35,'pill readable: background '..last..', text '..lum(color)) end; return rt(text,size,p1,p2,h,v,wrap,color) end
+   local ok2,err2=pcall(function()
+    for _=1,4 do e.time=e.time+0.13; p.kind='yellow'; p.at=e.time; p.changedAt=e.time; p.noPass=true; p.passed=true; p.passBad='NO OVERTAKING: YOU PASSED'; HUMANAI.drawFlags() end
+   end)
+   ui.drawQuadFilled=rq; ui.dwriteDrawTextClipped=rt; assert(ok2,err2); assert(seen==4,'scene: pill drawn, '..seen)
+  end)
+  ui.drawRectFilled=rf; ui.drawRect=rr; assert(ok,err)
+ end)
+ -- Décision du pilote du 22 décembre 2026 (« ma voiture que tu fais piloter par une IA ne respecte jamais les deltas, les voitures
+ -- de sécurité, les drapeaux jaunes ») : voiture du joueur conduite par le pilote automatique d'AC : conduite par l'app comme
+ -- les autres IA ; un humain au volant : jamais commandée, lâchée à la même image.
+ check('LOCK_AUTOPILOTED_PLAYER_CAR_DRIVEN_220T',function()
+  local E,C=require('src/engine'),require('src/config'); local K=C.K
+  local function start() HUMANAI.release(); HOST=H.create(true); HOST.chauffeur=true; HOST.sim.raceSessionType=3; HOST.sim.isSessionStarted=true; assert(loadstring(source))(); return HUMANAI.engine end
+  local function touched() local n=HOST.zeroCalls or 0; HOST.zeroCalls=0; return n end
+  -- Humain au volant : aucune commande.
+  local e=start(); H.tick(HOST,4); assert(e.frame.player==1 and touched()==0,'human driver: never commanded')
+  -- Pilote automatique : une IA comme les autres, après K.chauffeurTime s ; overlay et pont gardent sa place.
+  HOST.cars[0].isAIControlled=true; H.tick(HOST,K.chauffeurTime-0.5); assert(e.frame.player==1,'not at once'); H.tick(HOST,4)
+  assert(e.frame.player==0 and e.frame.view==1 and e.frame.cars[1].control and not e.frame.cars[1].player,'taken over'); assert(touched()>0,'commanded like the other AI')
+  assert(e.commands[1].active and e.states[1].state~='IDLE','driven: '..tostring(e.states[1].state))
+  local text={}; HOST.panelTexts={}; e.g.panelShow='always'; e.g.overlayDesk1=true; HUMANAI.drawFlags(); assert(e.hud.stripCount>0 and e.frame.player==0,'overlay kept, driver place restored')
+  -- Double jaune, VSC : même limite que les autres.
+  local I=require('src/incidents'); local up=I.update; I.update=function(x,...) local r={up(x,...)}; x.neutral=true; x.neutralMode='vsc'; return unpack(r) end
+  local fine,why=pcall(H.tick,HOST,3); I.update=up; assert(fine,why)
+  local mine,other=e.commands[1].yellowLimit or K.unlimitedSpeed,e.commands[2].yellowLimit or K.unlimitedSpeed
+  assert(mine<K.unlimitedSpeed and other<K.unlimitedSpeed,string.format('virtual safety car: same speed limit as the other AI, %s / %s',tostring(mine),tostring(other)))
+  -- Un humain reprend le volant : lâchée à la même image, plus rien n'est écrit ensuite.
+  HOST.cars[0].isAIControlled=false; H.tick(HOST,0.1); assert(e.frame.player==1 and e.frame.cars[1].player and not e.frame.cars[1].control,'given back at once')
+  H.tick(HOST,1); touched(); H.tick(HOST,4); assert(touched()==0,'human driver again: nothing written')
+ end)
+ -- Relecture de la nuit du 23 décembre : tout ce que l'app a écrit sur la voiture du joueur conduite par le pilote automatique est
+ -- remis à neutre quand il reprend le volant (frein du radar, densité d'air, mode MGU-K), et les réglages d'IA à l'arrivée.
+ check('LOCK_WHEEL_GIVEN_BACK_NEUTRAL_220T',function()
+  local C=require('src/config'); local K=C.K
+  local function start() HUMANAI.release(); HOST=H.create(true); HOST.chauffeur=true; HOST.sim.raceSessionType=3; HOST.sim.isSessionStarted=true; assert(loadstring(source))(); HOST.cars[0].isAIControlled=true; H.tick(HOST,K.chauffeurTime+3); local s=HUMANAI.host.cars[1]; assert(s.owned and HUMANAI.engine.frame.view==1,'scene: driven by the app'); return HUMANAI.engine,s end
+  local e,s=start(); HOST.airDensity={[0]=0.85}; s.air=0.85; HOST.controls[0]=HOST.controls[0] or {}; HOST.controls[0].brake=0.4; s.brake=0.4; HOST.cars[0].mgukDelivery=0; s.ersSent=3; s.ersOrig=0
+  HOST.cars[0].isAIControlled=false; H.tick(HOST,0.1)
+  assert(e.frame.player==1 and s.air==nil and HOST.airDensity[0]==1 and s.brake==0 and HOST.controls[0].brake==0 and s.ersSent==nil,'human back at the wheel: neutral at once (air '..tostring(HOST.airDensity[0])..', brake '..tostring(HOST.controls[0].brake)..')')
+  local calls=HOST.calls; H.tick(HOST,3); assert(s.handed=='human','once only')
+  HOST.cars[0].isAIControlled=true; H.tick(HOST,K.chauffeurTime+2); assert(e.frame.view==1 and s.handed==nil and e.commands[1].active,'autopilot again: driven again')
+  -- Arrivée franchie, pilote automatique toujours en service. Demande du pilote du 23 décembre 2026 (« quand elles ont fini leur tour, on leur
+  -- applique une vitesse réduite et elles rentrent au stand ; il faut que le pilote automatique fasse la même chose ») : elle reste une IA,
+  -- tour de décélération compris (avant : réglages rendus à AC dès la ligne). Un humain reprend le volant : tout rendu à la même image.
+  e,s=start(); HOST.cars[0].isRaceFinished=true; H.tick(HOST,2); assert(e.frame.view==1 and e.frame.player==0 and s.handed==nil and s.cooling and s.speed~=nil,'race over: slows down like the other AI')
+  assert(not s.parked,'never parked: the driver may take the wheel back')
+  HOST.cars[0].isAIControlled=false; H.tick(HOST,0.1); assert(e.frame.player==1 and s.speed==nil and s.level==nil and s.caution==nil,'human at the wheel after the flag: given back at once'); H.tick(HOST,3); assert(s.offset==0 and not s.owned,'nothing left on the car')
+  -- Déplacement rendu en douceur, et tenu tant qu'une voiture est à côté (deuxième relecture).
+  e,s=start(); s.offset=0.5; s.offsetReset=false; HOST.cars[0].isRaceFinished=true; H.tick(HOST,0.1); assert(s.offset>0.2 and s.offset<0.5,'offset given back smoothly: '..s.offset); H.tick(HOST,3); assert(math.abs(s.offset)<0.02 and s.handed==nil,'back on the line, still an AI: '..tostring(s.offset))
+  -- Troisième relecture : même durée de retour à 30 et à 120 images par seconde ; app déchargée (aucune image ne suit) : d'un coup.
+  local Applier=package.loaded['src/applier']; local took={}
+  for _,rate in ipairs({30,120}) do
+   e,s=start(); s.offset=0.5; s.offsetSign=nil; s.offsetReset=false; local c=e.frame.cars[1]; c.player=true; c.autopilot=true; s.laneAt=nil; local now=e.time; local n=0
+   while s.offset~=0 and n<2000 do n=n+1; now=now+1/rate; Applier.handBack(HUMANAI.host,s,c,e.frame,1,now) end
+   took[rate]=n/rate
+  end
+  assert(math.abs(took[30]-took[120])<0.1 and took[30]>0.3 and took[30]<1,'same time at any frame rate: '..took[30]..' / '..took[120])
+  e,s=start(); s.offset=0.5; s.offsetReset=false; local last=nil; local real=physics.setAISplineOffset; physics.setAISplineOffset=function(index,value,override) if index==0 then last=value end return real(index,value,override) end
+  HUMANAI.release(); assert(last==0,'app unloaded while it drives: offset back to 0 in the same call, '..tostring(last)); physics.setAISplineOffset=real
+  -- Même chose pendant le retour en douceur de l'arrivée.
+  e,s=start(); s.offset=0.5; s.offsetReset=false; HOST.cars[0].isRaceFinished=true; H.tick(HOST,0.1); assert(s.offset>0.2 and not s.handed,'scene: being given back, '..s.offset); last=nil; real=physics.setAISplineOffset
+  physics.setAISplineOffset=function(index,value,override) if index==0 then last=value end return real(index,value,override) end; HUMANAI.release(); physics.setAISplineOffset=real; assert(last==0,'app unloaded at the finish: '..tostring(last))
+ end)
+ -- Relecture de la nuit du 23 décembre : version de CSP dont la séance refuse les champs lus pour les lignes alternatives (option
+ -- décochée) : l'app continue de conduire, sans panique.
+ check('LOCK_OLD_CSP_WITHOUT_LINE_FIELDS_220T',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; HOST.sim.isSessionStarted=true; local plain=HOST.sim
+  HOST.sim=setmetatable({},{__index=function(_,key) if key=='customAISplinesAllowed' or key=='weatherType' then error('no such field: '..key) end return plain[key] end,__newindex=plain})
+  assert(loadstring(source))(); H.tick(HOST,4); local e=HUMANAI.engine; assert(not e.panic and e.guard=='ready' and e.commands[2].active,'driving goes on: '..tostring(e.panic)..' '..tostring(e.guard)); HOST.sim=plain
+ end)
+ -- Décision du pilote du 22 décembre (« on l'affiche et après hop il se cache ») : jamais de panneau qui reste sans raison.
+ check('LOCK_TRACK_CLEAR_HIDES_220T',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))(); H.tick(HOST,1); local e=HUMANAI.engine; local p=e.panel; local Parts=package.loaded['src/ui'].overlayParts; local v=HUMANAI.panel
+  local function band() local x=Parts(v); return x~=nil and x.band==true,x~=nil and x.idle==true end
+  local function idleFor(seconds) p.kind='none'; e.time=e.time+seconds end
+  for _,mode in ipairs({'info','always'}) do
+   e.g.panelShow=mode; p.kind='none'; band(); e.time=e.time+60; assert(not band(),mode..': nothing to report, nothing shown')
+   p.kind='yellow'; p.changedAt=e.time; assert(band(),mode..': yellow flag shown'); idleFor(1); local shown,clear=band(); assert(shown and clear,mode..': track clear shown after the flag')
+   idleFor(C.K.clearShow+0.5); assert(not band(),mode..': then hidden'); idleFor(120); assert(not band(),mode..': and it stays hidden')
+   p.kind='lap'; p.changedAt=e.time; band(); idleFor(1); assert(band()==(mode=='always'),mode..': after a lap time'); idleFor(30); assert(not band(),mode..': hidden')
+  end
+ end)
+ -- Demande du pilote du 22 décembre (« que tous les textes soient bien lisibles pour chaque overlay, bien complets et pas
+ -- coupés ») : chaque drapeau, chaque consigne et chaque explication, dans les deux langues : le texte tient dans sa place, à
+ -- une taille lisible ; couleur du drapeau visible aussi dans le creux du clignotement.
+ check('LOCK_OVERLAY_TEXT_COMPLETE_220T',function()
+  local Locale=require('src/locale'); local was=Locale.current; local bad,drawn={},0
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))(); H.tick(HOST,1); local e=HUMANAI.engine; local p=e.panel; e.g.panelShow='always'; e.g.overlayScale=1; e.g.overlayDesk1=true
+  local real=ui.dwriteDrawTextClipped; local label=''
+  ui.dwriteDrawTextClipped=function(text,size,p1,p2,h,v,wrap,color)
+   if text~='' then
+    local m=ui.measureDWriteText(text,size); HOST.measures=HOST.measures-1; local w,tall=p2.x-p1.x,p2.y-p1.y; drawn=drawn+1
+    if not wrap and m.x>w+2 or wrap and math.ceil(m.x/math.max(1,w))*size>tall+size*0.5 then bad[#bad+1]=label..' cut: '..text end
+    if size<8 and #text>2 then bad[#bad+1]=label..' too small ('..size..'): '..text end
+   end
+   return real(text,size,p1,p2,h,v,wrap,color)
+  end
+  local ok,err=pcall(function()
+   for _,lang in ipairs({'fr','en'}) do
+    e.g.language=lang; Locale.set(lang)
+    local function draw(kind) p.kind=kind; p.at=e.time; p.changedAt=e.time; HUMANAI.drawFlags() end
+    for kind,title in pairs(L.flagTitles) do if type(title)=='string' then label=lang..' '..kind; p.title=title:find('%%') and title:gsub('%%[%d%.]*[dfs]','88') or title; p.short=type(L.flagShort[kind])=='string' and L.flagShort[kind]:gsub('%%%%','%%'):gsub('%%[%d%.]*[dfs]','88') or ''; p.explain=type(L.flagExplain[kind])=='string' and L.flagExplain[kind] or ''; p.blueGap=nil; draw(kind) end end
+    for key,text in pairs(L.flagShort) do if type(text)=='string' then label=lang..' short '..key; p.title='DRAPEAU'; p.short=text:gsub('%%%%','%%'):gsub('%%[%d%.]*[dfs]','88'); draw('yellow') end end
+    for key,text in pairs(L.flagExplain) do if type(text)=='string' then label=lang..' explain '..key; p.explain=text:gsub('%%%%','%%'):gsub('%%[%d%.]*[dfs]','88'); draw('yellow') end end
+    -- Drapeau bleu avec l'écart (le défaut vu par le pilote).
+    label=lang..' blue gap'; p.title=L.flagTitles.blue; p.explain=''; for _,gap in ipairs({0.4,3.2,12.8}) do p.blueGap=gap; HOST.panelTexts={}; draw('blue') end; p.blueGap=nil
+    -- Message long dans la ligne du haut : fini par « … », nom sans le niveau de l'IA.
+    label=lang..' message'; for _,text in ipairs({'Drapeau jaune · Incident à 226 m : ralentissez, dépassement interdit.','Sanction IA · Valentin Delon (103%, 45%) : drive-through (contact), à effectuer dans les trois tours, cumul de deux'}) do e.hud.msgText=text; e.hud.msgUntil=e.time+9; e.hud.msgAt=e.time; HOST.panelTexts={}; draw('yellow'); local seen=table.concat(HOST.panelTexts,'|'); assert(seen:find(text:sub(1,12),1,true),'message drawn: '..seen); assert(not seen:find('103%%'),'AI level never shown to the player') end; e.hud.msgUntil=-math.huge
+   end
+  end)
+  ui.dwriteDrawTextClipped=real; Locale.set(was); assert(ok,err); assert(drawn>300,'scene: '..drawn..' texts drawn'); assert(#bad==0,#bad..' text(s): '..table.concat(bad,' // '):sub(1,1500))
+ end)
+ -- Images du 22 décembre (essai du drapeau rouge) : message du haut coupé par « … » : titre entier à la place ; consigne de
+ -- reprise : nom de l'IA sans son niveau.
+ check('LOCK_NO_CUT_MESSAGE_NO_AI_LEVEL_220T',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))(); H.tick(HOST,1); local e=HUMANAI.engine; local p=e.panel; e.g.panelShow='always'; e.g.overlayScale=1; e.g.overlayDesk1=true
+  local function draw(kind) p.kind=kind; p.at=e.time; p.changedAt=e.time; HOST.panelTexts={}; HUMANAI.drawFlags(); return table.concat(HOST.panelTexts,'|') end
+  p.title='DRAPEAU ROUGE'; p.short='Sortez : P13 derrière Simone Calì (101%, 75%)'; p.explain=''
+  local long='Course suspendue : retour aux stands au temps delta, dépassement interdit, reprise derrière la voiture de sécurité.'
+  require('src/hudinfo').message(e.hud,'Drapeau rouge',long,nil,9,e.time)
+  local seen=draw('red'); assert(seen:find('Drapeau rouge',1,true) and not seen:find('…',1,true) and not seen:find('Course suspendue',1,true),'whole title instead of a cut message: '..seen)
+  assert(seen:find('Sortez : P13 derrière Simone Calì',1,true) and not seen:find('101%%'),'AI level never shown in the panel: '..seen)
+  require('src/hudinfo').message(e.hud,'ABS','3',nil,9,e.time); seen=draw('red'); assert(seen:find('ABS · 3',1,true),'short message unchanged: '..seen)
+ end)
+ -- Relecture de la nuit du 23 décembre 2026 : pénalité toujours affichée, même sans drapeau (« En permanence ») ; jamais « PISTE LIBRE »
+ -- tant que l'information masquée est encore vraie ; aucun niveau d'IA dans le titre ni dans la pastille « rendez la place ».
+ check('LOCK_PANEL_NIGHT_REVIEW_220T',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.sim.raceSessionType=3; assert(loadstring(source))(); H.tick(HOST,1); local e=HUMANAI.engine; local p=e.panel; e.g.panelShow='always'; e.g.overlayScale=1; e.g.overlayDesk1=true
+  local function draw() HOST.panelTexts={}; HUMANAI.drawFlags(); return table.concat(HOST.panelTexts,'|') end
+  -- Titre dans les deux langues, même coupé sur deux lignes (la scène dessine en anglais).
+  local function clear(s) s=s:upper():gsub('|',' '); return s:find('TRACK CLEAR',1,true) or s:find('PISTE LIBRE',1,true) end
+  p.kind='yellow'; p.title='X'; p.changedAt=e.time; draw(); p.kind='none'; assert(clear(draw()),'scene: TRACK CLEAR is seen right after a flag')
+  p.kind='none'; p.noticeUntil=-math.huge; draw(); e.time=e.time+30; local seen=draw(); assert(not clear(seen),'nothing left to say: hidden, '..seen)
+  p.notice='PÉNALITÉ : gaz coupés'; p.noticeUntil=e.time+5; seen=draw(); assert(seen:find('PÉNALITÉ',1,true) and not clear(seen),'penalty without a flag: shown, never under TRACK CLEAR, '..seen); p.noticeUntil=-math.huge
+  e.g.panelInfoTime=3; p.kind='slippery'; p.title='PISTE GLISSANTE'; p.short='Prudence'; p.explain=''; p.changedAt=e.time; draw(); e.time=e.time+5; seen=draw(); assert(not clear(seen),'track still slippery: never TRACK CLEAR, '..seen); e.g.panelInfoTime=0
+  p.kind='yellow'; p.changedAt=e.time; p.title='Simone Cali (102%, 73%)'; local a=e.frame.cars[2]; a.baseName='Ann Lee'; a.name='Ann Lee (103%, 45%)'; e.penalties.giveBack=2; e.penalties.giveBackUntil=e.time+9
+  seen=draw(); assert(seen:upper():find('ANN LEE',1,true) and not seen:find('45%',1,true) and not seen:find('73%',1,true),'AI level never shown: '..seen); e.penalties.giveBack=0
+ end)
+ -- Décision du pilote du 22 décembre : livrée de la voiture de sécurité rendue dès que l'app est coupée.
+ check('LOCK_SAFETY_CAR_SKIN_BACK_220S',function()
+  HUMANAI.release(); HOST=H.create(true); assert(loadstring(source))(); H.tick(HOST,1); local e=HUMANAI.engine; local a=HUMANAI.host.cars[2]; local real=ac.findNodes; local put=nil
+  ac.findNodes=function(name) return {applySkin=function(_,path) put=path end} end
+  local ok,err=pcall(function()
+   a.skinOriginal='mine'; H.tick(HOST,0.2); assert(a.skinOriginal=='mine' or put~=nil,'scene'); a.skinOriginal='mine'; put=nil
+   e.g.enabled=false; H.tick(HOST,0.5); assert(put and put:find('/skins/mine',1,true) and a.skinOriginal==nil,'app switched off: own livery back, '..tostring(put)..' kept '..tostring(a.skinOriginal)..' guard '..tostring(e.guard)..' enabled '..tostring(e.g.enabled)..' car '..tostring(e.frame.cars[2].valid)..' '..tostring(e.frame.cars[2].id)..' '..tostring(e.frame.count))
+  end)
+  ac.findNodes=real; e.g.enabled=true; assert(ok,err)
+ end)
+ -- Décision du pilote du 22 décembre : repère du curseur et infobulle = valeur que rend le clic droit.
+ check('LOCK_SLIDER_DEFAULT_MARK_220S',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  local e=HUMANAI.engine; e.g.presetBySession=true; go('home'); press('profile_P'); section('general'); redraw(); local W=require('src/widgets'); local real=W.slider; local seen=0
+  local ids={}; for _,s in ipairs(C.schema) do if s.min then ids['set_'..s.key]=s end end; local base=C.presetBaseline(e.g,'P',e.frame.track,e.frame.length); assert(base,'scene: session preset')
+  W.slider=function(id,x,y,w,value,lo,hi,step,tip,mark,...) 
+   local s=ids[id]; if s then local want=base[s.key]; if C.ruleKeySet[s.key] or C.kept('P',s.key) or want==nil then want=s.defaults.P end
+    assert(mark==want,s.key..': mark '..tostring(mark)..', right click '..tostring(want)); if want~=s.defaults.P then seen=seen+1; assert(tip:find(tostring(want),1,true),s.key..': tooltip shows the same value') end end
+   return real(id,x,y,w,value,lo,hi,step,tip,mark,...) end
+  local ok,err=pcall(main); W.slider=real; assert(ok,err); assert(seen>0,'scene: a slider whose session default differs from the factory one'); pause(false)
+ end)
+ -- Relecture du 22 décembre : puce « Active pour » des panneaux retenue comme un réglage du pilote (perdue à la séance suivante).
+ check('LOCK_LIGHTS_CHIP_REMEMBERED_220S',function()
+  HUMANAI.release(); HOST=H.create(true); HOST.space={x=1000,y=3000}; assert(loadstring(source))(); H.tick(HOST,0.5); pause(true)
+  local e=HUMANAI.engine; go('home'); press('profile_J'); section('overlay'); redraw()
+  local r=HOST.hits['##aai_overlay_overlayEnabled']; HOST.mouse={x=r.x+5,y=r.y+5}; for _=1,16 do HOST.wheel=-1; main() end; HOST.mouse={x=-1e6,y=-1e6}; redraw()
+  if not drawn('lights_on_J') then press('overlay_lights'); redraw() end
+  local before=C.on(e.profiles.J,'lights'); press('lights_on_J'); redraw()
+  assert(C.on(e.profiles.J,'lights')==not before and C.retouches(e.g,'J').section_lights,'chip kept as a choice of the player')
+  pause(false)
+ end)
  C.globalDefaults.presetBySession=presetDefault; C.K.signConfirm=signConfirm
  return results
 end

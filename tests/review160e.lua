@@ -252,6 +252,9 @@ tests.START_BENCH_ROLLING_160E=function()
  -- Beta 2.0.4 : courbure illisible, écart latéral réel = x du banc (paires du départ lancé ; jamais dépendant de l'ordre
  -- des tests).
  local Snapshot=require('src/snapshot'); local bendLat=Snapshot.bendLat; Snapshot.bendLat=function(a) return -1,a.x end
+ -- 2.2.0 (24 décembre : échec seulement après SNAPSHOT_ONLINE_KIND_157, qui laissait la géométrie d'un autre circuit, une ligne droite) : circuit
+ -- illisible pendant ce banc, quel que soit l'ordre des essais.
+ local world=ac.trackProgressToWorldCoordinateTo; ac.trackProgressToWorldCoordinateTo=nil
  local ok,err=pcall(function()
  for _,sc in ipairs({{'short','gt3'},{'monza','f1'}}) do
   -- Premier tour 1.63 : journal du banc agrandi (les lignes de dépassement, plus nombreuses, chassaient celles du départ
@@ -268,7 +271,7 @@ tests.START_BENCH_ROLLING_160E=function()
   assert(n('premier tour: mode attentif pour 24 IA (depart lance)')==1,scene..': careful first lap armed at the green')
  end
  end)
- Snapshot.bendLat=bendLat; assert(ok,err)
+ Snapshot.bendLat=bendLat; ac.trackProgressToWorldCoordinateTo=world; assert(ok,err)
 end
 
 -- Contrat du pont avec SpotterEnginer (il juge sur les fronts), image par image : « form » puis « roll » ne sont publiés

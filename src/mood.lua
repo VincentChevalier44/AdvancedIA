@@ -13,7 +13,7 @@ local U=require('src/util')
 local min,max,floor,exp=math.min,math.max,math.floor,math.exp
 local M={}
 local function fresh(c)
- c.id=nil; c.stress=0; c.fatigue=0; c.press=0; c.contactAt=nil; c.mistakeId=nil; c.position=0; c.stint=nil; c.carry=0; c.progressAt=0
+ c.id=nil; c.seat=nil; c.stress=0; c.fatigue=0; c.press=0; c.contactAt=nil; c.mistakeId=nil; c.position=0; c.stint=nil; c.carry=0; c.progressAt=0
  c.level=1; c.stressed=false; c.tired=false; c.stressLogAt=-math.huge; c.tiredLogAt=-math.huge
  c.low=0; c.wasLow=false; c.rampAt=nil; c.rampFrom=1; c.rampTime=0; c.braked=false; c.coastUntil=-math.huge
  c.lowGas=nil; c.rampFloor=0 -- 2.0.8-test2g : accélérateur le plus bas du virage en cours, plancher de la rampe
@@ -84,7 +84,7 @@ function M.update(t,e,frame,now)
    local id=a.identity or a.id
    if not (a.valid and a.control and not a.player and not a.safetyCar and not a.finished) then clear(s); c.level=1; c.press=0
    else
-    if c.id~=id then fresh(c); c.id=id end
+    if c.id~=id or c.seat~=(s.crew and s.crew.slot) then fresh(c); c.id=id; c.seat=s.crew and s.crew.slot end
     local style=s.persona.style or 0.5
     local gain=U.lerp(K.moodGainPro,K.moodGainAm,style)
     -- Stress : retombée, puis suiveur collé, contact, erreur, place perdue.
@@ -107,10 +107,15 @@ function M.update(t,e,frame,now)
     elseif c.stint~=s.stint then
      c.stint=s.stint; c.carry=p.enduranceOverlay and 0 or c.fatigue*(1-K.moodFatigueRest); c.progressAt=raceShare
     end
-    c.fatigue=U.clamp(c.carry+max(0,now-s.stintStart)/K.moodFatigueStint+K.moodFatigueRace*max(0,raceShare-c.progressAt),0,1)
+    if s.crew then
+      local driving=s.crew.continuous
+      local earlier=max(0,s.crew.time[s.crew.slot]-driving)
+      c.fatigue=U.clamp((driving+earlier*0.15)/K.moodFatigueStint,0,1)
+     else c.fatigue=U.clamp(c.carry+max(0,now-s.stintStart)/K.moodFatigueStint+K.moodFatigueRace*max(0,raceShare-c.progressAt),0,1) end
     if frozen(e,frame,s,p,now,i) then clear(s); c.level=1
     else
      local aggr,caution,level,risk,lapse=M.outputs(c.stress,c.fatigue,s.persona.assertiveness or 0.5,phase)
+     local top=s.top or 0; if top>0 then aggr=U.lerp(aggr,max(1,aggr),top); caution=U.lerp(caution,min(1,caution),top); level=U.lerp(level,max(1,level),top); risk=U.lerp(risk,min(1,risk),top); lapse=U.lerp(lapse,1,top) end -- 2.2.0 : ni stress ni fatigue à 110 %
      s.moodAggr=aggr; s.moodCaution=caution; s.moodRisk=risk; s.moodFatigue=lapse; c.level=level
      -- Journal : seuil franchi, au plus une ligne par IA toutes les K.moodLogGap s.
      local stressed=c.stress>=K.moodLogStress

@@ -11,6 +11,7 @@ local Drivers=require('src/drivers') -- 2.1.0 : réglages pilote par pilote
 local K=C.K
 local M={}
 M.Signals=require('src/signals')
+M.Lineuse=require('src/lineuse') -- 2.2.0 : lignes d'IA alternatives
 -- 2.0.7 (K.sideCap, décision du pilote du 3 décembre) : décalage écrit ramené à la largeur bornée aux marches de la
 -- largeur annoncée (src/snapshot.lua, a.leftScale / a.rightScale ; 1 ailleurs) : il reste en mètres quand la largeur
 -- annoncée d'un côté saute (entrée des stands). Écrit positif : côté droit (même repère que src/director.lua, M.reachable).
@@ -19,7 +20,7 @@ local function sideScaled(car,offset)
  if offset>0 then return offset*(car.rightScale or 1) elseif offset<0 then return offset*(car.leftScale or 1) end
  return offset
 end
-local setters={level='setAILevel',aggression='setAIAggression',caution='setAICaution',offset='setAISplineOffset',grip='setExtraAIGrip',speed='setAITopSpeed',rain='setAIRainTyres',tyres='setAITyres',pit='setAIPitStopRequest',
+local setters={line='setAISpline',level='setAILevel',aggression='setAIAggression',caution='setAICaution',offset='setAISplineOffset',grip='setExtraAIGrip',speed='setAITopSpeed',rain='setAIRainTyres',tyres='setAITyres',pit='setAIPitStopRequest',
  stop='setAIStopCounter',flag='overrideRacingFlag',park='setAINoInput',teleport='teleportCarTo',penalty='setCarPenalty',drs='allowCarDRS',drsActive='setCarDRS',air='setAirDensityMultiplier',brakeMistake='setAIBrakeMistake',tractionMistake='setAITractionMistake',fuel='overrideAIRequestedFuel',startDelay='setAITimeToStart',awake='awakeCar',noRetire='preventAIFromRetiring',position='setCarPosition',velocity='setCarVelocity',repairBody='setCarBodyDamage',repairSuspension='setSuspensionDamage',repairEngine='setCarEngineLife',fuelSet='setCarFuel',throttle='setAIThrottleLimit',tyreKm='setTyresVirtualKM',ers='setMGUKDelivery'}
 local windowIDs={'main'}
 -- Événements de l'applicateur vers le journal du moteur (relié par le fichier d'entrée).
@@ -29,7 +30,11 @@ local function note(a,level,text,index) if a.note then a.note(level,text,index) 
 -- batterie au début ; à la fin, mode relu juste avant le retour (prouve qu'AC a gardé le mode pendant le tour) et batterie.
 local function batteryText(k) return k and k>=0 and string.format('%.0f%%',k*100) or '?' end
 local function ersApply(a,s,car,mode,now,tag,cmd)
- if not a.caps.ers.available then s.ersSent=nil; return end
+ if not a.caps.ers.available then
+  -- Capability gone: one forced restore (refused when missing), then nothing left to give back.
+  if s.ersSent~=nil then Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0); s.ersSent=nil; s.ersForce=false; a.recoveryDirty=true end
+  return
+ end
  if mode then
   if s.ersSent==mode then
    -- Silverstone (16 déc., décision du pilote « cumuler les essais ») : Boosts de 0,1-1,4 s, jamais 2 s d'affilée : temps
@@ -45,9 +50,10 @@ local function ersApply(a,s,car,mode,now,tag,cmd)
     -- gère elle-même son mode. Refus noté une fois, mode d'avant rendu, plus jamais écrit pour elle (cmd.ersRefused :
     -- Overtake par gain de niveau, pas de Boost, src/director.lua).
     cmd.ersRefused=true
-    note(a,'INFO',string.format('mode MGU-K refuse: %s relu %d apres %.1f s de reecriture, retour au mode %d ; overtake par le niveau, boost coupe',car.name~='' and car.name or car.id,car.mguk,cmd.ersMiss,s.ersOrig or 0),car.index+1)
-    Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0)
-    s.ersSent=nil; s.ersForce=false
+    note(a,'INFO',string.format('mode MGU-K refuse: %s relu %d apres %.1f s de reecriture, retour au mode %d, boost coupe',car.name~='' and car.name or car.id,car.mguk,cmd.ersMiss,s.ersOrig or 0),car.index+1)
+    if Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0) then
+     s.ersSent=nil; s.ersForce=false; a.recoveryDirty=true
+    end
     return
    end
    -- Course RSS du 15 décembre (63 passages, « mode relu 2 » à chaque fin) : mode remis par AC ou par la voiture. Relu
@@ -62,14 +68,14 @@ local function ersApply(a,s,car,mode,now,tag,cmd)
   end
   if s.ersSent==nil then s.ersOrig=(car.mguk or -1)>=0 and car.mguk or 0; s.ersKers=car.kers; s.ersAt=now; s.ersSeenAt=now; s.ersForce=false; s.ersTag=tag or 'overtake mode' end
   if Caps.call(a.caps,'ers',car.index,mode) then
-   s.ersSent=mode; s.ersWriteAt=now
+   s.ersSent=mode; s.ersWriteAt=now; a.recoveryDirty=true
    note(a,'INFO',string.format('%s: %s mode MGU-K %d -> %d (batterie %s)',s.ersTag,car.name~='' and car.name or car.id,s.ersOrig,mode,batteryText(car.kers)),car.index+1)
   end
  elseif s.ersSent~=nil then
   local read=car.mguk or -1
   if Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig) then
    note(a,'INFO',string.format('%s: %s fin apres %.1f s, mode relu %d%s, retour au mode %d, batterie %s -> %s',s.ersTag or 'overtake mode',car.name~='' and car.name or car.id,now-(s.ersAt or now),read,s.ersForce and ' (reecrit)' or '',s.ersOrig,batteryText(s.ersKers),batteryText(car.kers)),car.index+1)
-   s.ersSent=nil; s.ersForce=false
+   s.ersSent=nil; s.ersForce=false; a.recoveryDirty=true
   end
  end
 end
@@ -132,14 +138,17 @@ local function setBrakeStraight(controls,value) setBrake(controls,value); contro
 -- Beta 1.64 : clignotants d'une IA (value : 0 aucun, 1 gauche, 2 droite, 3 détresse), voiture cible rendue au joueur
 -- (extra : index AC du joueur, 0 sans joueur) dans le même appel, même en cas d'erreur.
 local function turnSignals(index,value,back)
- if ac.setTargetCar(index)==false then ac.setTargetCar(back or 0); return false end
- local ok,err=pcall(ac.setTurningLights,value)
- ac.setTargetCar(back or 0)
- if not ok then error(err) end
- return true
+ local selected,targeted=pcall(ac.setTargetCar,index)
+ if not selected or targeted==false then pcall(ac.setTargetCar,back or 0); return false end
+ local ok,result=pcall(ac.setTurningLights,value)
+ local returned,accepted=pcall(ac.setTargetCar,back or 0)
+ if not returned or accepted==false then pcall(ac.setTargetCar,0) end
+ if not ok then error(result) end
+ return result~=false
 end
+local lineFrom={source=nil,hints=nil} -- ligne et consignes d'origine du circuit (linesOpen)
 local function write(name,index,value,extra)
- if name=='turnSignals' then return pcall(turnSignals,index,value,extra) end
+ if name=='turnSignals' then local ok,done=pcall(turnSignals,index,value,extra); return ok and done~=false,not ok and done or nil end -- voiture cible refusée par CSP : un échec, à retenter
  if name=='brake' or name=='flash' then
   local ok,controls=pcall(ac.overrideCarControls,index)
   if not ok or not controls then return false end
@@ -151,6 +160,15 @@ local function write(name,index,value,extra)
  -- Pénalité du joueur : coupure des gaz pendant value secondes, sans indice de voiture.
  if name=='penalty' then return pcall(f,extra or ac.PenaltyType and ac.PenaltyType.SlowDown or K.penaltySlowDown,value) end
  if name=='offset' then return pcall(f,index,value,extra) end
+ -- Ligne d'une IA (2.2.0) : fichier, ou nil pour la ligne du circuit ; refus de CSP (false) : un échec.
+ -- Relecture de la nuit du 23 déc. : anciennes versions de CSP, qui n'acceptent pas nil : le fichier du circuit lui-même ; et les
+ -- consignes de vitesse du circuit (ai_hints.ini) sont données avec la ligne, sinon l'IA les perdait.
+ if name=='line' then
+  local ok,taken
+  if value~=nil then if lineFrom.hints then ok,taken=pcall(f,index,value,lineFrom.hints) else ok,taken=pcall(f,index,value) end
+  else ok,taken=pcall(f,index,nil); if (not ok or taken==false) and lineFrom.source then ok,taken=pcall(f,index,lineFrom.source) end end
+  return ok and taken~=false,not ok and taken or nil
+ end
  if name=='position' then return pcall(f,index,value,extra) end -- position, puis direction
  if name=='tractionMistake' then return pcall(f,index,value,extra) end -- durée, puis sévérité (multiplicateur des gaz)
  if name=='fuel' then return pcall(f,index,value,extra) end -- litres demandés, puis tours avant un arrêt natif
@@ -161,7 +179,7 @@ local function write(name,index,value,extra)
  return pcall(f,index,value)
 end
 function M.new()
- local a={cars={},allowed=false,errors=0,rejected=0,stores={},dirtyAt=0,dirty=false,lastSave=-math.huge,recoveryDirty=false,storageErrors=0,
+ local a={lineuse=M.Lineuse.new(),cars={},allowed=false,errors=0,rejected=0,stores={},dirtyAt=0,dirty=false,lastSave=-math.huge,recoveryDirty=false,storageErrors=0,
   port={present=present,write=write},releaseToken=nil,sessionToken=nil,safety={left=false,right=false,nearest=0},offsetSign=0,aiFunctions={},presets={},presetStores={},menuVisible=false,menuLast=nil,
   flagOverride=false,flagValue=0,flagAt=-math.huge,trackLights=nil,trackLightsSource='',trackLightsFor=nil,laneNoted={}}
  for i=1,K.maxCars do a.cars[i]={owned=false,reset=false,level=nil,aggression=nil,caution=nil,offset=0,brake=0,grip=nil,
@@ -193,10 +211,20 @@ function M.clock(a)
  if not timer.announced and a.note then timer.announced=true; note(a,'INFO','cout par image mesure par: '..timer.source,-1) end
  timer.failures=0; return result
 end
+-- One permission decision per snapshot, shared by normal writes and restoration.
+function M.context(a,frame,valid,final)
+ a.allowed=false; a.caps.blocked=true
+ a.offline=valid and frame and frame.online==false and frame.replay==false and (frame.count or 0)>0 or false
+ -- Unload: restoring never depends on the last read; only an online session (last known frame) blocks it.
+ if final and frame and frame.online~=true then a.offline=true end
+ a.blocked=not a.offline or (not final and frame.paused~=false)
+ return not a.blocked
+end
 function M.access(a)
  a.allowed=false
+ if a.blocked then return false end
  if not physics or not callable(physics.allowed) then return false end
- local ok,allowed=pcall(physics.allowed); a.allowed=ok and allowed==true
+ local ok,allowed=pcall(physics.allowed); a.allowed=ok and allowed==true; a.caps.blocked=not a.allowed
  if not ok then a.errors=a.errors+1 end
  return a.allowed
 end
@@ -382,13 +410,16 @@ local function restoreRain(a,s,car)
  if s.rainHint~=nil and Caps.restoreCall(a.caps,'rain',car.index,s.originalRain) then s.rainHint=nil; a.recoveryDirty=true end
 end
 -- Livrée d'origine rendue à une voiture habillée en voiture de sécurité (elle ne l'est plus, ou l'app se décharge).
-local function restoreSkin(s,car)
+-- off : app coupée, voitures plus lues (car.valid faux) : dernière voiture connue à cette place.
+local function restoreSkin(s,car,off)
  if not s.skinOriginal then return end
  local original=s.skinOriginal; s.skinOriginal=nil; s.skinApplied=nil
- if car.valid and callable(ac.findNodes) and callable(ac.getFolder) then
+ if (car.valid or off and (car.id or '')~='') and callable(ac.findNodes) and callable(ac.getFolder) then
   pcall(function() ac.findNodes('carRoot:'..car.index):applySkin(ac.getFolder(ac.FolderID.ContentCars)..'/'..car.id..'/skins/'..original) end)
  end
 end
+-- 2.2.0 (décision du pilote du 22 déc.) : app coupée par son interrupteur : livrée rendue aussitôt, plus seulement au déchargement.
+function M.releaseSkins(a,frame) for i=1,frame.count do local s=a.cars[i]; if s and s.skinOriginal then restoreSkin(s,frame.cars[i],true) end end end
 -- Beta 1.58 (MJFox, Overtake) : une voiture gardée par l'app n'est plus commandée dans la voie des stands (arrivée, arrêt,
 -- fin de session) ; ses dernières valeurs y restaient (décalage, vitesse limitée, prudence…) et l'envoyaient dans le mur.
 -- Rendue à AC dans la voie : décalage ramené à 0 par une rampe courte (une file, aucun voisin à ménager), puis niveau,
@@ -420,12 +451,29 @@ local function laneRelease(a,s,car,now,i)
   end
  end
 end
+
+-- Auxiliary controls belong to an entry, never to its replacement in a slot.
+local function clearAux(s)
+ s.ersSent=nil; s.ersForce=false; s.ersOrig=nil; s.air=nil; s.coldHint=nil; s.coldBase=nil; s.coldBaseId=nil
+ s.throttle=nil; s.scHeld=false; s.parked=false; s.stop=false; s.pitRequest=false; s.fuelRequested=-1; s.line=nil; s.lineKind=nil; s.lineSent=nil; s.lineAt=nil; s.linePlace=nil
+end
+local function releaseSafetyCar(a,s,car)
+ -- These two counters are independent. If CSP rejects one, retain the
+ -- outstanding release across the next tick and the recovery checkpoint.
+ if s.scDelay~=false then s.scDelay=a.caps.startDelay.reason~='missing' and not Caps.restoreCall(a.caps,'startDelay',car.index,0) end
+ if s.scStop~=false then s.scStop=a.caps.stop.reason~='missing' and not Caps.restoreCall(a.caps,'stop',car.index,0) end
+ s.scHeld=s.scDelay or s.scStop
+ if not s.scHeld then s.scHoldAt=-math.huge end
+ a.recoveryDirty=true
+end
 -- keepParked : fin de session, les voitures garées restent garées (rendues à la session suivante ou au déchargement).
 function M.restore(a,frame,pendingOnly,now,final,keepParked)
  if not a.allowed or frame.online or not final and (frame.replay or frame.paused) then for i=1,K.maxCars do if a.cars[i].owned then a.cars[i].reset=true end end; return end
  if not pendingOnly and a.flagOverride and Caps.restoreCall(a.caps,'flag',-1,K.flagNone) then a.flagOverride=false; a.flagValue=K.flagNone; a.recoveryDirty=true; M.flagReleased(a); note(a,'INFO','panneaux lumineux du circuit: rendus a AC (commandes rendues)',-1) end
  if final then M.releaseBlackFlag(a) end
- if final then M.publishCaution(a,frame,now or 0,true) end -- 2.0.8.1 : liste de prudence vidée
+ -- 2.0.8.1 : liste de prudence vidée ; 2.2.0 (relecture du 22 déc.) : à toute restitution complète (app coupée, séance
+ -- finie), plus seulement au déchargement : une voiture rendue à AC n'y est plus.
+ if (final or not pendingOnly) and (a.cautionList or '')~='' then local due=a.cautionAt; M.publishCaution(a,frame,now or 0,true); a.cautionAt=due end
  if not pendingOnly then M.coldHintRelease(a,frame) end -- 2.0.8.1 pneus froids : indice de grip rendu (arrêt de l'app, restitution finale)
  if not pendingOnly then M.releaseDrs(a,frame) end
  -- Beta 1.64 : clignotants des IA éteints.
@@ -434,18 +482,22 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
   local car=frame.cars[i]; local s=a.cars[i]
   if final then restoreSkin(s,car) end
   -- Attente de sortie des stands en cours (essais, qualifications) : annulée à la restitution, l'IA part aussitôt.
-  if not pendingOnly and s.startDelayFor~='' then
-   if car.valid and car.control and not car.player and car.inPitBox then Caps.restoreCall(a.caps,'startDelay',car.index,0) end
-   s.startDelayFor=''
+  if not pendingOnly and s.startDelayFor~='' and car.valid then
+   if car.player or not car.control or not car.inPitBox or s.delayID~=(car.identity or car.id)
+     or Caps.restoreCall(a.caps,'startDelay',car.index,0) then
+    s.startDelayFor=''; s.delayID=nil
+   end
   end
   if s.owned and (not pendingOnly or s.reset) then
    s.reset=true
-   if car.valid and s.id~=(car.identity or car.id) then s.owned=false; s.reset=false; s.offset=0; s.offsetSign=nil; s.recovered=false; a.recoveryDirty=true end
+   if s.line and car.valid and s.id==(car.identity or car.id) then M.Lineuse.drop(a.lineuse,a,s,car,Caps,s.offset) end
+   if car.valid and s.id~=(car.identity or car.id) then clearAux(s); s.owned=false; s.reset=false; s.offset=0; s.offsetSign=nil; s.recovered=false; a.recoveryDirty=true end
+   if s.owned and car.valid and car.player then M.handBack(a,s,car,frame,i,now,final) end
    local mine=s.owned and car.valid and car.control and not car.player and (car.identity or car.id)==s.id
    if mine and s.stop and Caps.restoreCall(a.caps,'stop',car.index,0) then s.stop=false; a.recoveryDirty=true end
    if mine and s.parked and not keepParked and Caps.restoreCall(a.caps,'park',car.index,false) then s.parked=false; s.parkAt=-math.huge; a.recoveryDirty=true end
    -- Beta 1.50 : voiture de sécurité retenue par l'attente d'AC : attente levée à la restitution.
-   if mine and s.scHeld and not keepParked then Caps.restoreCall(a.caps,'startDelay',car.index,0); Caps.restoreCall(a.caps,'stop',car.index,0); s.scHeld=false; s.scHoldAt=-math.huge; a.recoveryDirty=true end
+   if mine and s.scHeld and not keepParked then releaseSafetyCar(a,s,car) end
    -- Frein additionnel relâché aussi hors conduite (stands, hors piste) : seule écriture de frein admise aux stands.
    if mine and s.brake~=0 and Caps.restoreCall(a.caps,'brake',car.index,0) then s.brake=0; a.recoveryDirty=true end
    if mine and (final or not car.offtrack) then
@@ -489,9 +541,13 @@ function M.restore(a,frame,pendingOnly,now,final,keepParked)
     if s.grip~=nil then if Caps.restoreCall(a.caps,'grip',car.index,K.gripBase) then s.grip=nil else good=false end end
     if s.brake~=0 then good=false end
     if s.speed~=nil then if cool then good=false elseif Caps.restoreCall(a.caps,'speed',car.index,K.unlimitedSpeed) then s.speed=nil else good=false end end
-    if s.throttle~=nil then if Caps.restoreCall(a.caps,'throttle',car.index,1) then s.throttle=nil else good=false end end
-    if s.ersSent~=nil then if Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0) then s.ersSent=nil else good=false end end
-    if s.air~=nil then if Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil else good=false end end
+    if s.throttle~=nil then if Caps.restoreCall(a.caps,'throttle',car.index,1) or not a.caps.throttle.available then s.throttle=nil else good=false end end
+    -- A control whose capability is gone cannot be given back: dropped, the car is always released. The cold-tyre
+    -- hint (M.coldHint, M.coldHintRelease) and the Safety Car hold (releaseSafetyCar) never keep a car, as in 2.1.0.
+    if s.ersSent~=nil then
+     if Caps.restoreCall(a.caps,'ers',car.index,s.ersOrig or 0) or not a.caps.ers.available then s.ersSent=nil; s.ersForce=false; a.recoveryDirty=true else good=false end
+    end
+    if s.air~=nil then if Caps.restoreCall(a.caps,'air',car.index,1) or not a.caps.air.available then s.air=nil; a.recoveryDirty=true else good=false end end
     if s.rainHint~=nil or s.pitRequest or s.stop or s.parked or s.fuelRequested>=0 then good=false end
     if good then s.owned=false; s.reset=false; s.offset=0; s.offsetSign=nil; s.level=nil; s.aggression=nil; s.caution=nil; s.grip=nil; s.brake=0; s.speed=nil; s.recovered=false; s.restoredAt=now; s.justRestored=true; a.recoveryDirty=true end
    end
@@ -525,11 +581,62 @@ local function field(a,s,name,index,owned,value,epsilon,original,now)
   end
  elseif s[name]~=nil and Caps.restoreCall(a.caps,name,index,original) then s[name]=nil; a.recoveryDirty=true end
 end
+-- 2.2.0 (relecture de la nuit du 23 décembre) : voiture du joueur conduite par l'app puis reprise. Toutes les restitutions ordinaires
+-- exigent une IA : rien n'était rendu, ni la densité d'air, ni le mode MGU-K, ni un frein du radar en cours. Un humain au volant :
+-- tout ce qui agit sur sa voiture est remis à neutre dans la même image. AC toujours au volant (arrivée franchie, app coupée) :
+-- réglages d'IA compris. Écritures directes, hors du compte des échecs (elles ne coupent jamais une fonction pour les autres).
+function M.handBack(a,s,car,frame,i,now,final)
+ if (car.identity or car.id)~=s.id then return end
+ local auto=car.autopilot==true; local kind=auto and 'auto' or 'human'
+ if s.handed==kind then return end
+ local port,left,more=a.caps.port,false,false
+ local function back(name,value,extra,free)
+  if not port.present(name) then return true end
+  local ok=port.write(name,car.index,value,extra); if not ok and not free then left=true end; return ok or free==true
+ end
+ -- Ce qui agit sur la voiture d'un humain.
+ if s.brake~=0 and back('brake',0) then s.brake=0 end
+ if s.air~=nil and back('air',1) then s.air=nil end
+ if s.ersSent~=nil and back('ers',s.ersOrig or 0) then s.ersSent=nil; s.ersForce=false end
+ if s.parked and back('park',false) then s.parked=false; s.parkAt=-math.huge end
+ -- Réglages d'IA : rendus aussi (limite de vitesse d'une VSC relue plus tard par le pilote automatique, déplacement attendu par une
+ -- nouvelle mesure du sens latéral) ; un refus de CSP, un humain au volant, est sans suite (free).
+ local free=not auto
+ if s.stop and back('stop',0,nil,free) then s.stop=false; s.stopAt=-math.huge end
+ if s.throttle~=nil and back('throttle',1,nil,free) then s.throttle=nil end
+ if s.speed~=nil and back('speed',K.unlimitedSpeed,nil,free) then s.speed=nil end
+ if s.grip~=nil and back('grip',K.gripBase,nil,free) then s.grip=nil end
+ if s.caution~=nil and back('caution',K.defaultCaution,nil,free) then s.caution=nil end
+ if s.level~=nil and back('level',s.originalLevel,nil,free) then s.level=nil end
+ if s.aggression~=nil and back('aggression',s.originalAggression,nil,free) then s.aggression=nil end
+ if s.rainHint~=nil and back('rain',s.originalRain,nil,free) then s.rainHint=nil end
+ if s.fuelRequested>=0 and back('fuel',math.huge,nil,free) then s.fuelRequested=-1; s.fuelLogged=nil end
+ if s.pitRequest then if auto and car.pit then more=true elseif back('pit',false,nil,free) then s.pitRequest=false end end
+ -- Déplacement : AC toujours au volant, retour en douceur et jamais vers une voiture à côté (comme M.restore).
+ if s.offset~=0 then
+  -- Au déchargement (final), aucune image ne suit : d'un coup. Sinon même vitesse de retour que laneRelease, au temps réel.
+  local step=0; local pace=0
+  if auto and not final then local dt=now and s.laneAt and math.max(0,math.min(K.laneReleaseStep,now-s.laneAt)) or 0; s.laneAt=now; pace=K.laneReleaseRate*dt end
+  if auto and not final and math.abs(s.offset)>pace+K.offsetEpsilon then
+   Perception.occupancy(frame.cars,frame.count,i,a.g or C.globalDefaults,a.safety)
+   local sense=s.offsetSign or a.offsetSign; local canonical=s.offset*(sense==0 and 1 or sense)
+   more=true; step=canonical>0 and a.safety.left or canonical<0 and a.safety.right; step=step and s.offset or s.offset-U.sign(s.offset)*pace
+  end
+  if step~=s.offset and back('offset',step,false,free) then s.offset=step end
+ end
+ if s.offset==0 then s.offsetReset=true end
+ if more and not left then return end
+ s.handTries=(s.handTries or 0)+1
+ if not left or s.handTries>=K.handTries then
+  s.handed=kind; s.handTries=0; a.recoveryDirty=true; if not left then s.owned=false; s.reset=false; s.offsetSign=nil end
+  note(a,left and 'WARN' or 'INFO',left and 'voiture rendue: remise a neutre incomplete' or auto and 'voiture rendue a AC: reglages de l app remis a neutre' or 'volant repris par le joueur: reglages de l app remis a neutre',car.index+1)
+ end
+end
 local function claim(a,s,car,now)
  if s.owned and s.id==(car.identity or car.id) then return end
  -- Beta 1.52 : autre voiture dans l'emplacement (déjà prise une fois) : sorties de la voiture de sécurité comptées pour
  -- la précédente oubliées.
- if s.id~='' and s.id~=(car.identity or car.id) then s.scEscapes=nil end
+ if s.id~='' and s.id~=(car.identity or car.id) then clearAux(s); s.scEscapes=nil; s.runFuelVisit=nil end
  s.id=car.identity or car.id
  if s.restoredAt~=now then s.originalLevel=car.aiLevel; s.originalAggression=car.aiAggression end
  s.owned=true; s.recovered=false; a.recoveryDirty=true
@@ -661,8 +768,8 @@ local function pitRequest(a,s,car,cmd,now)
  -- l'emplacement, voiture arrêtée (le tour en cours, à l'arrêt, n'est pas un tour lancé).
  if s.runFuelVisit and s.id~=(car.identity or car.id) then s.runFuelVisit=nil end
  if (cmd.runFuelSet or -1)>=0 and car.inPitBox and car.kmh<=K.tyreStopSpeed and s.runFuelVisit~=cmd.runFuelVisit and a.caps.fuelSet.available then
-  claim(a,s,car,now); s.runFuelVisit=cmd.runFuelVisit
-  if Caps.call(a.caps,'fuelSet',car.index,cmd.runFuelSet) then note(a,'INFO',string.format('carburant du passage: %.1f L (%.1f L avant)',cmd.runFuelSet,car.fuel or -1),car.index+1) end
+  claim(a,s,car,now)
+  if Caps.call(a.caps,'fuelSet',car.index,cmd.runFuelSet) then s.runFuelVisit=cmd.runFuelVisit; note(a,'INFO',string.format('carburant du passage: %.1f L (%.1f L avant)',cmd.runFuelSet,car.fuel or -1),car.index+1) end
  end
  -- Journal : carburant à l'entrée et à la sortie de l'emplacement (sens de la demande vérifié en jeu).
  if car.inPitBox and not s.fuelBoxed then s.fuelBoxed=true; s.fuelBefore=car.fuel or -1
@@ -676,8 +783,10 @@ end
 local function startDelay(a,s,car,cmd)
  local wait=cmd.startDelay or -1
  if wait<0 or s.startDelayFor==cmd.startDelayFor or not car.valid or not car.control or car.player or wait>0 and not car.inPitBox then return end
- s.startDelayFor=cmd.startDelayFor
- if Caps.call(a.caps,'startDelay',car.index,wait) and wait==0 then note(a,'WARN','sortie des stands etalee: attente annulee (voiture sortie de son emplacement)',car.index+1) end
+ if Caps.call(a.caps,'startDelay',car.index,wait) then
+  s.startDelayFor=cmd.startDelayFor; s.delayID=wait>0 and (car.identity or car.id) or nil
+  if wait==0 then note(a,'WARN','sortie des stands etalee: attente annulee (voiture sortie de son emplacement)',car.index+1) end
+ end
 end
 -- 2.0.9.1 (deux joueurs, 10 décembre : « ODE INTERNAL ERROR 1 / assertion !row1_norm_fault » après un moment de
 -- roulage avec des IA, depuis la 2.0.8, jamais en 2.0.6 ; dumps sans la mémoire Lua : cause non prouvée ; décision du
@@ -730,6 +839,16 @@ end
 -- demande (jeton cmd.placeFor) ; nouvel essai seulement après un refus des garde-fous. Pose vérifiée sur la voiture :
 -- pas de saut vu ni de déplacement de plus de K.placeMoved m dans les K.placeVerify s : plus aucune pose jusqu'au
 -- prochain lancement (a.poseBroken ; AdvancedIA.lua : secours et repose en piste coupés, dépannage comme en 2.0.6).
+-- 2.2.0 (journal d'un joueur du 23 décembre, CSP 0.2.11 : une seule pose, jamais vue, puis « ODE INTERNAL ERROR 1 » 8 s plus tard ; quatrième
+-- cas du même genre) : CSP d'avant le champ isAIUsingRainTyres : aucune pose du tout, dépannage au stand comme sans cette fonction.
+function M.oldPatch(a,frame)
+ if a.patchSeen==nil and ac.getPatchVersion then
+  local ok,text=pcall(ac.getPatchVersion); local good,code=pcall(function() return ac.getPatchVersionCode() end); a.patchSeen=ok and tostring(text) or '?'
+  note(a,'INFO',string.format('version de CSP: %s (%s)',a.patchSeen,good and tostring(code) or '?'))
+ end
+ if a.poseBroken or not frame or not (frame.missingCar or ''):find('isAIUsingRainTyres',1,true) then return end
+ a.poseBroken=true; note(a,'INFO','deplacement: version de CSP trop ancienne pour reposer une voiture en piste, depannage au stand')
+end
 local function poseChecked(a,s,car,now)
  if not s.poseCheck then return end
  if not car.valid or car.teleport or (car.x-s.poseCheckX)^2+(car.z-s.poseCheckZ)^2>K.placeMoved*K.placeMoved then s.poseCheck=nil; return end
@@ -1132,8 +1251,10 @@ local function safety(a,s,car,cmd,now,started)
   if held then
    if car.inPitBox then
     if now>=(s.scHoldAt or -math.huge) or s.scHoldAt-now>K.scHoldPeriod then
-     s.scHoldAt=now+K.scHoldPeriod; Caps.call(a.caps,'startDelay',car.index,K.scHoldTime); Caps.call(a.caps,'stop',car.index,K.scHoldStop)
-     if not s.scHeld then s.scHeld=true; a.recoveryDirty=true; note(a,'INFO','voiture de securite: retenue a son emplacement (attente d AC), prete a sortir par la voie des stands',car.index+1) end
+     s.scHoldAt=now+K.scHoldPeriod
+     s.scDelay=Caps.call(a.caps,'startDelay',car.index,K.scHoldTime) or s.scHeld and s.scDelay~=false
+     s.scStop=Caps.call(a.caps,'stop',car.index,K.scHoldStop) or s.scHeld and s.scStop~=false
+     if not s.scHeld and (s.scDelay or s.scStop) then s.scHeld=true; a.recoveryDirty=true; note(a,'INFO','voiture de securite: retenue a son emplacement (attente d AC), prete a sortir par la voie des stands',car.index+1) end
     end
    -- 2.0.6 x (passe 22, courses du 26 et du 27 novembre : « a quitte son emplacement malgre l attente (1 / 2) » au
    -- placement de la grille par le jeu, avant le départ ; décision du pilote du 27 novembre) : hors de son emplacement
@@ -1150,8 +1271,8 @@ local function safety(a,s,car,cmd,now,started)
  else
   -- Beta 1.52 : retenue levée sans libération (scPark retombé sans scRelease) : attente native de K.scHoldTime s et
   -- freinage forcé rendus à AC (avant : laissés posés, la voiture restait à son emplacement).
-  if s.scHeld then Caps.restoreCall(a.caps,'startDelay',car.index,0); Caps.restoreCall(a.caps,'stop',car.index,0); a.recoveryDirty=true end
-  s.teleported=false; s.teleportAt=-math.huge; s.scHeld=false; s.scHoldAt=-math.huge
+  if s.scHeld then releaseSafetyCar(a,s,car) end
+  s.teleported=false; s.teleportAt=-math.huge; s.scHoldAt=-math.huge
   if s.parked and Caps.restoreCall(a.caps,'park',car.index,false) then
    s.parked=false; s.parkAt=-math.huge; a.recoveryDirty=true
    -- 2.0.9.1 (journaux d'un joueur, 11 décembre : IA retirées en qualifications, libérées à la course suivante mais restées
@@ -1250,6 +1371,7 @@ function M.cooldown(a,frame,t,g,now)
   -- quitter son emplacement) : garage renouvelé toutes les K.parkPeriod s à son emplacement ; sortie de son
   -- emplacement (relâchée par le jeu) : ramenée à son stand, au plus toutes les K.parkReturnPeriod s (avant : garée une
   -- seule fois, relâchée elle repartait se traîner en piste).
+  if s.line and car.valid then M.Lineuse.drop(a.lineuse,a,s,car,Caps,s.offset) end
   if c.park and car.valid and car.control and not car.player then
    if car.inPitBox then
     if a.caps.park.available and (not s.parked or now>=(s.finishParkAt or -math.huge) or s.finishParkAt-now>K.parkPeriod) then
@@ -1263,6 +1385,12 @@ function M.cooldown(a,frame,t,g,now)
      note(a,'INFO',string.format('apres l arrivee: %s sortie de son stand, ramenee et garee',car.name~='' and car.name or tostring(car.index)),car.index+1)
     end
    end
+  end
+  -- Une voiture à la fois (K.coolHomeGap s) : la première de la file dégage la route, les suivantes repartent souvent seules.
+  if c.on and c.home and car.valid and car.control and not car.player and not car.pit and a.caps.teleport.available and (now>=(a.coolHomeAt or -math.huge) or (a.coolHomeAt or 0)-now>K.coolHomeGap) and (now>=(s.finishReturnAt or -math.huge) or s.finishReturnAt-now>K.parkReturnPeriod) then
+   claim(a,s,car,now); s.finishReturnAt=now+K.parkReturnPeriod; a.coolHomeAt=now+K.coolHomeGap
+   moveNote(a,car,string.format('deplacement: %s ramenee a son stand (arretee en piste apres l arrivee)',carLabel(car)))
+   Caps.call(a.caps,'teleport',car.index,'PIT')
   end
   if c.on and car.valid and car.control and not car.player and not car.pit then
    local first=not s.cooling
@@ -1316,7 +1444,25 @@ function M.penalty(a,frame,t)
  if t.requestId==(a.penaltyServed or 0) then return end
  if not a.allowed or frame.online or frame.replay or frame.paused or frame.player==0 then return end
  -- Beta 1.56 : coupure des gaz des limites de piste remplacée par du temps (pas écrite à temps) : jamais écrite ensuite.
- if t.cancelled==t.requestId then a.penaltyServed=t.requestId; return end
+ if t.cancelled==t.requestId then a.penaltyServed=t.requestId; a.penaltyHeld=nil; return end
+ -- 2.2.0 (courses en jeu du 22 déc.) : AC exige que sa coupure des gaz soit purgée « avant la fin du tour en cours », sinon
+ -- drapeau noir : donnée à 313 m de la ligne, elle disqualifiait le joueur 6 s plus tard. Trop près de la ligne pour la
+ -- purger : elle attend le tour suivant ; course finie entre-temps : jamais écrite.
+ if t.kind~='dq' then
+  local me=frame.cars and frame.cars[frame.player]
+  if me and me.finished then a.penaltyServed=t.requestId; a.penaltyHeld=nil; note(a,'INFO','penalite sans effet: course finie avant de pouvoir la purger',frame.player); return end
+  -- Relecture de la nuit du 23 déc. : vitesse plancher (dernier virage lent avant la ligne) ; et, une fois retenue, elle attend que
+  -- le compteur de tours change : la ligne d'arrivée n'est pas toujours à la position 0 de la trajectoire.
+  -- Écrite au plus tard K.penaltyPast m après la position 0 (compteur de tours resté à 0 au départ), et retenue sur un tiers du
+  -- tour au plus (très petit circuit).
+  local held=me~=nil and a.penaltyHeld==t.requestId; local past=held and (me.spline or 1)<0.5 and me.spline*(frame.length or 0)>K.penaltyPast
+  local same=me and me.lapValid and held and a.penaltyHeldLap==me.lap and not past
+  if me and me.splineValid and (frame.length or 0)>0 and (same or (1-me.spline)*frame.length<math.min(frame.length/3,((me.speed or 0)>=1 and math.max(me.speed,K.penaltyFloor) or 0)*(t.seconds+K.penaltyReact))) then
+   if a.penaltyHeld~=t.requestId then a.penaltyHeld=t.requestId; a.penaltyHeldLap=me.lap; note(a,'INFO',string.format('penalite retenue: ligne a %.0f m, purge au tour suivant',(1-me.spline)*frame.length),frame.player) end
+   return
+  end
+  a.penaltyHeld=nil
+ end
  local written
  if t.kind=='dq' then
   written=Caps.call(a.caps,'penalty',-1,-1,ac.PenaltyType and ac.PenaltyType.BlackFlag or K.penaltyBlackFlag)
@@ -1378,8 +1524,9 @@ end
 function M.drs(a,frame,commands,now)
  if not a.allowed or frame.online or frame.replay or frame.paused then return end
  if a.drsRelease and frame.count>0 then
-  for i=1,frame.count do Caps.restoreCall(a.caps,'drs',frame.cars[i].index,false) end
-  a.drsRelease=false; a.recoveryDirty=true
+  local failed=false
+  for i=1,frame.count do if not Caps.restoreCall(a.caps,'drs',frame.cars[i].index,false) then failed=true end end
+  a.drsRelease=failed; a.recoveryDirty=true
  end
  local any=false
  for i=1,frame.count do
@@ -1400,8 +1547,13 @@ function M.drs(a,frame,commands,now)
  a.drsAny=any
 end
 local function releaseDrs(a,frame)
- for i=1,frame.count do local s=a.cars[i]; if s.drsBlocked and Caps.restoreCall(a.caps,'drs',frame.cars[i].index,false) then s.drsBlocked=false; a.recoveryDirty=true end end
- a.drsAny=false
+ local pending=false
+ for i=1,frame.count do
+  local s=a.cars[i]
+  if s.drsBlocked and Caps.restoreCall(a.caps,'drs',frame.cars[i].index,false) then s.drsBlocked=false; a.recoveryDirty=true end
+  pending=pending or s.drsBlocked
+ end
+ a.drsAny=pending
 end
 M.releaseDrs=releaseDrs
 -- 2.0.8 : aspiration faite par l'app (src/towpush.lua) : forces écrites à chaque image, tâche physique arrêtée à la
@@ -1624,7 +1776,43 @@ function M.reportWrite(a,lines)
  a.reportFailures=(a.reportFailures or 0)+1
  return false,tostring(err or 'ouverture impossible'):sub(1,80)
 end
-function M.storeText(key,text) if ac.store then return pcall(ac.store,key,text) end return false end
+function M.storeText(key,text)
+ if not ac.store then return false end
+ local ok,result=pcall(ac.store,key,text)
+ return ok and result~=false
+end
+
+local function writeHint(fn,index,value)
+ if not callable(fn) then return false end
+ local ok,result=pcall(fn,index,value)
+ return ok and result~=false
+end
+function M.restoreCold(a,s,car,force)
+ if not car or not car.valid and not force or not s.coldHint then return false end
+ if s.coldBaseId~=(car.identity or car.id) then
+  s.coldHint=nil; s.coldBase=nil; s.coldBaseId=nil; a.recoveryDirty=true
+  return false
+ end
+ if force then
+  if a.allowed then writeHint(physics and physics.setAITyresHint,car.index,s.coldBase or 1) end
+  s.coldHint=nil; a.recoveryDirty=true
+  return true
+ end
+ if not car.control or car.player or not a.allowed or a.caps and a.caps.blocked then return false end
+ if not writeHint(physics and physics.setAITyresHint,car.index,s.coldBase or 1) then return false end
+ s.coldHint=nil; a.recoveryDirty=true
+ return true
+end
+local function coldFactor(car)
+ if not car.wearKnown or not car.tyreTemp or not car.tyreOptimum then return 1 end
+ local total=0
+ for j=1,4 do
+  local t,opt=car.tyreTemp[j],car.tyreOptimum[j]
+  if not U.finite(t) or not U.finite(opt) or opt<30 or opt>160 or t<=0 then return 1 end
+  total=total+math.max(0,opt-t)
+ end
+ return 1-0.045*U.clamp((total/4-8)/42,0,1)
+end
 -- 2.0.8.1 (demande de SuperHUD, accord du pilote du 9 décembre) : prudence écrite par l'app pour chaque IA (celle que
 -- CSP applique, sans lecture possible), publiée dans ac.store (K.cautionKey) au plus toutes les K.cautionPeriod s et
 -- seulement quand la liste change : « v=1;stamp=<n>;c=<index AC>:<prudence>,… », stamp + 1 à chaque écriture ; voiture
@@ -1635,50 +1823,102 @@ function M.storeText(key,text) if ac.store then return pcall(ac.store,key,text) 
 -- à 0,90, 0,95 et 0,85) : en course, jusqu'au premier tour bouclé, indice de grip supposé par l'IA d'AC ([TYRES] HINT
 -- d'ai.ini, physics.setAITyresHint) écrit à K.coldHintFactor fois sa valeur d'origine (lue une fois par voiture) ; rendu
 -- dès la ligne franchie, à l'arrêt de l'app et à la restitution finale (M.coldHintRelease, appelé par M.restore).
+local function fileHint(car)
+ local base=1
+ if ac.INIConfig~=nil and callable(ac.INIConfig.carData) then
+  local ok,ini=pcall(ac.INIConfig.carData,car.index,'ai.ini')
+  if ok and ini~=nil and callable(ini.get) then local okv,v=pcall(ini.get,ini,'TYRES','HINT',1); if okv then base=U.number(tonumber(v),0.1,5,1) end end
+ end
+ return base
+end
+-- 2.2.0 (Monza, 23 décembre à 18 h 47, quatre voitures identiques : 110 % à 1,3 s au tour du 100 %, pas plus vite que le 103 % : adhérence en
+-- plus donnée à la voiture, jamais annoncée à l'IA) : au-dessus de 100 % de niveau (s.top, src/director.lua), même indice relevé de
+-- K.topHint à 110 % : l'IA vise la vitesse de passage que cette adhérence permet. Moins sur le mouillé, jamais en rythme réaliste.
+-- 2.2.0 (Monza, 23 décembre à 19 h 25 : 110 % à 0,3 s seulement du 103 % ; le pilote : « les meilleurs points de freinage ») : indice de freinage de
+-- l'IA d'AC ([PEDALS] BRAKE_HINT d'ai.ini, physics.setAIBrakeHint) relevé de K.topBrake à 110 %, dans la même mesure que l'adhérence
+-- annoncée (more, M.topHint) ; valeur d'origine rendue quand le niveau redescend, aux stands et à l'arrêt de l'app.
+function M.topBrake(s,car,more)
+ local setter=physics and physics.setAIBrakeHint
+ if not callable(setter) then return end
+ local id=car.identity or car.id
+ if s.brakeId~=id then s.brakeId=id; s.brakeBase=nil; s.brakeHint=nil end
+ local want=more>0 and 1+K.topBrake*more/K.topHint or 1
+ if want==1 and s.brakeHint==nil then return end
+ if s.brakeBase==nil then
+  s.brakeBase=1
+  if ac.INIConfig~=nil and callable(ac.INIConfig.carData) then
+   local ok,ini=pcall(ac.INIConfig.carData,car.index,'ai.ini')
+   if ok and ini~=nil and callable(ini.get) then local okv,v=pcall(ini.get,ini,'PEDALS','BRAKE_HINT',1); if okv then s.brakeBase=U.number(tonumber(v),0.1,5,1) end end
+  end
+ end
+ local v=s.brakeBase*want
+ if s.brakeHint==nil or math.abs(s.brakeHint-v)>0.005 then if writeHint(setter,car.index,v) then s.brakeHint=want~=1 and v or nil end end
+end
+function M.topHint(eng,i,car,frame)
+ local s=eng.states and eng.states[i]; local top=s and s.top or 0
+ if top<=0 or eng.run.realisticPace or not frame.started or not (eng.commands[i] and eng.commands[i].active) or not car.valid or not car.control or car.player or car.pit then return 0 end
+ return K.topHint*top*(s.topTrust or 1)*(1-U.clamp(frame.wet or 0,0,1)) -- confiance : src/director.lua, M.topTrust
+end
+-- 2.2.0 (relecture du 22 déc.) : ai.ini lu à l'avance, une voiture par image avant le départ (a.hintFile) ; avant, tout le
+-- plateau était lu à l'image du feu vert (une saccade de 52 ms relevée). Valeur et image d'écriture inchangées.
 function M.coldHint(a,frame,eng)
- if not K.coldHint or not a.allowed or frame.online or frame.replay or frame.paused then return end
+ if not K.coldHint or not a.allowed or a.caps and a.caps.blocked or frame.online or frame.replay or frame.paused then return end
  local setter=physics and physics.setAITyresHint
  if not callable(setter) then return end
  local race=eng.profile=='C' and frame.started and not (eng.incidents and eng.incidents.formation)
+ local files=a.hintFile; if not files then files={}; a.hintFile=files end
+ local ahead=eng.profile=='C' and not race
  for i=1,frame.count do
   local car=frame.cars[i]; local s=a.cars[i]
   -- Autre voiture à cette place : indice d'origine relu.
   local id=car.identity or car.id
+  if s.coldHint~=nil and car.valid and s.coldBaseId~=id then M.restoreCold(a,s,car) end
   if s.coldHint==nil and s.coldBaseId~=id then s.coldBase=nil end
+  if ahead and id~=nil and files[id]==nil and car.valid and car.control and not car.player then files[id]=fileHint(car); ahead=false end
   -- 2.1.0 (décision du pilote du 10 décembre, revue le même jour) : comme en 2.0.8.1, case « Premier tour attentif »
   -- cochée ou non ; seule l'agressivité au départ module la valeur.
   local lapOne=race and car.valid and car.control and not car.player and not car.pit and (car.lap or 0)<1+(eng.lapBase and eng.lapBase[i] or 0)
    and eng.commands[i] and eng.commands[i].active
-  if lapOne and s.coldHint==nil then
+  local measured=eng.run.realisticPace and lapOne and coldFactor(car) or nil
+  if measured==1 or eng.run.realisticPace and s.reset then lapOne=false end
+  local more=M.topHint(eng,i,car,frame); M.topBrake(s,car,eng.states and eng.states[i] and eng.states[i].topBusy and 0 or more) -- jamais retardé derrière une voiture
+  if lapOne and (s.coldHint==nil or measured and math.abs(s.coldHint-(s.coldBase or 1)*measured)>0.008) then
    if s.coldBase==nil then
-    local base=1
-    if ac.INIConfig~=nil and callable(ac.INIConfig.carData) then
-     local ok,ini=pcall(ac.INIConfig.carData,car.index,'ai.ini')
-     if ok and ini~=nil and callable(ini.get) then local okv,v=pcall(ini.get,ini,'TYRES','HINT',1); if okv then base=U.number(tonumber(v),0.1,5,1) end end
-    end
-    s.coldBase=base; s.coldBaseId=id
+    s.coldBase=id~=nil and files[id] or fileHint(car); s.coldBaseId=id
    end
    -- 2.1.0 : de K.coldHintFactor (départ prudent, défaut) à K.coldHintBold (départ le plus agressif).
    -- Départ rapide (2.1.0) : de là vers 1,00.
    local bold,rush=C.startBoldness(eng.run),C.startRush(eng.run)
    local f=K.coldHintFactor+(K.coldHintBold-K.coldHintFactor)*bold
    f=f+(1-f)*rush
-   local v=s.coldBase*f
-   if pcall(setter,car.index,v) then s.coldHint=v; note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip %.2f -> %.2f jusqu a la ligne (audace du depart %.2f, depart rapide %.2f)',car.name or '?',s.coldBase,v,bold,rush),i) end
-  elseif not lapOne and s.coldHint~=nil then
-   pcall(setter,car.index,s.coldBase or 1)
-   s.coldHint=nil
+   local v=s.coldBase*(measured or f)*(1+more)
+   local first=s.coldHint==nil
+   if writeHint(setter,car.index,v) then
+    s.coldHint=v
+    if first then a.recoveryDirty=true; note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip %.2f -> %.2f jusqu a la ligne (audace du depart %.2f, depart rapide %.2f)',car.name or '?',s.coldBase,v,bold,rush),i) end
+   end
+  elseif not lapOne and more>0 then
+   if s.coldBase==nil then s.coldBase=id~=nil and files[id] or fileHint(car); s.coldBaseId=id end
+   local v=s.coldBase*(1+more)
+   if s.coldHint==nil or math.abs(s.coldHint-v)>0.005 then
+    local first=s.coldHint==nil
+    if writeHint(setter,car.index,v) then
+     s.coldHint=v; if first then a.recoveryDirty=true end
+     if s.topNoted~=id then s.topNoted=id; note(a,'INFO',string.format('niveau au-dessus de 100 %%: %s, indice de grip %.2f -> %.2f',car.name or '?',s.coldBase,v),i) end
+    end
+   end
+  elseif not lapOne and s.coldHint~=nil and M.restoreCold(a,s,car) then
    note(a,'INFO',string.format('premier tour: pneus froids, %s, indice de grip rendu (%.2f)',car.name or '?',s.coldBase or 1),i)
   end
  end
 end
 function M.coldHintRelease(a,frame)
- local setter=physics and physics.setAITyresHint
- for i=1,K.maxCars do local s=a.cars[i]
+ for i=1,K.maxCars do
+  local s=a.cars[i]
+  if s and s.brakeHint~=nil then local car=frame and not frame.online and i<=frame.count and frame.cars[i]; if car and a.allowed then M.topBrake(s,car,0) end; s.brakeHint=nil end
   if s and s.coldHint~=nil then
-   local car=frame and frame.cars[i]
-   if callable(setter) and car then pcall(setter,car.index,s.coldBase or 1) end
-   s.coldHint=nil
+   local car=frame and not frame.online and i<=frame.count and frame.cars[i]
+   if car then M.restoreCold(a,s,car,true) else s.coldHint=nil; a.recoveryDirty=true end
   end
  end
 end
@@ -1737,12 +1977,18 @@ function M.floodRead()
  local user,system=floodPath('ExtCfgUser'),floodPath('ExtCfgSys')
  if not user then return nil,nil,false end
  local ok,text=pcall(io.load,user)
+ if ok and text==nil and callable(io.fileExists) then
+  local known,present=pcall(io.fileExists,user)
+  if known and present==false then text='' end
+  if known and present==true and callable(io.fileSize) then local okSize,size=pcall(io.fileSize,user); if okSize and size==0 then text='' end end -- fichier vide
+ end
  local okSystem,defaults=false,nil
  if system then okSystem,defaults=pcall(io.load,system) end
- return ok and type(text)=='string' and text or '',okSystem and type(defaults)=='string' and defaults or nil,ok and type(io.save)=='function'
+ return ok and type(text)=='string' and text or '',okSystem and type(defaults)=='string' and defaults or nil,ok and type(text)=='string' and callable(io.fileExists) and callable(io.save)
 end
--- Beta 1.39 : reste new_behaviour.ini.bak laissé dans cfg/extension par les versions d'avant la 1.38 (io.replaceFile),
--- effacé au lancement ; ce seul fichier. Vrai s'il a été effacé.
+-- Beta 1.39 : reste new_behaviour.ini.bak laissé dans cfg/extension (io.replaceFile des versions d'avant la 1.38, ou
+-- plantage entre une écriture et l'effacement de son reste), effacé au lancement ; ce seul fichier. Vrai s'il a été
+-- effacé. 2.2.0 : rétabli (retiré par la version de Codex : un reste bloquait alors à vie l'écriture du réglage).
 function M.floodLeftover()
  local path=floodPath('ExtCfgUser')
  if not path or not io or type(io.fileExists)~='function' or type(io.deleteFile)~='function' then return false end
@@ -1794,30 +2040,65 @@ function M.oldWorkLeftover(old,work)
  end)
  return ok and done==true
 end
--- Écriture sûre d'un fichier de cfg/extension. Beta 1.38 : io.save(…, true) passe par io.replaceFile, qui laisse
--- l'ancien contenu en <fichier>.bak : ce reste est effacé après chaque écriture.
-local function saveClean(path,text)
- if not path or not io or type(io.save)~='function' or type(text)~='string' then return false end
- local ok,done=pcall(io.save,path,text,true)
- if type(io.fileExists)=='function' and type(io.deleteFile)=='function' then
-  local bak=path..'.bak'
-  local okExists,present=pcall(io.fileExists,bak)
-  if okExists and present==true then pcall(io.deleteFile,bak) end
- end
- return ok and done~=false
-end
-function M.floodWrite(text) return saveClean(floodPath('ExtCfgUser'),text) end
+
 -- Options de CSP de gui.ini tenues par l'app (Beta 1.40, src/cspgui.lua) : réglage de l'utilisateur
 -- (cfg/extension/gui.ini, absent tant qu'il n'a rien changé), fichier d'état de l'app (cfg/extension/state, que CSP ne
 -- relit pas, hors du dossier de la mise à jour), mémoire de la partie (ac.store) et options appliquées par CSP.
+-- Texte d'un fichier et sa présence ; nil si illisible. 2.2.0 (relecture) : fichier vide lu '' même si io.load ne rend
+-- rien pour lui (taille 0 relue), jamais « illisible ».
 local function fileText(path)
  local okExists,present=pcall(io.fileExists,path)
  if not okExists then return nil,false end
  if present~=true then return '',false end
  local ok,text=pcall(io.load,path)
- return ok and type(text)=='string' and text or nil,true
+ if ok and type(text)=='string' then return text,true end
+ if callable(io.fileSize) then local okSize,size=pcall(io.fileSize,path); if okSize and size==0 then return '',true end end
+ return nil,true
 end
-local function removeFile(path)
+-- Écriture sûre d'un fichier de cfg/extension (gui.ini, new_behaviour.ini, fichier d'état) ou d'un fichier des circuits.
+-- Beta 1.38 : io.save(…, true) passe par io.replaceFile, qui laisse l'ancien contenu en <fichier>.bak : ce reste est
+-- effacé après chaque écriture. 2.2.0 : contenu attendu (expected, expectedExists : texte et présence lus juste avant)
+-- relu avant d'écrire : un fichier changé entre-temps (par le pilote ou une autre app) n'est jamais écrasé ; contenu relu
+-- après l'écriture. Un .bak déjà là (plantage entre une écriture et l'effacement de son reste, ou reste d'une autre
+-- écriture) n'empêche jamais l'écriture : effacé avant (io.replaceFile l'écraserait de toute façon), comme la 2.1.0
+-- l'effaçait après ; la version de Codex refusait alors toute écriture, et la restitution de gui.ini et de
+-- new_behaviour.ini restait bloquée à vie.
+local function bakGone(bak)
+ if not callable(io.deleteFile) then return end
+ local ok,present=pcall(io.fileExists,bak)
+ if ok and present==true then pcall(io.deleteFile,bak) end
+end
+local function saveClean(path,text,expected,expectedExists)
+ if not path or not io or not callable(io.save) or not callable(io.fileExists) or not callable(io.load) or type(text)~='string' then return false end
+ local bak=path..'.bak'
+ if expected~=nil or expectedExists~=nil then
+  local old,exists=fileText(path)
+  if old==nil or expected~=nil and old~=expected or expectedExists~=nil and exists~=expectedExists then return false end
+ end
+ bakGone(bak)
+ local saved,done=pcall(io.save,path,text,true)
+ if not saved or done==false then return false end
+ local actual,created=fileText(path)
+ bakGone(bak)
+ return created and actual==text
+end
+function M.floodWrite(text,before) return saveClean(floodPath('ExtCfgUser'),text,before) end
+function M.floodCommit(a,text,before,backup,written)
+ local g=a.stores.g
+ if not g then return false end
+ local function put(b,w) g.floodBackup=b; g.floodWritten=w; return g.floodBackup==b and g.floodWritten==w end
+ local prev,old=g.floodBackup,g.floodWritten
+ -- Save recovery data before acquisition. Clear only after successful restoration.
+ if backup~='' then
+  local ok,stored=pcall(put,backup,written)
+  if not ok or not stored then pcall(put,prev,old); return false end
+ end
+ if not M.floodWrite(text,before) then pcall(put,prev,old); return false end
+ if backup=='' then pcall(put,'','') end
+ return true
+end
+local function removeFile(path,expected)
+ if expected~=nil and fileText(path)~=expected then return false end
  pcall(io.deleteFile,path)
  local ok,present=pcall(io.fileExists,path)
  return ok and present~=true
@@ -1830,8 +2111,8 @@ function M.cspPort()
   and ac.INIConfig~=nil and callable(ac.INIConfig.cspModule) and ac.CSPModuleID~=nil
  return {ready=ready,
   read=function() return fileText(gui) end,
-  write=function(text) return saveClean(gui,text) end,
-  remove=function() return removeFile(gui) end,
+  write=function(text,before,exists) return saveClean(gui,text,before,exists) end,
+  remove=function(before) return removeFile(gui,before) end,
   loadState=function() return (fileText(state)) end,
   saveState=function(text) if text=='' then return removeFile(state) end return saveClean(state,text) end,
   loadSession=function() return M.loadText('humanai:cspgui') end,
@@ -1879,6 +2160,7 @@ function M.apply(a,frame,commands,g,now)
  if g.debugLog and not a.aiIniDone then M.aiIniProbe(a,frame) end
  for i=1,frame.count do
   local car=frame.cars[i]; local cmd=commands[i]; local s=a.cars[i]
+  if s.owned and car.valid then if car.player then M.handBack(a,s,car,frame,i,now) elseif s.handed then s.handed=nil end end
   -- Erreur de pilotage décidée par le moteur : servie une seule fois, à une IA en piste, qu'elle soit commandée ou non
   -- (rien à rendre : la fonction native agit pendant la durée donnée).
   local mistake=(cmd.mistakeId or 0)~=(s.mistakeServed or 0); s.mistakeServed=cmd.mistakeId or 0
@@ -1921,6 +2203,7 @@ function M.apply(a,frame,commands,g,now)
   -- 2.0.7 (course du pilote du 3 décembre, décision du pilote du 3 décembre) : IA dépannée restée à son emplacement sans
   -- retenue (src/engine.lua, M.towBack) : réveillée, départ immédiat, aucun freinage forcé (comme la voiture de sécurité
   -- libérée, Beta 1.25) ; une fois par commande (le moteur la repose toutes les K.scKickPeriod s, à son emplacement seulement).
+  if cmd.formWake and car.valid and car.control and not car.player and not car.pit then cmd.formWake=false; Caps.call(a.caps,'awake',car.index); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'stop',car.index,0) end -- 2.2.0 : calée à l'envol du tour de formation (src/antics.lua, M.formGo)
   if cmd.towWake and car.valid and car.control and not car.player then Caps.call(a.caps,'awake',car.index); Caps.call(a.caps,'startDelay',car.index,0); Caps.call(a.caps,'stop',car.index,0) end
   -- 2.0.8 (décision du pilote du 7 décembre, « Réveil puis pose en piste ») : IA libérée après un drapeau rouge restée
   -- immobile aux stands (src/incidents.lua, M.rescue) : même réveil (le moteur le repose toutes les K.scKickPeriod s).
@@ -1932,9 +2215,18 @@ function M.apply(a,frame,commands,g,now)
   end
   flash(a,s,car,cmd,now)
   local limit=math.min(cmd.speedLimit or K.unlimitedSpeed,cmd.yellowLimit or K.unlimitedSpeed,cmd.crawlKmh or K.unlimitedSpeed)
-  local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or (cmd.crawlKmh or K.unlimitedSpeed)<K.unlimitedSpeed or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or s.stop or s.parked or cmd.lineStrict==true or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
+  local wanted=(cmd.throttleLimit or 1)<1 or cmd.weatherManaged or cmd.rulePit or cmd.stopHold or (cmd.crawlKmh or K.unlimitedSpeed)<K.unlimitedSpeed or cmd.pitHold or cmd.scPark or cmd.scSpeed<K.unlimitedSpeed or M.Lineuse.wants(a.lineuse,frame,car,cmd) or s.stop or s.parked or cmd.lineStrict==true or cmd.active and (cmd.levelOwned~=false or cmd.aggressionOwned~=false or cmd.cautionOwned~=false or math.abs(cmd.offset)>=K.offsetEpsilon or (g.useBrakeAssist and (cmd.brake or 0)>0) or limit<K.unlimitedSpeed)
   if not wanted and s.owned and i~=a.caps.probeIndex and i~=a.calibrationIndex then s.reset=true end
   local driven=car.valid and car.control and not car.player and not car.pit and not car.offtrack and cmd.active and wanted and i~=a.caps.probeIndex and not s.reset and not towed
+  if s.line and not driven and car.valid then M.Lineuse.drop(a.lineuse,a,s,car,Caps,s.offset) end
+  -- 2.2.0 (c.edge, src/incidents.lua) : IA hors piste tenue au bord : décalage écrit aussi dehors (la conduite n'y écrit rien).
+  if cmd.edgeOffset and car.offtrack and car.valid and car.control and not car.player and not car.pit and not towed and g.offsetSign~=0 and i~=a.caps.probeIndex and i~=a.calibrationIndex then
+   local offset=sideScaled(car,U.clamp(cmd.edgeOffset,-1,1)*g.offsetSign)
+   if math.abs(offset-s.offset)>=K.offsetEpsilon or s.offsetStrict~=true then
+    claim(a,s,car,now)
+    if Caps.call(a.caps,'offset',car.index,offset,true) then s.offset=offset; s.offsetSign=g.offsetSign; s.offsetReset=false; s.offsetStrict=true; a.recoveryDirty=true end
+   end
+  end
   if driven then
    claim(a,s,car,now)
    if U.finite(cmd.offset) and g.offsetSign~=0 then
@@ -1942,7 +2234,17 @@ function M.apply(a,frame,commands,g,now)
     -- 2.0.4 : chemin de la grille (src/grid.lua, cmd.gridStrict) : consigne suivie strictement (évitement natif ignoré),
     -- même à zéro ; réécrite quand ce mode change (rendu à l'extinction).
     local strict=offset~=0 and g.overrideAwareness or cmd.gridStrict==true or cmd.lineStrict==true
-    if math.abs(offset-s.offset)>=K.offsetEpsilon or s.reset or strict~=(s.offsetStrict or false) then
+    -- 2.2.0 : ligne alternative (src/lineuse.lua) : sent, ce qui est écrit ; offset, la position demandée par rapport à la
+    -- ligne du circuit, gardée dans s.offset (restitution, reprise et mesures inchangées).
+    local sent,lined=offset,false; if a.lineuse.book then sent,lined,offset=M.Lineuse.convert(a.lineuse,a,s,car,cmd,offset,frame,now,Caps) end
+    if lined then
+     if s.lineSent==nil or math.abs(sent-s.lineSent)>=K.offsetEpsilon or math.abs(offset-s.offset)>=K.offsetEpsilon or s.reset or strict~=(s.offsetStrict or false) then
+      if Caps.call(a.caps,'offset',car.index,sent,strict) then
+       if U.sign(s.offset)~=U.sign(offset) then a.recoveryDirty=true end
+       s.lineSent=sent; s.offset=offset; s.offsetSign=offset~=0 and g.offsetSign or nil; s.reset=false; s.offsetReset=offset==0 and not strict; s.offsetStrict=strict
+      end
+     end
+    elseif math.abs(offset-s.offset)>=K.offsetEpsilon or s.reset or strict~=(s.offsetStrict or false) then
      -- 2.0.6 m (relecture, tour 7, T) : sens latéral de l'écriture gardé (s.offsetSign, voir M.restore).
      if Caps.call(a.caps,'offset',car.index,offset,strict) then
       if U.sign(s.offset)~=U.sign(offset) or offset~=0 and s.offsetSign~=nil and s.offsetSign~=g.offsetSign then a.recoveryDirty=true end
@@ -1952,7 +2254,8 @@ function M.apply(a,frame,commands,g,now)
    elseif not U.finite(cmd.offset) then a.rejected=a.rejected+1 end
    -- 2.0.8.1 (anti-glissade, src/slide.lua) : une dérive qui commence (adhérence demandée en hausse) est écrite à l'image
    -- même, sans attendre la cadence K.writePeriod (un tête-à-queue se joue en 0,3 s) ; la redescente suit la cadence.
-   local slide=U.number(cmd.slideGrip,1,K.slideGrip,1)
+   -- 2.2.0 : plafond de l'aide après une touchette compris (K.slideHitGrip : 1,4 demandé, 1,2 écrit jusque-là).
+   local slide=U.number(cmd.slideGrip,1,math.max(K.slideGrip,K.slideHitGrip),1)
    if now-s.lastWrite>=K.writePeriod or slide>(s.slideSent or 1)+K.gripEpsilon then
     s.slideSent=slide
     if not U.finite(cmd.level) or not U.finite(cmd.aggression) or not U.finite(cmd.caution) then a.rejected=math.min(K.counterMax,a.rejected+1) end
@@ -1964,7 +2267,7 @@ function M.apply(a,frame,commands,g,now)
     if s.level~=previous then s.levelAt=now end
     -- 2.0.4 : chemin de la grille (cmd.gridCalm) : agressivité native nulle (aucune tentative de dépassement de l'IA d'AC).
     field(a,s,'aggression',car.index,cmd.aggressionOwned or cmd.gridCalm==true,cmd.gridCalm==true and 0 or U.number(cmd.aggression,0,K.aggrCeil,car.aiAggression),K.aggrEpsilon,s.originalAggression,now)
-    field(a,s,'caution',car.index,cmd.cautionOwned,U.number(cmd.caution,K.minCaution,K.maxCaution,K.defaultCaution),K.cautionEpsilon,K.defaultCaution,now)
+    field(a,s,'caution',car.index,cmd.cautionOwned or cmd.rollTight==true,cmd.rollTight and K.rollCautionTight or U.number(cmd.caution,K.minCaution,K.maxCaution,K.defaultCaution),K.cautionEpsilon,K.defaultCaution,now)
     local grip=K.gripBase; local gripOwned=false
     if g.useGripBoost and a.caps.levelMode=='grip' then grip=grip*(1+math.max(0,U.number(cmd.level,0,K.nativeLevelMax,1)*100-100)*g.gripPerLevelPct); gripOwned=true end
     -- 2.0.6 (passe 34, essai du pilote du 30 novembre : bonus coché sans effet, le mode automatique restant natif ;
@@ -1988,7 +2291,7 @@ function M.apply(a,frame,commands,g,now)
     elseif s.grip then if Caps.restoreCall(a.caps,'grip',car.index,K.gripBase) then s.grip=nil; a.recoveryDirty=true end end
     s.lastWrite=now
    end
-   local brake=g.useBrakeAssist and U.number(cmd.brake,0,K.brakeMax,0) or 0
+   local brake=g.useBrakeAssist and U.number(cmd.brake,0,cmd.brakeHard and K.topStopMax or K.brakeMax,0) or 0
    -- 2.0.4 : tenue à sa place de la grille (src/grid.lua) : volant droit, frein tenu ; rendu à l'extinction (frein 0,
    -- direction d'origine).
    local straight=g.useBrakeAssist and cmd.gridStraight==true and not car.pit
@@ -2010,8 +2313,8 @@ function M.apply(a,frame,commands,g,now)
    if cmd.ersMode and not cmd.ersRefused or s.ersSent~=nil then ersApply(a,s,car,not cmd.ersRefused and cmd.ersMode or nil,now,cmd.ersTag,cmd) end
    -- 2.1.0 (règles F1 2026) : mode ligne droite simulé (densité de l'air, src/engine.lua), rendu à 1 dès qu'il n'est plus demandé.
    if cmd.airDensity~=s.air then
-    if cmd.airDensity then if Caps.call(a.caps,'air',car.index,cmd.airDensity) then s.air=cmd.airDensity end
-    elseif Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil end
+    if cmd.airDensity then if Caps.call(a.caps,'air',car.index,cmd.airDensity) then if s.air==nil then a.recoveryDirty=true end; s.air=cmd.airDensity end
+    elseif Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil; a.recoveryDirty=true end
    end
    -- L'instantané précède les écritures : seul un niveau écrit lors d'une image précédente est relu,
    -- et seulement s'il dépasse nettement 1 ; un écrêtage se distingue alors de la tolérance de lecture.
@@ -2035,8 +2338,8 @@ function M.apply(a,frame,commands,g,now)
    elseif Caps.restoreCall(a.caps,'throttle',car.index,1) then s.throttle=nil end
   end
   -- 2.1.0 : mode MGU-K d'avant rendu dès que la voiture n'est plus commandée (stands, hors piste).
-  if s.ersSent~=nil and not driven and car.valid and car.control and not car.player then ersApply(a,s,car,nil,now) end
-  if s.air~=nil and not driven and car.valid and not car.player and Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil end
+  if s.ersSent~=nil and not driven and s.id==(car.identity or car.id) and car.valid and car.control and not car.player then ersApply(a,s,car,nil,now) end
+  if s.air~=nil and not driven and s.id==(car.identity or car.id) and car.valid and car.control and not car.player and Caps.restoreCall(a.caps,'air',car.index,1) then s.air=nil; a.recoveryDirty=true end
  end
  -- Beta 1.64 : clignotants des IA (src/signals.lua), après toutes les autres commandes de l'image.
  M.Signals.write(a,frame,commands,Caps)
@@ -2053,6 +2356,7 @@ function M.unregister(a)
  a.sessionToken=nil; a.releaseToken=nil
 end
 function M.nextSession(a,frame)
+ if a.blocked or frame.online or frame.replay or frame.paused or frame.count==0 then return end
  M.releaseBlackFlag(a); M.releaseDrs(a,frame); a.flagBlocked=nil
  -- Beta 1.58 : lignes « voiture rendue a AC » de nouveau possibles à chaque session.
  a.laneNoted={}
@@ -2064,7 +2368,7 @@ function M.nextSession(a,frame)
  for i=1,frame.count do
   local s=a.cars[i]; local car=frame.cars[i]
   if s.owned then
-   if s.id~=(car.identity or car.id) then s.owned=false; s.reset=false; s.recovered=false
+   if s.id~=(car.identity or car.id) then clearAux(s); s.owned=false; s.reset=false; s.recovered=false
    else
     -- Une entrée récupérée ne connaît pas la valeur commandée : ses originaux restent ceux sauvegardés.
     if s.level and not s.recovered and math.abs(car.aiLevel-s.level)>K.levelEpsilon then s.originalLevel=car.aiLevel end
@@ -2081,7 +2385,7 @@ function M.nextSession(a,frame)
   -- Beta 1.52 : réparations de nouveau à la première visite de la session (Pits.reset remet le compteur de visites à
   -- 0 : la réparation de la session d'avant la sautait) ; sorties de la voiture de sécurité recomptées (sinon, après
   -- K.scEscapeMax sorties, garée sans pilote dans toutes les sessions suivantes).
-  s.repairVisit=-1; s.scEscapes=nil
+  s.signalRefused=0; s.repairVisit=-1; s.scEscapes=nil; s.runFuelVisit=nil; s.startDelayFor=''; s.delayID=nil
  end
  -- Beta 1.52 : numéro de passage, dans la clé du plein de course (une course recommencée garde le même indice).
  a.sessionGen=(a.sessionGen or 0)+1
@@ -2096,10 +2400,62 @@ local function rowFlags(s)
   +(s.speed and 32 or 0)+(s.rainHint~=nil and 64 or 0)+(s.rainHint==true and 128 or 0)+(s.originalRain and 256 or 0)
   +(s.pitRequest and 512 or 0)+(s.stop and 1024 or 0)+(s.parked and 2048 or 0)+(s.scHeld and 4096 or 0)
 end
+-- 2.2.0 (décision du pilote du 22 décembre 2026) : lignes d'IA alternatives d'un circuit, à chaque image avant M.apply :
+-- calcul demandé une fois par circuit dans un fil séparé de CSP, résultat lu, condition de la piste suivie, IA qui doivent
+-- garder leur ligne ou revenir à celle du circuit marquées. Réglage éteint, CSP sans ces fonctions, ligne d'origine
+-- inutilisable : aucune ligne, tout se passe comme avant.
+local function linesOpen(frame,u)
+ local folder=ac.getFolder(ac.FolderID.ExtCfgState)..'/'..K.lineFolder
+ local source=ac.getFolder(ac.FolderID.ContentTracks)..'/'..frame.track..((frame.layout or '')~='' and '/'..frame.layout or '')..'/ai/fast_lane.ai'
+ local hints=source:sub(1,-#'/ai/fast_lane.ai'-1)..'/data/ai_hints.ini'
+ lineFrom.source=source; lineFrom.hints=io and type(io.fileExists)=='function' and io.fileExists(hints) and hints or nil
+ u.folder=folder; u.state='wait'; u.box={}; local box=u.box
+ ac.startBackgroundWorker('src/lines_worker',{source=source,folder=folder,name=frame.trackKey,conditions={'dry','wet','snow'},bins=K.lineBins,now=os.time(),keep=K.lineKeepDays*86400,most=K.lineFileMost},function(err,data) box.done=true; box.text=err and '!'..tostring(err) or data end)
+end
+function M.linesTick(a,frame,e)
+ local u=a.lineuse; local now=e.time; local run=e.run
+ if now>=(u.pollAt or -math.huge) or (u.pollAt or 0)-now>K.linePoll then
+  u.pollAt=now+K.linePoll
+  -- Une autre app donne déjà ses lignes aux IA : la sienne passe avant.
+  u.other=(M.loadText(K.ailsLinesKey) or ''):find('active=1',1,true)~=nil
+  -- App rechargée ou plantée avec des lignes données : rendues une fois, avant toute autre ; jamais pendant qu'une autre app
+  -- donne les siennes (elle les rend elle-même : les effacer ici ôterait les siennes).
+  if not u.cleaned and frame.count>0 and a.caps.line.available then
+   u.cleaned=true
+   if M.loadText(K.linesKey)=='1' then for i=1,u.other and 0 or frame.count do local c=frame.cars[i]; if c.valid and c.control and not c.player and not a.cars[i].line then Caps.restoreCall(a.caps,'line',c.index,nil) end end; M.storeText(K.linesKey,'') end
+  end
+  -- 2.2.0 (relecture de la nuit du 23 déc.) : champs lus sous protection : une version de CSP qui ne les a pas ne coupe jamais l'app.
+  local ok,sim=pcall(ac.getSim); local read,kind,allowed=pcall(function() return sim.weatherType,sim.customAISplinesAllowed end); if not read then kind=nil; allowed=nil; read,kind=pcall(function() return sim.weatherType end); if not read then kind=nil end end
+  frame.weatherType=ok and U.number(kind,0,64,-1) or -1; u.permitted=allowed~=false
+ end
+ local wanted=run.altLines==true and u.permitted~=false and not u.other and not frame.online and not frame.replay and a.caps.line.available
+ u.enabled=wanted and u.book~=nil
+ if u.key~=frame.trackKey then M.Lineuse.clear(u); u.key=frame.trackKey end
+ if wanted and u.state=='off' and (frame.trackKey or '')~='' and (frame.length or 0)>0 then
+  if not callable(ac.startBackgroundWorker) or not pcall(linesOpen,frame,u) then u.state='none'; note(a,'INFO','lignes alternatives: calcul impossible avec cette version de CSP') end
+ elseif u.state=='wait' and u.box and u.box.done then
+  local book,why=M.Lineuse.load(u,u.box.text,u.folder); u.box=nil
+  if book then local d=book.lines.dry; note(a,'INFO',string.format('lignes alternatives: pretes (%d virages, ecart max %.1f m a l interieur, %.1f m a l exterieur, %d bords douteux ramenes)',book.corners,d.inside.most,d.outside.most,book.doubt))
+  else note(a,'INFO','lignes alternatives: aucune pour ce circuit ('..tostring(why)..')') end
+ end
+ if not u.book then for i=1,frame.count do e.states[i].lineKind=nil end return end
+ if M.Lineuse.track(u,frame,e.weather and e.weather.wet==true,now) then note(a,'INFO','lignes alternatives: piste '..(u.condition=='dry' and 'seche' or u.condition=='wet' and 'mouillee' or 'enneigee')) end
+ if now>=(u.sideAt or -math.huge)+K.altSidePeriod or (u.sideAt or 0)>now then u.sideAt=now; M.Lineuse.sides(u,frame,e.commands,now,a.offsetSign) end
+ local inc=e.incidents; local off=inc.neutral or inc.red or inc.formation or (inc.standing or 'none')~='none' or inc.relaunch or not frame.started
+ for i=1,frame.count do
+  local cmd,st=e.commands[i],e.states[i]; st.lineKind=a.cars[i].line and a.cars[i].lineKind or nil; cmd.linesOff=off or st.excluded==true or st.retired==true; cmd.lineHold=st.state=='AVOID' or st.state=='RECOVER'
+ end
+ -- Usage réel des lignes, au plus une ligne par K.lineNote s et seulement s'il y a eu des changements.
+ if u.changes~=u.noted and (now>=(u.noteAt or -math.huge)+K.lineNote or (u.noteAt or 0)>now) then
+  u.noteAt=now; u.noted=u.changes; local on=0; for i=1,frame.count do if a.cars[i].line then on=on+1 end end
+  note(a,'INFO',string.format('lignes alternatives: %d changement(s), prises: ideale %d, interieure %d, exterieure %d ; %d IA dessus, %d refus',u.changes,u.taken.ideal or 0,u.taken.inside or 0,u.taken.outside or 0,on,u.failures))
+ end
+ if u.changes>0 and not u.flagged then u.flagged=true; M.storeText(K.linesKey,'1') end
+end
 function M.checkpoint(a,frame,force)
  if not ac.store or not (a.recoveryDirty or force) or frame.replay then return end
  local cache=a.rowCache; if not cache then cache={}; a.rowCache=cache end
- local rows={tostring(frame.session)..(a.flagOverride and ';F' or '')..(a.drsAny and ';D' or '')}
+ local rows={tostring(frame.session)..(a.flagOverride and ';F' or '')..((a.drsAny or a.drsRelease) and ';D' or '')}
  for i=1,K.maxCars do
   local s=a.cars[i]
   if s.owned and s.id:match('^[%w_%-]*$') then
@@ -2109,17 +2465,22 @@ function M.checkpoint(a,frame,force)
    local c=cache[i]
    -- 2.0.6 m (relecture, tour 7, T) : sens latéral d'écriture du décalage en dernière colonne (0 : inconnu).
    local sign=s.offsetSign or 0
-   if not c or c.id~=s.id or c.level~=s.originalLevel or c.aggression~=s.originalAggression or c.offset~=s.offset or c.flags~=flags or c.fuel~=fuel or c.sign~=sign then
+   if not c or c.id~=s.id or c.level~=s.originalLevel or c.aggression~=s.originalAggression or c.offset~=s.offset or c.flags~=flags or c.fuel~=fuel or c.sign~=sign
+      or c.ers~=s.ersSent or c.ersOrig~=s.ersOrig or c.air~=(s.air~=nil) or c.hint~=(s.coldHint~=nil) or c.base~=s.coldBase then
     if not c then c={}; cache[i]=c end
     c.id=s.id; c.level=s.originalLevel; c.aggression=s.originalAggression; c.offset=s.offset; c.flags=flags; c.fuel=fuel; c.sign=sign
     c.row=string.format('%d,%s,%.9g,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d',i,s.id,s.originalLevel,s.originalAggression,s.offset,s.level and 1 or 0,s.aggression and 1 or 0,s.caution and 1 or 0,s.grip and 1 or 0,s.brake>0 and 1 or 0,s.speed and 1 or 0,s.rainHint~=nil and 1 or 0,s.rainHint==true and 1 or 0,s.originalRain and 1 or 0,s.pitRequest and 1 or 0,s.stop and 1 or 0,s.parked and 1 or 0,fuel,s.scHeld and 1 or 0,sign)
+    c.ers=s.ersSent; c.ersOrig=s.ersOrig; c.air=s.air~=nil; c.hint=s.coldHint~=nil; c.base=s.coldBase
+    if c.ers~=nil or c.air or c.hint then
+     c.row=c.row..string.format(';X,%d,%d,%d,%.9g',c.ers~=nil and c.ersOrig or -1,c.ers or -1,c.air and 1 or 0,c.hint and c.base or -1)
+    end
    end
    rows[#rows+1]=c.row
   end
  end
  local text=table.concat(rows,'\n')
  if text==a.recoveryText then a.recoveryDirty=false; return end
- local ok=pcall(ac.store,'humanai:recovery',text); if ok then a.recoveryDirty=false; a.recoveryText=text end
+ if M.storeText('humanai:recovery',text) then a.recoveryDirty=false; a.recoveryText=text end
 end
 function M.recover(a,frame)
  if not ac.load then return end
@@ -2132,7 +2493,7 @@ function M.recover(a,frame)
  if head:find(';D',1,true) then a.drsRelease=true end
  local session=text:match('^(%d+)')
  if tonumber(session)~=frame.session then return end
- for slot,id,level,aggression,offset,lc,ag,ca,gr,br,sp,rh,rv,ro,pr,st,pk,fu,sh,ws in text:gmatch('\n(%d+),([%w_%-]*),([%d.eE+%-]+),([%d.eE+%-]+),([%d.eE+%-]+),([01]),([01]),([01]),([01]),([01]),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?(%-?%d*),?([01]?),?(%-?%d?)') do
+ for slot,id,level,aggression,offset,lc,ag,ca,gr,br,sp,rh,rv,ro,pr,st,pk,fu,sh,ws,extra in text:gmatch('\n(%d+),([%w_%-]*),([%d.eE+%-]+),([%d.eE+%-]+),([%d.eE+%-]+),([01]),([01]),([01]),([01]),([01]),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?([01]?),?(%-?%d*),?([01]?),?(%-?%d?)([^\n]*)') do
   local i=tonumber(slot); local l,aggressionValue,o=tonumber(level),tonumber(aggression),tonumber(offset)
   if i and i>=1 and i<=K.maxCars and U.finite(l) and l>=0 and l<=K.levelReadMax and U.finite(aggressionValue) and aggressionValue>=0 and aggressionValue<=1 and U.finite(o) and math.abs(o)<=1 then
    local s=a.cars[i]; s.owned=true; s.reset=true; s.recovered=true; s.id=id; s.originalLevel=l; s.originalAggression=aggressionValue; s.offset=o
@@ -2147,6 +2508,15 @@ function M.recover(a,frame)
    if rh=='1' then s.rainHint=rv=='1' end; s.originalRain=ro=='1'; s.pitRequest=pr=='1'; s.stop=st=='1'; s.parked=pk=='1'
    -- Beta 1.52 : colonnes absentes (ligne d'une version plus ancienne) : aucune demande de carburant, aucune retenue.
    local liters=tonumber(fu); s.fuelRequested=liters and liters>=0 and liters or -1; s.scHeld=sh=='1'
+   if extra~='' and id~='' then
+    local old,requested,air,hint=extra:match('^;X,(%-?%d+),(%-?%d+),([01]),([%d%.eE+%-]+)$')
+    old,requested,hint=tonumber(old),tonumber(requested),tonumber(hint)
+    if old and old>=0 and old<64 and requested and requested>=0 and requested<64 and a.caps.ers.reason~='missing' then
+     s.ersOrig=old; s.ersSent=requested; s.ersForce=false
+    end
+    if air=='1' then s.air=1 end
+    if U.finite(hint) and hint>=0.1 and hint<=5 then s.coldBase=hint; s.coldHint=hint; s.coldBaseId=id end
+   end
   end
  end
 end
@@ -2264,7 +2634,11 @@ function M.planOpen(layout)
   data.cars=ac.StructItem.array(ac.StructItem.struct(bridgeStruct(nil,layout.car)),layout.maxCars)
   return ac.connect(data)
  end)
- if ok and type(port)=='table' then return port end
+ if ok and (type(port)=='table' or type(port)=='cdata') and port~=nil then
+  local readable,valid=pcall(function() return port.cars~=nil and port.cars[0]~=nil and port.planVersion~=nil end)
+  if readable and valid then return port end
+  return nil,'structure plan incompatible'
+ end
  return nil,tostring(port):sub(1,160)
 end
 -- Beta 1.59 (export/import) : fichier des préréglages (src/presetfile.lua) dans Documents\Assetto Corsa\AdvancedIA,

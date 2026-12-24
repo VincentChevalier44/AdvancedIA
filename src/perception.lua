@@ -11,6 +11,14 @@ function M.new()
  end
  return p
 end
+-- Vehicles on different decks of a bridge are not adjacent, even when X/Z
+-- overlap. Allow grade plus suspension movement. With no Y data, stay in 2D.
+local function sameDeck(a,b,d2)
+ if a.y==nil or b.y==nil then return true end
+ local height=abs(a.y-b.y)-3.5
+ return height<=0 or height*height<=d2*0.09
+end
+
 function M.relative(a,b,length,out)
  local dx,dz=b.x-a.x,b.z-a.z
  local long=dx*a.lx+dz*a.lz
@@ -18,7 +26,8 @@ function M.relative(a,b,length,out)
  local gap=abs(long)-(a.length+b.length)*0.5
  local same=a.lx*b.lx+a.lz*b.lz>K.sameDirection; local coherent=true
  local range=length>0 and K.neighborRange or K.fallbackRange
- if dx*dx+dz*dz>range*range then same=false end
+ local d2=dx*dx+dz*dz
+ if d2>range*range then same=false elseif not sameDeck(a,b,d2) then same=false; coherent=false end
  if length>0 and a.splineValid and b.splineValid then
   local ds=U.spline(b.spline-a.spline)*length
   if abs(ds-long)>max(K.coherenceFloor,K.coherenceRatio*abs(ds)) then same=false; coherent=false end
@@ -31,28 +40,55 @@ function M.relative(a,b,length,out)
  return out
 end
 -- L'occupation est recalculée chaque image, même entre deux perceptions à 10 Hz.
-function M.occupancy(cars,count,i,g,r)
- local a=cars[i]; r.left=false; r.right=false; local nearest2=math.huge
+-- Compute a bound per field once per frame. A distant car can leave both
+-- occupancy and the exact nearest distance unchanged. Lateral overlap checks
+-- still include stopped, off-track and opposite-direction traffic.
+function M.index(self,cars,count)
+ if count<20 then self.indexed=false; return end
+ local long,slow,fast=0,math.huge,-math.huge
+ for i=1,count do
+  local a=cars[i]
+  if a.valid and not a.pit then
+   slow=min(slow,a.speed); fast=max(fast,a.speed); long=max(long,a.length)
+  end
+ end
+ self.size,self.long,self.slow,self.fast=count,long,slow,fast
+ self.indexed=long>0
+end
+function M.occupancy(cars,count,i,g,r,index)
+ local a=cars[i]
+ r.left=false; r.right=false
+ local nearest2=math.huge
+ local margin,gain,inner,outer=g.occMargin,g.occSpeedGain,g.occLatMin,g.occLatMax
+ local ax,az,speed,length=a.x,a.z,a.speed,a.length
+ -- Beta 1.35 : une voiture compte seulement si |long| <= portée et |lat| <= occLatMax (ou le recouvrement), donc à moins
+ -- de racine(portée maximale² + occLatMax²) : au-delà, sautée sans projection (même résultat, bien moins de calcul).
+ local bound=math.huge
+ if index and index.indexed and index.size==count then
+  local reach=(length+index.long)*0.5+margin+gain*max(abs(speed-index.slow),abs(speed-index.fast))
+  bound=reach*reach+outer*outer
+ end
  for j=1,count do
   local b=cars[j]
   -- Une voiture hors piste juste à côté (elle rejoint) compte aussi : jamais de mouvement vers elle.
   if i~=j and b.valid and not b.pit then
-   local dx,dz=b.x-a.x,b.z-a.z; local d2=dx*dx+dz*dz
-   nearest2=min(nearest2,d2)
-   -- Beta 1.35 : une voiture compte seulement si |long| <= portée et |lat| <= occLatMax (ou le recouvrement), donc à
-   -- moins de racine(portée maximale² + occLatMax²) : au-delà, sautée sans projection (même résultat, bien moins de
-   -- calcul à 60 voitures).
-   local far=(a.length+b.length)*0.5+g.occMargin+g.occSpeedGain*abs(a.speed-b.speed)
-   local long,lat,reach=0,0,-1
-   if d2<=far*far+g.occLatMax*g.occLatMax then
-    long=dx*a.lx+dz*a.lz; lat=-dx*a.lz+dz*a.lx
-    local closing=max(0,long>0 and a.speed-b.speed or b.speed-a.speed)
-    reach=(a.length+b.length)*0.5+g.occMargin+g.occSpeedGain*closing
-   end
-   if abs(long)<=reach then
-    if abs(lat)<g.occLatMin and abs(long)<=(a.length+b.length)*0.5+K.overlapMargin then r.left=true; r.right=true
-    elseif lat>=g.occLatMin and lat<=g.occLatMax then r.left=true
-    elseif lat<=-g.occLatMin and lat>=-g.occLatMax then r.right=true end
+   local dx,dz=b.x-ax,b.z-az; local d2=dx*dx+dz*dz
+   if (d2<nearest2 or d2<=bound) and sameDeck(a,b,d2) then
+    nearest2=min(nearest2,d2)
+    if d2<=bound then
+     local half=(length+b.length)*0.5
+     local far=half+margin+gain*abs(speed-b.speed)
+     if d2<=far*far+outer*outer then
+      local long=dx*a.lx+dz*a.lz
+      local closing=max(0,long>0 and speed-b.speed or b.speed-speed)
+      if abs(long)<=half+margin+gain*closing then
+       local lat=-dx*a.lz+dz*a.lx
+       if abs(lat)<inner and abs(long)<=half+K.overlapMargin then r.left=true; r.right=true
+       elseif lat>=inner and lat<=outer then r.left=true
+       elseif lat<=-inner and lat>=-outer then r.right=true end
+      end
+     end
+    end
    end
   end
  end
@@ -149,7 +185,7 @@ function M.corridor(cars,count,i,side,distance,ignore,latMax,leadSpeed)
   if j~=i and j~=ignore and b.valid and not b.pit then
    local dx,dz=b.x-a.x,b.z-a.z; local long=dx*a.lx+dz*a.lz; local lat=-dx*a.lz+dz*a.lx
    local same=a.lx*b.lx+a.lz*b.lz>K.sameDirection
-   if same and long>=-b.length and long<=distance and -lat*side>=K.nearLine and abs(lat)<=(latMax or K.occLatMax)
+   if same and sameDeck(a,b,dx*dx+dz*dz) and long>=-b.length and long<=distance and -lat*side>=K.nearLine and abs(lat)<=(latMax or K.occLatMax)
     and not (leadSpeed and long>a.length+b.length and b.speed>=leadSpeed) then return false end
   end
  end

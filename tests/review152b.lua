@@ -33,10 +33,19 @@ tests.PITPLAN_INACTIVE_RESET_152B=function()
  Pitplan.update(t,frame,11.1,true,true,true,read,nil)
  assert(t.state=='same' and t.noticeUntil>11.1,'active again: same compound warned again ('..tostring(t.state)..')')
 end
+-- Règlement sans règle des deux gommes, avec arrêt, changement de gomme et fenêtre de 20 à 95 % (le F1 de la 2.1.0).
+-- 2.2.0 (règles F1 de la FIA, B6.3.8, décision du pilote du 21 déc. 2026 « Adapter les tests ») : les règlements F1
+-- n'ont plus de fenêtre (deux gommes sèches sur toute la course) ; la fenêtre et sa pénalité restent testées ici.
+local function windowRace()
+ local e,f,a=race('base')
+ local p=e.profiles.C; p.section_rules=true; p.mandatoryStops=1; p.pitCompoundChange=true; p.pitWindowOpenPct=20; p.pitWindowClosePct=95
+ e.g.mandatoryManual=true; E.changed(e); F.tick(e,f,0.5)
+ return e,f,a
+end
 -- Majeur 2 : fenêtre fermée pendant que le composé du joueur est attendu : pénalité seulement si le composé reste le même.
 tests.STOP_PENDING_COMPOUND_152B=function()
  for _,same in ipairs({false,true}) do
-  local e,f,a=race()
+  local e,f,a=windowRace()
   a.pit=true; a.inPitBox=true; a.kmh=0; F.tick(e,f,0.5)
   assert(e.pits.cars[1].pendingCompound==0,'arrival in the window: compound awaited')
   -- Fenêtre fermée (96 %) pendant l'arrêt.
@@ -68,11 +77,19 @@ tests.PIT_WINDOW_CLOSED_152B=function()
 end
 -- Mineur 14 : course devenue mouillée (F1) : la ligne de session n'affiche plus « Arrêt 0/1 ».
 tests.HUD_STOP_WAIVED_152B=function()
- local function stops(e) for k=1,e.hud.stripCount do if e.hud.strip[k].label==L.hudStops then return true end end return false end
- local e,f=race()
- F.tick(e,f,0.5); assert(stops(e),'dry F1 race: mandatory stop shown')
+ -- 2.2.0 (règles F1 de la FIA, B6.3.8, décision du pilote du 21 déc. 2026 « Adapter les tests ») : en F1, la règle
+ -- des deux gommes sèches s'affiche par son compteur de gommes (L.qDry) au lieu de « Arrêt 0/1 » ; course mouillée :
+ -- ni l'un ni l'autre, comme avant.
+ local function stops(e) for k=1,e.hud.stripCount do local l=e.hud.strip[k].label; if l==L.hudStops or l==L.qDry then return true end end return false end
+ local e,f=windowRace()
+ F.tick(e,f,0.5); assert(stops(e),'dry race: mandatory stop shown')
  e.pits.wetRace=true; F.tick(e,f,0.5)
  assert(e.pits.waived and not stops(e),'wet race: mandatory stop no longer shown')
+ -- F1 : compteur des gommes sèches tant que le joueur roule en pneus secs ; caché dès qu'il a monté des pneus pluie.
+ local e2,f2,a2=race()
+ F.tick(e2,f2,0.5); assert(stops(e2),'dry F1 race: two dry compounds shown')
+ a2.tyreNames[3]='W'; a2.wetCompound=3; a2.compoundIndex=3; F.tick(e2,f2,0.5)
+ assert(not stops(e2),'F1: wet tyres fitted, the two-compound rule is no longer shown')
 end
 -- Préréglage de la session : scène en profil automatique, réglage par session coché.
 local function session(kind,track)

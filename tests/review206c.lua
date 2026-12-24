@@ -11,7 +11,8 @@ local tests={}
 -- 3 dans la même file gap m derrière ; feu vert, puis les deux à 220 km/h en ligne droite pendant 3 s. point : point de
 -- freinage appris à point m devant la voiture 3 à la fin (carte des lignes droites : autant de ligne droite devant). Rend le moteur, l'état de la voiture 3 et le temps d'aspiration
 -- relevée de la dernière seconde.
-local function launch(sign,gap,point)
+-- beside : voiture à hauteur à 2,6 m, côté libre de la file (aucune place pour passer).
+local function launch(sign,gap,point,beside)
  local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C)
  local p=e.profiles.C; p.firstLapCare=true; p.startDelay=2; p.startRelax=25; p.personalLineJitter=0
  E.changed(e); E.configure(e); e.g.offsetSign=sign
@@ -24,7 +25,7 @@ local function launch(sign,gap,point)
  local zEnd=3*v/3.6
  for k=1,180 do
   z=z+v/3.6/60
-  F.place(f,2,z,v,5.5); F.place(f,3,z-gap-4.4,v,5.5)
+  F.place(f,2,z,v,5.5); F.place(f,3,z-gap-4.4,v,5.5); if beside then F.place(f,1,z-gap-4.4,v,2.9) end
   if k==2 then e.fl.count=1; e.fl.points[1]=((zEnd-gap-4.4+point)/f.length)%1 end
   -- Carte des lignes droites apprise : point m de ligne droite devant partout (pas recalculée pendant la scène).
   local m=e.aero; local r=math.floor(point*m.bins/f.length+0.5)
@@ -45,7 +46,10 @@ tests.LOCK_START_TOW_LAUNCH_206=function()
   local e,s,boost=launch(sign,12,600)
   assert(e.fl.on and s.flW==1 and not s.startBraked and not s.startAhead,sign..': careful first lap armed, launch not ended')
   assert(boost>0.9,sign..': in the tow at 12 m: boost applied ('..string.format('%.2f',boost)..' s of the last second)')
-  assert(s.laneActive and s.lane~=0 and math.abs(e.commands[3].offset-s.lane)<1e-6,sign..': still in its file ('..e.commands[3].offset..')')
+  -- 2.2.0 (décision du pilote du 23 décembre, questionnaire « Oui, l'adapter » : départ validé en jeu à 11 h 47, elle passe entre les
+  -- deux files dès qu'il y a la place) : elle garde sa file quand il n'y a pas la place de passer.
+  local eb,sb=launch(sign,12,600,true)
+  assert(not sb.sdOn and not sb.qsOn and sb.laneActive and sb.lane~=0 and math.abs(eb.commands[3].offset-sb.lane)<1e-6,sign..': no room beside the car ahead: still in its file ('..eb.commands[3].offset..')')
   local _,_,far=launch(sign,60,600)
   assert(far==0,sign..': 60 m behind (out of the tow): no boost')
   local e2,s2=launch(sign,12,100)

@@ -1,15 +1,20 @@
 local bit = require('bit')
 local M = {}
-local abs, min, max = math.abs, math.min, math.max
-function M.finite(x) return type(x)=='number' and x==x and abs(x)<math.huge end
+local min, max, exp, huge = math.min, math.max, math.exp, math.huge
+function M.finite(x) return type(x)=='number' and x>-huge and x<huge end
 function M.clamp(x,a,b) return min(b,max(a,x)) end
-function M.number(x,a,b,d) if not M.finite(x) then return d end return M.clamp(x,a,b) end
-function M.lerp(a,b,t) return a+(b-a)*M.clamp(t,0,1) end
+-- Keep this check local on the hot per-wheel path. Both comparisons fail
+-- closed for NaN. Retain the same inclusive bounds and default for infinities.
+function M.number(x,a,b,d)
+ if type(x)=='number' and x>-huge and x<huge then return min(b,max(a,x)) end
+ return d
+end
+function M.lerp(a,b,t) return a+(b-a)*min(1,max(0,t)) end
 function M.sign(x) return x>0 and 1 or x<0 and -1 or 0 end
 function M.wrap(x) return (x+math.pi)%(2*math.pi)-math.pi end
 function M.spline(x) return (x+0.5)%1-0.5 end
-function M.approach(x,y,d) return x+M.clamp(y-x,-d,d) end
-function M.ema(x,y,dt,tau) return x+(y-x)*(1-math.exp(-dt/max(0.001,tau))) end
+function M.approach(x,y,d) return x+min(d,max(-d,y-x)) end
+function M.ema(x,y,dt,tau) return x+(y-x)*(1-exp(-dt/max(0.001,tau))) end
 -- Multiplication exacte modulo 2^32, sans perte de précision des doubles.
 function M.imul(a,b)
   local al,bl=bit.band(a,65535),bit.band(b,65535)

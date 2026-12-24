@@ -85,6 +85,14 @@ function M.tick(e,f,seconds,kinematic)
    if cmd.active then assert(cmd.level>=0.3 and cmd.level<=1.1 and cmd.caution>=0.5 and cmd.caution<=16,'command bound') end
    -- Beta 1.47 : dans la voie des stands, le décalage est rendu à AC (remis à zéro à la sortie) : pas un mouvement.
    local old=not f.cars[i].pit and s.testOffset or nil
+   -- 2.2.0 (décision du pilote du 23 décembre : passer entre deux voitures) : pendant un déboîtement ou une sortie de file, la place
+   -- réelle est contrôlée à la place du drapeau de côté : au moins 0,2 m de flanc à flanc avec chaque voiture à hauteur, du côté où elle va.
+   if old and (s.sdOn or s.qsOn) and s.sdWay~=nil and s.offset~=old then
+    local way=s.offset>old and 1 or -1
+    for j=1,row.count do local n=row.neighbors[j]; local b=f.cars[n.index]
+     if math.abs(n.long)<=f.cars[i].length*0.9 and -n.lat*way>0 then assert(-n.lat*way>=((f.cars[i].width or 2)+(b.width or 2))*0.5+0.2-0.05,'squeezed against a car alongside: '..string.format('%.2f m',-n.lat*way)) end end
+    old=nil
+   end
    if old and not cmd.gridWake then assert(not(row.left and s.offset<old-1e-9),'movement towards occupied left'); assert(not(row.right and s.offset>old+1e-9),'movement towards occupied right') end
    s.testOffset=not f.cars[i].pit and s.offset or nil
   end

@@ -114,7 +114,9 @@ function M.govern(_,e,frame,now,dt)
     local touched=nil
     -- Frein ajouté par le radar : au plus K.rearBrakeMax, et le lever de pied d'abord (en ligne droite seulement :
     -- jamais de coupure des gaz en virage).
-    if (cmd.brake or 0)>K.rearBrakeMax then
+    -- 2.2.0 (relecture du 24 décembre) : sauf quand la voiture de devant freine elle-même (cmd.brakeLead : M.topFollow ; le frein du radar reste plafonné, LOCK_RADAR_AHEAD_FOLLOWER_CAP_2081) : à 12 % de
+    -- frein, une file de 12 voitures finissait en 7 chocs, aucun sans ce plafond. Et quand elle cède un virage rapide à sa voisine (cmd.brakeGive).
+    if (cmd.brake or 0)>K.rearBrakeMax and not cmd.brakeLead and not cmd.brakeGive then
      cmd.brake=K.rearBrakeMax; s.appBrake=min(s.appBrake or 0,K.rearBrakeMax); s.radarBrake=min(s.radarBrake or 0,K.rearBrakeMax)
      if (a.corner or 1)>=e.run.cornerMin then cmd.throttleLimit=min(cmd.throttleLimit or 1,K.rearThrottleFloor) end
      touched='frein radar'

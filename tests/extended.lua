@@ -725,6 +725,8 @@ tests.CUSTOM_PRESET_BEFORE_1_3=function()
  local saved=Presets.encode(entry); assert(saved.revision==15)
  saved.p_yellowEnabled=true; local again=Presets.decode(saved); assert(again.p.section_accidents and again.p.yellowEnabled)
 end
+-- 2.2.0 (règles F1 de la FIA, B6.3.8, décision du pilote du 21 déc. 2026 « Adapter les tests ») : en F1, deux gommes
+-- sèches sur toute la course, sans fenêtre (0 à 100 % au lieu de 20 à 95 %).
 tests.RULE_CATEGORIES=function()
  local Presets=require('src/presets')
  local profiles={}; for _,x in ipairs(C.profiles) do profiles[x]=C.preset(C.recommended[x],x,{}) end
@@ -734,7 +736,7 @@ tests.RULE_CATEGORIES=function()
  for _,x in ipairs(C.ruleProfiles) do
   local p=profiles[x]
   assert(C.ruleCategory(x,p)=='F1' and p.section_rules and p.neutralization=='vsc' and p.mandatoryStops==1 and not p.overtakeMode and p.pitCompoundChange and p.yellowSpeedKmh==50
-   and p.zoneDeltaPct==15 and p.pitWindowClosePct==95 and p.redFlagWork and p.rulesDrs and p.rulesDrsLaps==1 and p.pitsClosed=='open','F1 2025: DRS, no Overtake Mode')
+   and p.zoneDeltaPct==15 and p.pitWindowOpenPct==0 and p.pitWindowClosePct==100 and p.redFlagWork and p.rulesDrs and p.rulesDrsLaps==1 and p.pitsClosed=='open','F1 2025: DRS, no Overtake Mode')
  end
  assert(Presets.signature('J',profiles.J,C.globalDefaults)==before,'track day untouched')
  C.applyRules('F1_2026',profiles)
@@ -2007,7 +2009,7 @@ end
 -- jusqu'à la fin de la zone, même si l'aileron se referme au freinage), drapeaux prioritaires.
 tests.DRS_BEEP_AND_PANEL=function()
  local L=require('src/lang')
- local e,f=F.scene('C',3); local me=f.cars[1]; me.drsPresent=true; f.leaderLaps=5; F.tick(e,f,0.5)
+ local e,f=F.scene('C',3); local me=f.cars[1]; me.drsPresent=true; me.lap=5; f.leaderLaps=5; F.tick(e,f,10)
  assert(e.drs.beepId==0 and e.panel.kind=='none')
  me.drsAvailable=true; F.tick(e,f,0.5); assert(e.drs.beepId==1 and e.panel.kind=='drs' and e.panel.title==L.flagTitles.drs,'available: one beep, panel')
  F.tick(e,f,1); assert(e.drs.beepId==1,'one beep per zone')
@@ -2122,7 +2124,7 @@ end
 -- 1.8.0 : drapeau jaune et zone DRS en même temps (relevé en jeu : seul le DRS s'affichait) : le drapeau reste affiché
 -- avec « DRS interdit sous drapeau », pas de bip ; drapeau jaune natif d'AC repris par le panneau.
 tests.FLAG_OVER_DRS=function()
- local e,f=F.scene('C',3); local me=f.cars[1]; me.drsPresent=true; me.drsAvailable=true; f.flag=C.K.flagCaution; f.leaderLaps=5
+ local e,f=F.scene('C',3); local me=f.cars[1]; me.drsPresent=true; me.lap=5; f.leaderLaps=5; F.tick(e,f,10); me.drsAvailable=true; f.flag=C.K.flagCaution
  F.tick(e,f,0.5)
  assert(e.panel.kind=='native' and not e.panel.noPass and e.panel.drsBlocked and e.drs.beepId==0,'native yellow shown, DRS blocked, no beep, no unenforced no-pass line')
  f.flag=0; F.tick(e,f,0.5)
@@ -2616,7 +2618,8 @@ tests.DRS_RULES=function()
  e.drsRule={restart=false,started=false,seen=false,travel={},last={},leader=0,reason=''}; f.started=false; f.time=0; F.tick(e,f,0.1)
  f.started=true; f.leaderLaps=1; F.tick(e,f,0.5)
  assert(e.commands[1].drsBlock and e.commands[2].drsBlock and e.incidents.drsReason=='laps' and e.incidents.drsLapsLeft==1,'start: DRS off for everyone, even if the game counter already shows a lap')
- assert(e.incidents.messageKind=='drsLaps','player told when DRS opens')
+ -- 2.2.0 (consigne du pilote du 22 décembre : aucun DRS à l'écran au départ ni au premier tour) : plus de message sur la grille.
+ assert(e.incidents.messageKind~='drsLaps' and e.drsRule.announced=='laps','no DRS message on the grid, kept for the opening')
  F.tick(e,f,60,true); assert(e.commands[1].drsBlock,'not yet a full lap of the leader')
  F.tick(e,f,20,true); assert(not e.commands[1].drsBlock and not e.commands[2].drsBlock and e.incidents.drsReason=='' and e.incidents.messageKind=='drsOn','after one measured lap of the leader: allowed')
  local found=false; for n=0,e.log.count-1 do local r=e.log[(e.log.head-n-1)%200+1]; if r.message:find('DRS autorise',1,true) then found=true end end
@@ -2651,7 +2654,7 @@ tests.DRS_RULES=function()
  -- App chargée en pleine course : pas d'attente.
  local e5,f5=F.scene('C',3); for i=1,3 do f5.cars[i].drsPresent=true end; F.tick(e5,f5,0.5); assert(not e5.commands[1].drsBlock,'app loaded in a running race: no wait')
  -- Panneau : raison affichée en pastille avec un drapeau ; jamais « DRS disponible » quand il est coupé.
- local e4,f4=F.scene('C',3); f4.cars[1].drsPresent=true; f4.cars[1].drsAvailable=true; e4.drsRule.restart=true; F.tick(e4,f4,1)
+ local e4,f4=F.scene('C',3); f4.started=true; f4.cars[1].lap=2; f4.cars[1].drsPresent=true; f4.cars[1].drsAvailable=true; e4.drsRule.restart=true; F.tick(e4,f4,1)
  assert(e4.panel.kind~='drs' and e4.drs.beepId==0,'never shown available while the rules forbid it')
  local Panel=require('src/panel'); local panel=Panel.new(); local t=e4.incidents; t.greenUntil=e4.time+5
  Panel.update(panel,t,f4,e4.run,'C',e4.time); assert(panel.kind=='green' and panel.drsBlocked and panel.drsText==string.format(L.drsLapsLeft,1),'laps left shown with the green flag')
@@ -3144,11 +3147,20 @@ tests.RED_FLAG_WORK_AND_WET_RACE=function()
  end
  local f1=red('F1'); assert(f1.commands[2].pitCompound==1 and f1.pits.cars[2].windowStops==1,'F1: tyres changed under red, stop counted')
  local gt=red('GT'); assert(gt.commands[2].pitCompound==-1 and gt.pits.cars[2].windowStops==0,'GT: no work under red')
- local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); C.applyRules('F1',e.profiles); E.changed(e)
+ -- 2.2.0 (règles F1 de la FIA, B6.3.8, « Adapter les tests ») : la course mouillée lève l'arrêt imposé avec changement
+ -- de gomme d'un règlement sans règle des deux gommes (ici base + arrêt + changement de gomme) ; en F1, la course
+ -- mouillée ne lève pas la règle pour tout le plateau : seule une voiture passée en pneus pluie ou intermédiaires en est
+ -- dispensée (LOCK_TYRE_DQ_PROVEN_ONLY_220A).
+ local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); C.applyRules('base',e.profiles)
+ local p=e.profiles.C; p.section_rules=true; p.mandatoryStops=1; p.pitCompoundChange=true; p.pitWindowOpenPct=20; p.pitWindowClosePct=95; e.g.mandatoryManual=true; E.changed(e)
  f.sessionLaps=11; f.leaderLaps=5; F.tick(e,f,0.5); assert(e.pits.state=='open','window open in the dry')
  f.wet=1; f.rain=0.5; F.tick(e,f,C.K.weatherConfirm+2)
- assert(e.pits.wetRace and e.pits.state=='off' and e.incidents.playerPitDue==0,'wet race: two-compound rule waived')
+ assert(e.pits.wetRace and e.pits.state=='off' and e.incidents.playerPitDue==0,'wet race: compound-change stop waived')
  f.leaderLaps=10; F.tick(e,f,0.5); assert(not e.penalties.stopPending,'no penalty at the end')
+ local e2,f2=F.scene('C',3); C.preset('Course','C',e2.profiles.C); C.applyRules('F1',e2.profiles); E.changed(e2)
+ f2.sessionLaps=11; f2.leaderLaps=5; F.tick(e2,f2,0.5)
+ f2.wet=1; f2.rain=0.5; F.tick(e2,f2,C.K.weatherConfirm+2)
+ assert(e2.pits.tyreRule and not e2.pits.waived,'F1: a wet race does not lift the two-compound rule for the whole field (FIA)')
 end
 -- Beta 1.4 : Slow Zone d'endurance : temps de référence à vitesse fixe dans une zone de double jaune.
 tests.SLOW_ZONE=function()
@@ -3209,7 +3221,7 @@ end
 -- Beta 1.4 : annonce du DRS retenue seulement si elle est affichée (un message plus important de la même image
 -- l'emporte), sinon retentée à l'image suivante.
 tests.DRS_MESSAGE_RETRIED=function()
- local e,f=F.scene('C',3); f.cars[1].drsPresent=true
+ local e,f=F.scene('C',3); f.cars[1].drsPresent=true; f.started=true; f.cars[1].lap=2
  e.drsRule.announced=''; e.drsRule.restart=true
  -- Message plus important dans l'image du changement.
  local t=e.incidents; t.messageFrame=(t.frameId+1)%C.K.counterMax; t.messagePriority=9; t.messageKind='red'
@@ -4191,7 +4203,7 @@ tests.OVERLAY_OPTIONS=function()
  local L=require('src/lang'); local Panel=require('src/panel')
  for key in pairs(L.flagDetails) do assert(L.flagShort[key] or key=='scCall' and L.flagShort.scCall,'short instruction for '..key) end
  for _,key in ipairs({'redSession','redSessionPit','greenSession','yellow2','clear'}) do assert(L.flagShort[key],'short '..key) end
- local e,f=F.scene('C',3); local me=f.cars[1]; me.drsPresent=true; f.leaderLaps=5
+ local e,f=F.scene('C',3); local me=f.cars[1]; me.drsPresent=true; me.lap=5; f.leaderLaps=5; F.tick(e,f,10)
  e.g.panelInfoTime=3; me.drsAvailable=true; F.tick(e,f,0.5)
  assert(e.panel.kind=='drs' and Panel.visible(e.panel,e.g,e.time),'DRS shown')
  F.tick(e,f,3); assert(e.panel.kind=='drs' and not Panel.visible(e.panel,e.g,e.time),'information hidden after its time')
@@ -4388,10 +4400,15 @@ tests.WEEKEND_SWITCHES=function()
  C.weekendSwitch(fresh,'safetyCarEscalation',true)
  assert(fresh.C.configured and fresh.C.section_blue and fresh.C.safetyCarEscalation,'recommended preset applied first')
  local expected={base={0,true},F1={1,true},F1_2026={1,true},GT={1,true},Endurance={0,true},F1_1950={0,false},F1_1993={0,true},F1_2007={1,true},F1_2010={1,true},F1_2027={1,true}}
+ -- 2.2.0 : les jeux de règles de la 2.1.0 gardent leurs valeurs ; ceux ajoutés depuis (saisons F1, Sprint, GT Endurance,
+ -- Macau, Le Mans) s'appliquent sans erreur et suivent le règlement choisi (arrêt imposé selon leur préréglage).
+ local Sport=require('src/regulations')
  for _,name in ipairs(C.ruleCategories) do
-  local v=expected[name]; C.applyRules(name,profiles)
+  local v=expected[name]; assert(C.applyRules(name,profiles),name)
+  if v==nil then local sp=Sport.presets[name]; v={sp and sp.mandatoryStops and math.min(1,sp.mandatoryStops) or 0,profiles.C.safetyCarEscalation} end
   for _,x in ipairs(C.ruleProfiles) do assert(profiles[x].mandatoryStops==v[1] and profiles[x].safetyCarEscalation==v[2],name..' '..x) end
  end
+ for name in pairs(expected) do assert(C.rulePresets[name],name..': 2.1.0 rule set still offered') end
 end
 -- Révisions 10 et 11 (Beta 1.18 et 1.19) : voiture de sécurité activée en course pour les essais, qualifications et
 -- course, quels que soient les jeux de règles (base comprise) ; anciennes révisions jugées sans la nouvelle clé, dans
@@ -4443,6 +4460,9 @@ tests.RULES_CLOSEST=function()
  assert(C.ruleCategory('C',profiles.C,skip)=='base' and C.closestRuleCategory('C',profiles.C,skip)=='base','switches ignored')
  -- Égalité : le premier de la liste (F1 2025 avec l'Overtake Mode : aussi proche de F1 2025 que de F1 2026).
  C.applyRules('F1',profiles); profiles.C.overtakeMode=true; assert(C.closestRuleCategory('C',profiles.C)=='F1','tie: first in the list')
+ -- 2.2.0 : identifiant du règlement retenu tel quel ; sans lui (réglages d'une version d'avant), égalité réelle (F1 2025,
+ -- 2024 et 2026 à une valeur près) : la première de la liste.
+ profiles.C.sport=nil; assert(C.closestRuleCategory('C',profiles.C)=='F1','tie without the rule set id: first in the list')
 end
 -- Beta 1.19 : modèle par défaut (Ferrari 458 Italia Stage 3) jamais choisi : porté par plusieurs voitures, ce sont des
 -- concurrentes, aucune n'est garée (sauf celle à la livrée de voiture de sécurité) ; un modèle choisi, ou une seule
@@ -4672,8 +4692,9 @@ tests.FRONT_RADAR=function()
  -- 2.0.9 (K.raceNoLift, décision du pilote du 10 décembre : côté libre, aucune prudence d'alerte) : anticipation jugée
  -- seule, K.raceNoLift coupé (verrou de la règle : LOCK_RACE_NO_LIFT_210).
  local noLift=C.K.raceNoLift; C.K.raceNoLift=false
+ local flat=C.K.flatEnabled; C.K.flatEnabled=false -- 2.2.0 : règle « à fond » du 23 décembre jugée par LOCK_RACE_FLAT_OUT_220V, coupée ici ; contrôles inchangés
  local okA,on,brake=pcall(anticipation,true); local okB,off=pcall(anticipation,false)
- C.K.raceNoLift=noLift; assert(okA,on); assert(okB,off)
+ C.K.raceNoLift=noLift; C.K.flatEnabled=flat; assert(okA,on); assert(okB,off)
  assert(on>off and brake==0,'anticipation: more caution before any braking ('..on..' vs '..off..')')
 end
 -- Beta 1.24 : voiture immobile cassée (suspension, moteur ou boîte hors d'usage) évacuée bien avant le délai d'une voiture
@@ -4885,8 +4906,9 @@ tests.START_LAUNCH_FLAT_OUT=function()
  C.K.closeInEnabled=false
  -- 2.0.9 (K.raceNoLift : côté libre, aucune prudence de suivi) : prudence de suivi d'après le départ jugée sans la règle.
  local noLift=C.K.raceNoLift; C.K.raceNoLift=false
+ local flat=C.K.flatEnabled; C.K.flatEnabled=false -- 2.2.0 : règle « à fond » du 23 décembre jugée par LOCK_RACE_FLAT_OUT_220V, coupée ici ; contrôles inchangés
  local okC,c2=pcall(scene,false,12,0); local okD,c3=pcall(scene,false,60,0)
- C.K.closeInEnabled=true; C.K.raceNoLift=noLift; assert(okC,c2); assert(okD,c3)
+ C.K.closeInEnabled=true; C.K.raceNoLift=noLift; C.K.flatEnabled=flat; assert(okC,c2); assert(okD,c3)
  -- (Avec point de freinage connu seulement : LOCK_CLOSE_IN_TOW_163.)
  assert(c2>c3,'after the start: follow caution back ('..c2..' vs '..c3..')')
  local _,b4=scene(true,6,20)
@@ -5080,6 +5102,12 @@ tests.CSPGUI_MISSING_FILE_AND_SECTION=function()
  G.step(d,p,{HIDE_SYSTEM_MESSAGES=true},1)
  assert(files.gui=='[HIDE]\nHIDE_SYSTEM_MESSAGES=1\nHIDE_RACE_FLAGS=0\n' and d.owned.HIDE_RACE_FLAGS==nil and d.owned.HIDE_SYSTEM_MESSAGES=='0','driver change left alone')
  local said=false; for _,ev in ipairs(d.events) do if ev[2]:find('modifie par vous',1,true) then said=true end end; assert(said,'logged')
+ -- 2.2.0 (branche reprise de la version de Codex) : option encore voulue, remise à 0 par le pilote : laissée telle quelle,
+ -- plus tenue, jamais réécrite ; l'autre option rendue.
+ local files2={}; local p2=cspPort(files2); local e=G.new(); G.start(e,p2); G.step(e,p2,BOTH,0)
+ files2.gui=files2.gui:gsub('HIDE_SYSTEM_MESSAGES=1','HIDE_SYSTEM_MESSAGES=0')
+ G.step(e,p2,{HIDE_SYSTEM_MESSAGES=true},1)
+ assert(files2.gui=='[HIDE]\nHIDE_SYSTEM_MESSAGES=0\n' and e.owned.HIDE_SYSTEM_MESSAGES==nil and e.owned.HIDE_RACE_FLAGS==nil,'wanted option changed by the driver: left alone: '..tostring(files2.gui))
 end
 tests.CSPGUI_CRASH_AND_FAILURES=function()
  local G=require('src/cspgui')
@@ -6587,9 +6615,11 @@ for name,test in pairs(require('tests/review210')) do assert(tests[name]==nil,na
 for name,test in pairs(require('tests/review210wb')) do assert(tests[name]==nil,name); tests[name]=test end -- relecture du 14 décembre : tests du câblage (stratégie, stands, météo, incidents, moteur, réglages)
 for name,test in pairs(require('tests/review210q')) do assert(tests[name]==nil,name); tests[name]=test end -- 14 décembre : gommes de qualification interdites aux IA en course
 for name,test in pairs(require('tests/review210g')) do assert(tests[name]==nil,name); tests[name]=test end -- 15 décembre : grip par pilote, bilan par pilote
+for name,test in pairs(require('tests/review220b')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (relecture B du 21 décembre : rythme réaliste coupé = 2.1.0, restitutions)
 for name,test in pairs(require('tests/review210p')) do assert(tests[name]==nil,name); tests[name]=test end -- 15 décembre : plan des arrêts publié pour SpotterEngineer (contrat Plan.v1)
 for name,test in pairs(require('tests/review210wa')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 (relecture du 14 décembre : tests du câblage de la conduite)
 for name,test in pairs(require('tests/review210s')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.1.0 (qualifications à Spa du 17 décembre : tour de rentrée abaissé, vrai lever de pied en ligne droite de la voiture qui cède ; décision du pilote du même jour)
+for name,test in pairs(require('tests/review220a')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (reprise de la version de Codex, domaine A : défauts, préréglages, règles, migration, arrêts, carburant)
 for name,test in pairs(require('tests/review202h')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 2.0.2 h (joueur hors piste ou lent : doublé)
 for name,test in pairs(require('tests/review164i1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 i1 (fenêtre ouverte en jeu)
 for name,test in pairs(require('tests/review164h1')) do assert(tests[name]==nil,name); tests[name]=test end -- Beta 1.64 h1 (overlay par bureau)
@@ -6604,6 +6634,13 @@ for name,test in pairs(require('tests/review164e')) do assert(tests[name]==nil,n
 for name,test in pairs(require('tests/review163v2')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 1.63 (jaune d avertissement)
 for name,test in pairs(require('tests/review163h4')) do assert(tests[name]==nil,name); tests[name]=test end -- Premier tour 1.63 (verrous LOCK)
 for name,test in pairs(require('tests/review163s2')) do assert(tests[name]==nil,name); tests[name]=test end -- Affinage 1.63 (fenêtre d'arrêt en course courte)
+for name,test in pairs(require('tests/review220c')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (relecture C du 21 décembre : mise à jour par le bouton, fichiers de CSP, tout rendu à AC)
+for name,test in pairs(require('tests/review220m')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (fusion du 21 décembre : réparation des réglages de Codex, format des qualifications au choix, pont des apps WHK)
+for name,test in pairs(require('tests/review220e')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (MaxFrames, 20 décembre : IA lente saine dépassée normalement, plus traitée en obstacle)
+for name,test in pairs(require('tests/review220r')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (relecture du 21 décembre au soir, règlements officiels)
+for name,test in pairs(require('tests/review220l')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (lignes alternatives du 22 décembre : géométrie et fichiers)
+for name,test in pairs(require('tests/review220s')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (relecture du 21 décembre au soir, règlements officiels)
+for name,test in pairs(require('tests/review220d')) do assert(tests[name]==nil,name); tests[name]=test end -- 2.2.0 (correction multi-classe, cas Tastakrad du 19 décembre ; alerte sur les bords de la ligne des IA)
 -- Beta 1.50 : pose en piste de la voiture de sécurité (Beta 1.48) gardée en repli ; ces scènes l'exercent avec une voiture
 -- de sécurité qui ne quitte jamais son emplacement, libérée dès la fin de l'appel, sans règle de vue du joueur (testées
 -- dans tests/start150.lua).
@@ -6656,6 +6693,8 @@ tests.RED_FLAG_STOPS_148=function()
  local function red(category,after)
   local e,f=F.scene('C',3); C.preset('Course','C',e.profiles.C); C.applyRules(category,e.profiles)
   if category=='GT' then e.profiles.C.pitWindowOpenPct=5 end
+  -- 2.2.0 (règles FIA : pas de fenêtre en F1) : fenêtre réglée à la main pour garder l'arrêt sous rouge avant la fenêtre.
+  if category=='F1' then e.profiles.C.pitWindowOpenPct=20 end
   E.changed(e)
   f.sessionLaps=11; f.leaderLaps=category=='GT' and 5 or 0
   local a=f.cars[2]; a.tyresKnown=true; a.compoundIndex=0; a.dryCompounds={[0]=true,[1]=true}

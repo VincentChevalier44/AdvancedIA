@@ -2,9 +2,32 @@ local U=require('src/util')
 local C=require('src/config')
 local K=C.K
 local M={}
-function M.fill(out,seed,index,profile,p,stint)
+-- A repeatable personal baseline across sessions. This key is local to the
+-- simulation and never saved to a file or sent to the update service.
+function M.key(name,duplicate)
+ if type(name)~='string' then return end
+ local clean=name:lower():gsub('%s*%(%d+%%,%s*%d+%%%)%s*$',''):gsub('%s+',' '):match('^%s*(.-)%s*$')
+ if clean=='' then return end
+ local hash=0
+ for i=1,#clean do hash=(hash*131+clean:byte(i))%2147483647 end
+ return U.hash(hash,duplicate or 0,571)
+end
+function M.refresh(s,seed,index,profile,p,now)
+ local key=p.realisticPace and s.driverKey or nil
+ local seat=s.crew and s.crew.slot or 1
+ M.fill(s.persona,seed,index,profile,p,s.stint,key,seat)
+ s.lapseAt=now+s.persona.lapseInterval
+end
+function M.fill(out,seed,index,profile,p,stint,driverKey,seat)
  stint=p.enduranceOverlay and (stint or 0) or 0
  local salt=(profile=='J' and 1 or profile=='Q' and 2 or profile=='P' and 4 or profile=='H' and 5 or 3)*100
+ out.driverKey=driverKey; out.seat=seat or 1; out.topSeen=nil; out.topRaw=nil
+ if driverKey then
+  index=out.seat==1 and driverKey or U.hash(driverKey,out.seat,613)
+  salt=300
+  -- Same seat, same driver regardless of the pit counter.
+  stint=0
+ end
  local function r(n) return U.unit(seed,index,salt+n) end
  local function trait(n) return U.unit(seed,index,salt+(stint or 0)*K.stintSalt+n) end
  out.reaction=U.lerp(p.reactMin,p.reactMax,trait(1)); out.awareness=U.lerp(p.awMin,p.awMax,trait(2))
@@ -39,10 +62,12 @@ function M.fill(out,seed,index,profile,p,stint)
  end
  -- Beta 1.60 (tranche C) : style du pilote, de 0 (professionnel posé) à 1 (amateur), d'après le grade et l'assurance.
  out.style=U.clamp(K.styleGradeShare*(out.grade-1)/3+(1-K.styleGradeShare)*(1-out.assertiveness),0,1)
+ if driverKey and p.series=='F1' then out.style=0.35*(1-out.assertiveness) end
  out.seed=seed; out.profile=profile; out.stint=stint or 0
  return out
 end
 function M.nextLapse(out,seed,index,event,p)
+ index=out.driverKey or index
  local salt=K.lapseSalt+event*3
  out.lapseInterval=U.lerp(p.lapseIntervalMin,p.lapseIntervalMax,U.unit(seed,index,salt))
  out.lapseDuration=U.lerp(p.lapseDurMin,p.lapseDurMax,U.unit(seed,index,salt+1))

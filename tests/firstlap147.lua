@@ -217,6 +217,7 @@ end
 -- Prudence d'ensemble plafonnée (K.firstLapCautionMax fois la base) pendant le premier tour ; sans le mode, non.
 tests.FIRST_LAP_CAUTION_CAP_147=function()
  local saved=K.firstLapCautionMax; K.firstLapCautionMax=1.2
+ local flat=K.flatEnabled; K.flatEnabled=false -- 2.2.0 : règle « à fond » du 23 décembre jugée par LOCK_RACE_FLAT_OUT_220V, coupée ici ; contrôles inchangés
  -- 2.0.9 (K.raceNoLift, décision du pilote du 10 décembre) : la référence a besoin de la prudence de suivi ; coupé ici.
  local noLift=K.raceNoLift; K.raceNoLift=false
  local ok,err=pcall(function()
@@ -233,7 +234,7 @@ tests.FIRST_LAP_CAUTION_CAP_147=function()
   assert(ref>base*1.2+0.05,'reference above the cap: '..ref..' / '..base)
   assert(capped<=base2*1.2+0.02,'careful lap: capped ('..capped..' / '..base2..')')
  end)
- K.firstLapCautionMax=saved; K.raceNoLift=noLift
+ K.firstLapCautionMax=saved; K.raceNoLift=noLift; K.flatEnabled=flat
  assert(ok,err)
 end
 -- Double jaune, allure inconnue : repli relatif à la voiture (K.yellowUnknownPct de sa vitesse maximale vue), au moins
@@ -336,5 +337,23 @@ tests.PILEUP_NO_RED_147=function()
   local reds=0; for k=0,r.log.count-1 do local row=r.log[(r.log.head-k-1)%r.log.limit+1]; if row.message:find('drapeau rouge:',1,true) and not row.message:find('pas de drapeau rouge',1,true) then reds=reds+1 end end
   assert(reds==0 and r.finished==24,'monza/'..st..' pile-up: no red flag ('..reds..'), lap completed by all ('..r.finished..')')
  end
+end
+-- Essai en jeu du 22 décembre 2026 (dix voitures accidentées sur toute la largeur, trajectoire à 1,5 m du bord gauche et 10,4 m
+-- du bord droit : « piste encore passable », voiture de sécurité au lieu du drapeau rouge) : côté des voitures lu avec le sens
+-- latéral connu (t.offsetSign) ; sens inconnu : bloquée seulement si elle l'est dans les deux sens, comme avant.
+tests.LOCK_RED_FLAG_LINE_NEAR_EDGE_220T=function()
+ local function scene(sign,offsets)
+  local e,f=F.scene('C',8); C.preset('Course','C',e.profiles.C); e.profiles.C.redFlagHold=20; E.changed(e)
+  for i=2,8 do F.place(f,i,(i-1)*300,120) end; F.place(f,1,-3000,100)
+  for i=1,8 do f.cars[i].leftWidth=1.5; f.cars[i].rightWidth=10.4 end
+  F.tick(e,f,1/60); e.g.offsetSign=sign
+  for k=1,#offsets do local a=f.cars[k+2]; F.place(f,k+2,1200,0,offsets[k]); a.damageBody=K.slowPitBody+1 end
+  F.tick(e,f,K.redIncidentStill+2); return e.incidents.red
+ end
+ local right={0,-4.9,-9.4} -- trois voitures (moins que le carnage) : 2,3 m au plus entre elles
+ assert(scene(-1,right),'whole width blocked, line close to the left edge: red flag')
+ assert(not scene(-1,{0,-2.4,-4.9}),'right side free: no red flag')
+ assert(not scene(0,right),'side unknown: no red flag, as before')
+ local mirror={}; for k=1,#right do mirror[k]=-right[k] end; assert(scene(1,mirror),'other sign: red flag')
 end
 return tests

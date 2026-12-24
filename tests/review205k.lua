@@ -102,17 +102,22 @@ local function raceAfterRuleSet(name,laps,length)
  return called
 end
 tests.K_RULESETS_STOP_DISTANCE_205=function()
+ -- 2.2.0 (règles F1 de la FIA, B6.3.8, décision du pilote du 21 déc. 2026 « Adapter les tests ») : en F1, deux gommes
+ -- sèches sur toute course sèche, quelle que soit la distance ; base et GT Sprint gardent la distance (100 km) ; WEC : aucun arrêt imposé (décision du
+ -- pilote du 21 déc. au soir, règles alignées sur les textes officiels).
  for _,name in ipairs({'base','Endurance','F1','GT'}) do
-  assert(raceAfterRuleSet(name,26,4615),name..' rules, 120 km race: no mandatory stop called')
-  assert(not raceAfterRuleSet(name,8,4591),name..' rules, 37 km race: a mandatory stop called')
+  if name=='Endurance' then assert(not raceAfterRuleSet(name,26,4615),'WEC rules, 120 km race: a mandatory stop called')
+  else assert(raceAfterRuleSet(name,26,4615),name..' rules, 120 km race: no mandatory stop called') end
+  if name=='F1' then assert(raceAfterRuleSet(name,8,4591),'F1 rules, 37 km race: the two-compound stop is called (FIA B6.3.8)')
+  else assert(not raceAfterRuleSet(name,8,4591),name..' rules, 37 km race: a mandatory stop called') end
  end
  local en,fr=require('src/tips_en'),require('src/tips')
  local bad={}
  local function want(ok,what) if not ok then bad[#bad+1]=what end end
  want(not en.rules.base:find('no mandatory stop',1,true) and en.rules.base:find('100 km',1,true),'EN rules.base')
  want(not fr.rules.base:find('aucun arrêt obligatoire',1,true) and fr.rules.base:find('100 km',1,true),'FR rules.base')
- want(en.rules.F1:find('one stop (races over 100 km)',1,true),'EN rules.F1')
- want(fr.rules.F1:find('un arrêt (course de plus de 100 km)',1,true),'FR rules.F1')
+ want(en.rules.F1:find('one stop with a change of dry compound in every dry race, whatever the distance',1,true),'EN rules.F1')
+ want(fr.rules.F1:find('un arrêt avec changement de composé sec sur toute course sèche, quelle que soit la distance',1,true),'FR rules.F1')
  want(not en.ui.mandatoryStop:find('leave it off',1,true) and en.ui.mandatoryStop:find('gives it back to the race distance',1,true),'EN ui.mandatoryStop')
  want(not fr.ui.mandatoryStop:find('laissent éteint',1,true) and fr.ui.mandatoryStop:find('le rend à la distance de la course',1,true),'FR ui.mandatoryStop')
  assert(#bad==0,'tooltips that contradict the race-distance rule: '..table.concat(bad,', '))

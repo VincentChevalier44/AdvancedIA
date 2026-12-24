@@ -165,7 +165,10 @@ function M.update(d,frame,p,inc,states,now,dt,queued)
    if kind=='sc' and queued then
     c.delta=max(c.delta,K.deltaStart); c.last=a.spline; c.sector=floor((a.spline%1)*count)
    else
-    local vref=M.reference(d,states,i,b,multi,pct,fallback)
+     local speedCap=kind=='fcy' and p.fcyLimit
+     local vref=speedCap and speedCap/3.6 or M.reference(d,states,i,b,multi,pct,fallback)
+     -- An earlier slow corner cannot bank credit for speeding under FCY.
+     if speedCap then c.delta=min(c.delta,K.deltaStart) end
     if kind=='scCall' then vref=min(vref,(K.scNominalKmh-K.scMergeMargin)/3.6) end
     vref=max(vref,brakeFloor(d.onsetKmh,now-d.onsetAt,p.yellowDecel))
     if advance(c,a,frame.length,dt,vref,count) and c.delta<-tolerance then

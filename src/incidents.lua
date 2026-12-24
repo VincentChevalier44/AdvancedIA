@@ -1,5 +1,6 @@
 -- Incidents de piste, drapeaux jaunes et neutralisations : décisions pures. Lecture dans snapshot, écritures dans applier.
 local U=require('src/util')
+local Progress=require('src/raceprogress')
 local K=require('src/config').K
 local Delta=require('src/delta')
 local Grid=require('src/grid')
@@ -45,7 +46,7 @@ end
 local function clearCar(c)
  c.onsetAt=nil; c.onsetOn=false -- 2.0.9.1 : début de dérive oublié avec l'incident
  c.incident=false; c.dismissed=false; c.parked=false; c.since=0; c.spline=0; c.onTrack=false; c.clearedAt=-math.huge; c.wrong=0; c.spin=0; c.contact=false; c.lastSpline=-1; c.calm=0
- c.still=0; c.halt=0; c.moved=false; c.fresh=true; c.slow=0; c.counted=false; c.lastCrash=-math.huge; c.window=0; c.windowStart=-math.huge; c.crashAt=-math.huge; c.holding=false; c.crawl=false; c.holdUntil=0; c.holdMax=0; c.announced=false
+ c.still=0; c.halt=0; c.moved=false; c.fresh=true; c.slow=0; c.counted=false; c.lastCrash=-math.huge; c.window=0; c.windowStart=-math.huge; c.crashAt=-math.huge; c.holding=false; c.crawl=false; c.edge=false; c.holdUntil=0; c.holdMax=0; c.announced=false
  c.restart=false; c.restartLast=0; c.stuckFor=0; c.anchorX=math.huge; c.anchorZ=math.huge
  -- Beta 1.63 : redémarrage d'une IA accidentée qui peut encore rouler (rejoin).
  c.zoneOpen=false; c.zoneOpenAt=0; c.zoneDouble=false; c.zoneDoubleAt=-math.huge; c.zoneSingleAt=-math.huge
@@ -135,6 +136,7 @@ function M.reset(t)
  M.clearPlayerPit(t)
  for i=1,K.maxCars do clearCar(t.cars[i]) end
  t.zoneCount=0; t.activeCount=0; t.holdCount=0; t.neutral=false; t.neutralUntil=0; t.playerFlag=false; t.playerYellow=false; t.playerWarn=false; t.playerWarnSlot=0; t.playerWarnDistance=0; t.safetyPhase='none'; t.red=false; t.onTrack=0; t.playerZone=false; t.playerInside=false; t.slipperyUntil=-math.huge
+ t.scPitLap=nil; t.previousMode=nil
  t.safetyStill=0; t.safetyFailed=false; t.safetyLeft=false; t.exitLeftAt=-math.huge; t.safetyReturnAt=-math.huge; t.safetyHide=false; t.scLeadAnnounced=false; t.restartWas=''; t.restartTargetWas=0; t.escalated=false; t.relaunch=false; t.ending=false; t.restart=false; t.playerRestart=false; t.pitsClosed=false
  for i=1,K.maxCars do t.releaseAt[i]=-math.huge; t.gate[i]=false; t.gateSince[i]=-math.huge; t.openedAt[i]=-math.huge; t.exitMoved[i]=-math.huge; t.boxNoted[i]=false; rescueClear(t.rescue[i]) end
  -- 2.0.8-test2h19 (relecture, constat 5) : repose en piste en cours oubliée à la remise à zéro (nouvelle session).
@@ -193,7 +195,7 @@ function M.rebase(t,amount)
   -- Relecture 2.0.4 (B1) : reprise d'une IA accidentée (prochain essai, début), place derrière la voiture de sécurité et
   -- ouverture de la zone jaune décalées aussi : sans cela, après K.timeWrap s, une IA en cours de reprise attendait 24 h.
   -- 2.0.5 c (relecture) : fin du burnout en cours (burnUntil, 2.0.4) décalée aussi.
-  for _,key in ipairs({'since','clearedAt','windowStart','crashAt','wreckAt','holdUntil','holdMax','lastCrash','holdStart','abortHoldAt','rejoinNext','rejoinSince','scPassedAt','zoneOpenAt','burnUntil','onsetAt'}) do if U.finite(c[key]) then c[key]=c[key]-amount end end
+  for _,key in ipairs({'since','clearedAt','windowStart','crashAt','wreckAt','holdUntil','holdMax','lastCrash','holdStart','abortHoldAt','edgeAt','edgeSeen','rejoinNext','rejoinSince','scPassedAt','zoneOpenAt','burnUntil','onsetAt'}) do if U.finite(c[key]) then c[key]=c[key]-amount end end
   if U.finite(c.zoneDoubleAt) then c.zoneDoubleAt=c.zoneDoubleAt-amount end; if U.finite(c.zoneSingleAt) then c.zoneSingleAt=c.zoneSingleAt-amount end
   -- 2.0.6 (passe 31) : heure du verdict d'une IA hors d'état de rouler décalée aussi (borne du dépannage).
   if U.finite(c.unfitAt) then c.unfitAt=c.unfitAt-amount end
@@ -495,6 +497,19 @@ end
 -- Beta 1.64 (Monza S11 : IA accidentées relancées au milieu du peloton du premier tour à la Prima Variante, puis
 -- percutées ou percutant 3 voitures) : wide (départ, premier tour, relance) : toute voiture qui roule (au moins
 -- K.rejoinLap1Speed km/h) à moins de K.rejoinLap1Gap m derrière, ou à sa hauteur (moins de K.rejoinSideGap m devant).
+-- 2.2.0 : une voiture en piste arrive derrière au moins K.edgeSa km/h plus vite et la rejoint en moins de K.edgeTime s, ou est à sa hauteur et plus rapide.
+function M.fastBehind(frame,i)
+ local a,length=frame.cars[i],frame.length
+ if length<=0 or not a.splineValid then return false end
+ for j=1,frame.count do
+  local b=frame.cars[j]
+  if j~=i and b.valid and not b.pit and not b.offtrack and b.splineValid then
+   local d,sa=U.spline(a.spline-b.spline)*length,(b.kmh or 0)-(a.kmh or 0)
+   if d>-K.edgeBeside and d<=K.edgeBeside and sa>=0 or d>0 and d<=K.edgeReach and sa>=K.edgeSa and d<=sa/3.6*K.edgeTime then return true end
+  end
+ end
+ return false
+end
 local function traffic(frame,i,p,wide,t)
  local a=frame.cars[i]; local length=frame.length
  if length<=0 or not a.splineValid then return false end
@@ -659,7 +674,11 @@ local function blocked(t,frame)
     if not b.offtrack and b.splineValid and math.abs(U.spline(b.spline-a.spline))*length<=K.redBlockSpan then count=count+1; near[count]=t.redCars[m] end
    end
    local left=a.leftWidth>0 and a.leftWidth or K.redTrackHalf; local right=a.rightWidth>0 and a.rightWidth or K.redTrackHalf
-   if not passable(frame,near,count,-left,right,1) and not passable(frame,near,count,-left,right,-1) then return true end
+   -- 2.2.0 (essai en jeu du 22 décembre : dix voitures accidentées sur toute la largeur, trajectoire à 1,5 m du bord : « encore
+   -- passable » ; décision du pilote, questionnaire « Oui, l'intégrer ») : côté connu (t.offsetSign) : seul ce sens est jugé.
+   local sign=t.offsetSign or 0
+   if sign~=0 then if not passable(frame,near,count,-left,right,sign) then return true end
+   elseif not passable(frame,near,count,-left,right,1) and not passable(frame,near,count,-left,right,-1) then return true end
   end
  end
  return false
@@ -824,8 +843,8 @@ end
 -- un demi-tour la comptait). Inconnu : écart sur le cercle du tour, comme avant.
 function M.lapsDown(L,b,phys)
  if not (L.lapValid and b.lapValid and L.splineValid and b.splineValid) then return 0 end
- if phys then return math.floor((L.lap+L.spline)-(b.lap+b.spline)-phys+0.5) end
- return math.floor((L.lap+L.spline)-(b.lap+b.spline)-U.spline(L.spline-b.spline)+0.5)
+ if phys then return math.floor(Progress.distance(L)-Progress.distance(b)-phys+0.5) end
+ return math.floor(Progress.distance(L)-Progress.distance(b)-U.spline(L.spline-b.spline)+0.5)
 end
 -- Voiture i autorisée à se dédoubler à cette image (une seule à la fois).
 -- 2.0.8-test2h5 : ou attardée entre elle et le meneur (c.scWave), mêmes exemptions.
@@ -859,7 +878,7 @@ local function unlapHold(t,frame,now,p,profile,car,inTrain,total,late)
  end
  if t.unlapTried or inTrain<total or late or not (car.valid and not car.pit and car.splineValid and frame.length>0) then return false end
  t.unlapTried=true
- if profile~='C' or t.relaunch or t.formation or t.scFinal then return false end
+ if p.noUnlap or profile~='C' or t.relaunch or t.formation or t.scFinal then return false end
  local laps=lapsLeft(frame)
  if not laps then return false end
  local lead=leaderOf(t,frame); if lead==0 then return false end
@@ -1079,6 +1098,43 @@ local function majorCause(t,frame,majors,held)
  if n==0 then return '' end
  return string.format(' (%s : %s)',want=='line' and 'sur la trajectoire' or want=='unfit' and 'IA hors d etat de rouler' or want=='long' and 'arretee longtemps hors de la trajectoire' or 'plusieurs voitures immobilisees en piste',table.concat(causeNames,', '))
 end
+
+-- FIA WEC 2026, art. 14.5.2, 14.6.5 et 14.5.4 : entrée des stands fermée sous FCY, puis trois tours sous voiture de
+-- sécurité, deux si elle suit un FCY d'au moins un tour.
+function M.pitAccess(t,frame,p,profile,now)
+ -- The 2.1.0 rule (GT and Endurance rules): pit entry closed under FCY, and during the first K.scClosedLaps nominal
+ -- Safety Car laps with 'pitFcySc', counted in time (the lap-count variant was not agreed).
+ local closure=profile=='C' and t.neutral and p.pitsClosed or 'open'
+ local scLap=frame.length/(K.scNominalKmh/3.6)
+ return closure~='open' and (t.neutralMode=='fcy' or closure=='pitFcySc' and t.neutralMode=='sc' and now-t.neutralSince<(K.scClosedLaps-((t.fcyBefore or 0)>=frame.length/(80/3.6) and 1 or 0))*scLap)
+end
+
+-- Au vert, un arrêt franc sur la trajectoire suffit. Le délai plus long
+-- des drapeaux locaux ne doit pas laisser passer un départ entre deux mesures.
+function M.rollObstacle(t,frame)
+ local near=math.huge
+ -- 2.0.5 c (relecture) : incident entre la tête et la ligne (abscisse proche de 1, donc presque un tour « après la
+ -- ligne ») : il est devant elle aussi, compté à 0 m (avant : ignoré, vert donné avec la voiture arrêtée devant la tête).
+ local head=(t.relaunchLeader or 0)>0 and frame.cars[t.relaunchLeader] or nil
+ local function distance(slot,spline)
+  if head and head.splineValid and slot~=t.relaunchLeader and ((spline-head.spline)%1)*frame.length<=(t.relaunchToLine or 0) then return 0 end
+  return spline*frame.length
+ end
+ for k=1,t.zoneCount do
+  local z=t.zones[k]
+  near=min(near,distance(z.slot,z.spline))
+ end
+ for i=1,frame.count do
+  local c,a=t.cars[i],frame.cars[i]
+  -- halt écarte déjà les voitures en file, les apparitions et les stands.
+  if c.halt>=0.5 and c.still>=0.5 and not c.incident and not c.dismissed and not c.parked and a.valid
+   and a.splineValid and not a.pit and not a.finished and not a.offtrack and not a.teleport and not a.safetyCar then
+   local lat=lineOffset(a)
+   if not lat or lat<=K.doubleOnTrackLat then near=min(near,distance(i,a.spline)) end
+  end
+ end
+ return near
+end
 -- ready : session lancée, hors grille de départ. Une voiture arrêtée, en tête-à-queue ou à contresens est un incident ;
 -- hors piste depuis longtemps, elle est considérée comme dégagée par les commissaires.
 function M.update(t,frame,p,profile,now,dt,ready,seed)
@@ -1242,7 +1298,15 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
    end
   -- 2.0.6 (passe 32, course du 30 novembre, décision du pilote du 30 novembre) : incident écarté par l'app (arrêtée hors
   -- piste, loin de la trajectoire, clear) : aucune tenue p.yellowHold après lui ; toute autre fin : tenue comme avant.
-  elseif c.incident then c.clearedAt=K.yellowDismissedNoHold and clear and -math.huge or now; note(t,'INFO',string.format('incident termine apres %.1f s',now-c.since),i) end
+  elseif c.incident then
+   c.clearedAt=K.yellowDismissedNoHold and clear and -math.huge or now
+   -- Keep the local warning, but do not hold a double yellow or its
+   -- emergency speed target for an obstacle confirmed clear.
+   if p.realisticPace and a.valid and (a.pit or a.finished or clear or a.splineValid and not a.teleport and a.kmh>=p.obstacleSpeedKmh and c.calm>=K.incidentClear) then
+    c.double=false; c.onTrack=false
+   end
+   note(t,'INFO',string.format('incident termine apres %.1f s',now-c.since),i)
+  end
   if not incident then c.spunIncident=false end
   -- Beta 1.47 (décision du pilote) : voiture arrêtée depuis K.redIncidentStill s. Comptée pour le drapeau rouge si elle
   -- l'est à cause d'un incident (dégâts, tête-à-queue, arrêt hors de la trajectoire ou hors piste, arrêt seule en
@@ -1309,6 +1373,25 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
   if c.crawl and (not candidate or c.holding or not a.offtrack or now>=c.crawlMax or not traffic(frame,i,p,false,t)) then
    c.crawl=false
    note(t,'INFO',string.format('IA hors piste repart apres %.1f s au pas (%s)',now-(c.crawlStart or now),not candidate and 'annule' or c.holding and 'arretee' or not a.offtrack and 'en piste' or now>=c.crawlMax and 'attente maximale' or 'piste libre'),i)
+  end
+  -- 2.2.0 (six courses du 24 décembre : 16 des 26 chocs appuyés suivent un premier incident ; Röjsel à Monza : 3 s dehors, revenue sur la trajectoire à
+  -- 38 km/h devant une voiture à 124, choc à 64 km/h ; décision du pilote du 24 décembre, questionnaire : « Oui, elle attend au bord ») : IA hors piste, à
+  -- toute allure, avec une voiture qui arrive bien plus vite (M.fastBehind) : elle vise le bord de son côté (K.edgeShare de la largeur, c.edge) au lieu de la
+  -- trajectoire, et y reste, revenue en piste comprise, jusqu'à ce que ces voitures soient passées ou K.edgeMax s. Jamais freinée. La règle « au pas » reste.
+  if K.edgeHold then
+   local come=candidate and not c.holding and (c.edge or a.offtrack and a.trackLatValid==true and (a.trackLat or 0)~=0) and M.fastBehind(frame,i)
+   if come then
+    c.edgeSeen=now
+    if not c.edge and not c.edgeDone then
+     c.edge=true; c.edgeSide=a.trackLat>0 and 1 or -1; c.edgeAt=now
+     note(t,'INFO',string.format('IA hors piste reste au bord (%.0f km/h, voitures plus rapides derriere), %s',a.kmh,a.name),i)
+    end
+   end
+   if c.edge and (not candidate or c.holding or now-c.edgeSeen>=K.edgeClear or now-c.edgeAt>=K.edgeMax) then
+    c.edge=false; c.edgeDone=now-c.edgeAt>=K.edgeMax
+    note(t,'INFO',string.format('IA au bord reprend sa ligne apres %.1f s (%s), %s',now-c.edgeAt,not candidate and 'annule' or c.holding and 'arretee' or c.edgeDone and 'attente maximale' or 'voie libre',a.name),i)
+   end
+   if not a.offtrack then c.edgeDone=false end
   end
   -- Beta 1.62 (règles de la journée circuit) : en journée circuit, elle attend la piste libre derrière plus longtemps
   -- (K.rejoinWaitMaxJ s au plus) avant de repartir.
@@ -1410,6 +1493,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
  elseif (t.neutral and not t.relaunch and mode==t.neutralMode and (mode=='vsc' or mode=='fcy') or not t.neutral and mode=='local' and profile=='C') and not t.red and p.safetyCarEscalation
   and t.safety>0 and not t.safetyFailed and (majors>=K.scEscalateCars or t.neutral and longest>=p.majorIncidentTime+K.scEscalateTime) then
   local from=t.neutral and mode or 'local'
+  t.fcyBefore=t.neutral and t.neutralMode=='fcy' and now-t.neutralSince or 0
   t.escalated=true; t.neutral=true; t.relaunch=false; t.neutralMode='sc'; mode='sc'; t.ending=false; t.neutralSince=now; t.neutralUntil=max(t.neutralUntil,now+p.neutralizationHold)
   t.safetyPhase='call'; t.safetySince=now; t.safetyLeft=false
   note(t,'INFO',string.format('neutralisation: sc (escalade apres %s, %d voiture(s) immobilisee(s) en piste, %.0f s au plus)',from,max(held,majors),longest),-1)
@@ -1429,16 +1513,14 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
   -- Beta 2.0.4 (décision du pilote, 17 novembre : deux files dès le regroupement) : appel à K.rollPairFrom m de la ligne.
   t.rollCall=roll and t.relaunchTravel>=K.relaunchTravel and t.relaunchToLine<=(K.rollPairs and K.rollPairFrom or K.rollCallDistance)
   -- Départ lancé : aucun vert avec un incident juste après la ligne ; un tour de plus (K.formationExtraLaps au plus).
+  -- 2.2.0 (le pilote, 23 décembre, départ lancé donné avec un peloton en trois morceaux) : pas groupé à la ligne (plus de K.rollFarGap m entre
+  -- deux voitures) : un tour de formation de plus, comme en vraie course ; au plus K.formationExtraLaps.
+  if lapDone and roll and t.formationExtra<K.formationExtraLaps and t.rollCompact==false and (t.rollHole or t.rollSpread or 0)>K.rollFarGap then
+   note(t,'INFO',string.format('depart lance: un tour de plus (peloton pas groupe, %.0f m entre deux voitures)',t.rollHole or t.rollSpread),-1)
+   t.formationExtra=t.formationExtra+1; t.relaunchTravel=0; t.rollCall=false; t.rollWaitLogged=false; lapDone=false
+  end
   if lapDone and roll and t.formationExtra<K.formationExtraLaps then
-   local near=math.huge
-   -- 2.0.5 c (relecture) : incident entre la tête et la ligne (abscisse proche de 1, donc presque un tour « après la
-   -- ligne ») : il est devant elle aussi, compté à 0 m (avant : ignoré, vert donné avec la voiture arrêtée devant la tête).
-   local head=(t.relaunchLeader or 0)>0 and frame.cars[t.relaunchLeader] or nil
-   for k=1,t.zoneCount do
-    local z=t.zones[k]; local d=z.spline*frame.length
-    if head and head.splineValid and z.slot~=t.relaunchLeader and ((z.spline-head.spline)%1)*frame.length<=(t.relaunchToLine or 0) then d=0 end
-    if d<near then near=d end
-   end
+   local near=M.rollObstacle(t,frame)
    if near<=K.rollClearAhead then
     t.formationExtra=t.formationExtra+1; t.relaunchTravel=0; t.rollCall=false; lapDone=false
     note(t,'INFO',string.format('depart lance: un tour de plus (incident a %.0f m apres la ligne)',near),-1)
@@ -1456,7 +1538,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
  if t.scFinal and t.neutral then finalStep(t,frame,now,p)
  elseif mode~='local' and major and not t.red and not (t.neutral and now-t.neutralSince>=K.neutralMax) then
   if not t.neutral then
-   t.neutral=true; t.neutralMode=mode; t.neutralSince=now; t.relaunch=false; t.ending=false
+   t.neutral=true; t.neutralMode=mode; t.neutralSince=now; t.relaunch=false; t.ending=false; t.fcyBefore=0
    -- Voiture de sécurité appelée : peloton d'abord sous FCY, elle reste garée le temps qu'il ralentisse.
    if mode=='sc' then t.safetyPhase='call'; t.safetySince=now end
    -- 2.0.6 w (passe 21) : règle et voitures à l'origine de la neutralisation.
@@ -1610,9 +1692,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
   if not any then note(t,'INFO','reprise: toutes les voitures ont franchi la ligne',-1) end
  end
  -- Entrée des stands fermée (règles GT et Endurance) : sous FCY, et pendant les premiers tours de voiture de sécurité.
- local closure=profile=='C' and t.neutral and p.pitsClosed or 'open'
- local scLap=frame.length/(K.scNominalKmh/3.6)
- local closed=closure~='open' and (t.neutralMode=='fcy' or closure=='pitFcySc' and t.neutralMode=='sc' and now-t.neutralSince<K.scClosedLaps*scLap)
+ local closed=M.pitAccess(t,frame,p,profile,now)
  if closed~=t.pitsClosed then t.pitsClosed=closed; note(t,'INFO',closed and 'stands fermes: neutralisation' or 'stands rouverts',-1) end
  -- Drapeau rouge (essais, qualifications, course) : accident grave, plusieurs voitures immobilisées en piste en même
  -- temps, joueur exclu.
@@ -1700,7 +1780,7 @@ function M.update(t,frame,p,profile,now,dt,ready,seed)
     local relaunchMode=t.safety>0 and not t.safetyFailed and 'sc' or p.neutralization=='vsc' and 'vsc' or 'fcy'
     local span=release(t,frame,now,true); t.playerPit=frame.player>0 and frame.cars[frame.player].pit==true
     t.relaunchSpanUntil=now+span; t.relaunchLeader=0; t.relaunchTravel=0
-    t.neutral=true; t.relaunch=true; t.ending=false; t.neutralMode=relaunchMode; t.neutralSince=now
+    t.neutral=true; t.relaunch=true; t.ending=false; t.neutralMode=relaunchMode; t.neutralSince=now; t.fcyBefore=0 -- reprise : le FCY d'avant ne compte plus (entrée des stands)
     -- Correctif 1.64 (décision du pilote, 13 novembre) : reprise forcée, obstacle encore en piste : tour de relance de durée
     -- normale, l'obstacle sous jaune ne prolonge plus la neutralisation (comme après une neutralisation levée au délai maximal).
     if late then t.neutralEnd=now end
@@ -2172,7 +2252,9 @@ function M.cap(t,frame,i,p,d,states,margin)
    -- Beta 1.64 (lot 5) : arrivée neutralisée, voiture de sécurité aux stands : allure de la file derrière elle.
    if t.scFinal and t.safetyPhase~='out' and t.safetyPhase~='in' then target=Delta.reference(d,states,i,b,multi,K.scPacePct,K.scNominalKmh)*slow end
   else
-   target=Delta.reference(d,states,i,b,multi,t.neutralMode=='vsc' and p.vscDeltaPct or p.fcyDeltaPct,p.fcySpeedKmh)*slow
+   if t.neutralMode=='fcy' and p.fcyLimit then
+    target=p.fcyLimit*(1-math.min(0.012,math.max(0,margin or 0)))
+   else target=Delta.reference(d,states,i,b,multi,t.neutralMode=='vsc' and p.vscDeltaPct or p.fcyDeltaPct,p.fcySpeedKmh)*slow end
    -- Beta 1.60 (tranche E) : tour de formation : allure fixe de la tête (aucune allure apprise au départ).
    if t.formation then
     -- Relecture 1.62 (S2) : file étirée : seules les voitures devant le plus grand écart ralentissent.
@@ -2187,13 +2269,26 @@ function M.cap(t,frame,i,p,d,states,margin)
     if (t.relaunchTravel or 0)>=K.relaunchTravel and (t.relaunchToLine or math.huge)<=K.formCatchFrom and i~=(t.relaunchLeader or 0) and not (t.rollCall and i==(t.rollFirst or 0)) then
      -- Affinage 2.0.4 (Monza, 17 h 06 : toutes les voitures tenues à l'allure de la tête ralentie, 20 à 30 m entre les
      -- rangées jusqu'au drapeau vert) : rattrapage sur l'allure du tour, jamais sur l'allure abaissée de la tête.
-     target=max(kmh,t.formationKmh or kmh)*(1+K.formCatchPct/100)
+     -- 2.2.0 : l'allure du tour, jamais celle, abaissée, des 800 derniers mètres (retardataires à 97 km/h, encore 500 m derrière au vert).
+     target=max(kmh,t.formationKmh or kmh,t.formationShowKmh or 0)*(1+K.formCatchPct/100)
+    end
+    -- 2.2.0 (départs lancés du 23 décembre : deux fois, une IA passée devant la tête a pris 300 puis 600 m d'avance, plus personne devant elle) :
+    -- voiture devant la tête, à K.formAheadMax m au plus (au-delà : une retardataire de presque un tour) : K.formAheadPct % de l'allure de la tête.
+    local first=frame.cars[t.relaunchLeader or 0]
+    if first and i~=(t.relaunchLeader or 0) and not (t.rollCall and i==(t.rollFirst or 0)) and first.splineValid and a.splineValid and length>0 then
+     local d=U.spline(a.spline-first.spline)*length
+     -- Seulement une voiture vue derrière la tête pendant ce tour, donc vraiment passée devant elle.
+     local c=t.cars[i]
+     if d<-1 and d>=-K.formAheadMax then c.formBehind=t.neutralSince or 0 end
+     if d>K.formAheadFrom and d<=K.formAheadMax and c.formBehind==(t.neutralSince or 0) then target=min(target,max(K.trafficMinSpeed,(first.kmh or 0)*K.formAheadPct/100)) end
     end
     -- Affinage 2.0.4 (pilote, 17 h 40 : « le premier était beaucoup trop loin devant ») : appel des deux files, peloton
     -- pas encore groupé (t.rollCompact faux, src/antics.lua) : la tête (meneur du tour, ou première place des files)
     -- attend à K.rollWaitPct % de l'allure du tour, jamais sous K.rollWaitMinKmh km/h.
     if t.rollCall and t.rollCompact==false and (i==(t.relaunchLeader or 0) or i==(t.rollFirst or 0)) then
      target=min(target,max(K.rollWaitMinKmh,(t.formationKmh or kmh)*K.rollWaitPct/100))
+     -- 2.2.0 : peloton encore coupé (plus de K.rollWaitFrom m entre deux places) : la tête attend plus bas, à K.rollWaitFarKmh km/h.
+     if (t.rollHole or t.rollSpread or 0)>K.rollWaitFrom and (t.relaunchToLine or 0)>K.rollWaitUntil then target=min(target,K.rollWaitFarKmh) end
     end
    end
    if merging then target=min(target,K.scNominalKmh-K.scMergeMargin) end

@@ -1,5 +1,5 @@
 local K=require('src/config').K
-local M={errorLength=160,names={'level','aggression','caution','offset','grip','brake','speed','rain','tyres','pit','stop','flag','flash','park','teleport','penalty','drs','drsActive','brakeMistake','tractionMistake','fuel','fuelSet','startDelay','awake','noRetire','turnSignals','position','velocity','repairBody','repairSuspension','repairEngine','throttle','tyreKm','ers','air'}}
+local M={errorLength=160,names={'line','level','aggression','caution','offset','grip','brake','speed','rain','tyres','pit','stop','flag','flash','park','teleport','penalty','drs','drsActive','brakeMistake','tractionMistake','fuel','fuelSet','startDelay','awake','noRetire','turnSignals','position','velocity','repairBody','repairSuspension','repairEngine','throttle','tyreKm','ers','air'}}
 function M.new(port)
  -- Beta 1.52 : failureCount, échecs de toutes les capacités depuis le lancement (journal des capacités, seulement après
  -- un nouvel échec).
@@ -8,6 +8,8 @@ function M.new(port)
  return c
 end
 function M.call(c,name,index,value,extra,force)
+ -- Writes wait for a valid offline frame; a restore always goes through (as in 2.1.0).
+ if c.blocked and not force then return false end
  local cap=c[name]
  if not cap.available and not (force and cap.reason=='failures') then return false end
  local ok,err=c.port.write(name,index,value,extra)

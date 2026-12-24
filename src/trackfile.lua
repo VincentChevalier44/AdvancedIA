@@ -38,7 +38,16 @@ end
 -- Clé de fichier d'un circuit et de son tracé (« imola », « ks_nordschleife__touristenfahrten ») ; nil si l'un des
 -- deux identifiants ne peut pas servir de nom de fichier.
 function M.key(track,layout)
- if not plain(track,false) or not plain(layout or '',true) then return nil end
+ if not plain(track,false) then return nil end
+ if layout~=nil and not plain(layout,true) then
+  -- CM accepts spaces in layout IDs such as "AE NordTouristBTGW".
+  -- Keep file paths alphanumeric and unambiguous. Never accept dots,
+  -- separators or a blank prefix/suffix. Headers retain the original layout.
+  if type(layout)~='string' or #layout>K.trackKeyMax or not layout:match('^[%w_%-][%w_ %-]*[%w_%-]$') then return nil end
+  layout='-sp-'..layout:gsub('_','__'):gsub(' ','_s')
+ elseif layout and layout:sub(1,4):lower()=='-sp-' then
+  layout='-sp-'..layout:gsub('_','__')
+ end
  local key=(layout==nil or layout=='') and track or track..'__'..layout
  if #key>K.trackKeyMax then return nil end
  return key

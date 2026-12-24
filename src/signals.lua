@@ -22,7 +22,9 @@ function M.mode(s,offset,sign,profile,player)
 end
 -- Moteur, fin d'image : cmd.signal de chaque voiture (0 si le réglage est coupé ou l'app hors service).
 function M.decide(e,frame)
- local on=e.p and e.p.aiTurnSignals==true
+ local applied=e.run and e.run.aiTurnSignals
+ if applied==nil and e.p then applied=e.p.aiTurnSignals end
+ local on=applied==true and not (e.p and e.p.aiTurnSignals==false)
  local sign=e.g and e.g.offsetSign or 0
  local active=0
  for i=1,K.maxCars do
@@ -50,16 +52,26 @@ end
 function M.write(a,frame,commands,Caps)
  local cap=a.caps.turnSignals
  noteOnce(a,frame,commands,cap)
- if not cap or not cap.available then return 0 end
+ if not cap or not cap.available and cap.reason~='failures' then return 0 end
  local back=(frame.player or 0)>0 and frame.cars[frame.player] and frame.cars[frame.player].index or 0
  local sent=0
  for i=1,frame.count do
   local car=frame.cars[i]; local c=a.cars[i]; local want=commands[i].signal or M.NONE
   if car.player then want=M.NONE end
   local had=c.signal or M.NONE
-  if want~=M.NONE or had~=M.NONE then
-   if car.valid and Caps.call(a.caps,'turnSignals',car.index,want,back) then sent=sent+1 end
-   c.signal=want
+  if car.valid and (want~=M.NONE or had~=M.NONE) then
+   local id=car.identity or car.id
+   if car.player or not car.control or c.signalID and c.signalID~=id then
+    c.signal=M.NONE; c.signalID=nil
+   elseif want~=M.NONE and c.signalRefusedID==id and (c.signalRefused or 0)>=K.capabilityFailures then
+    -- 2.2.0 : voiture refusée par CSP K.capabilityFailures fois de suite : elle seule n'est plus commandée (séance).
+   elseif Caps.call(a.caps,'turnSignals',car.index,want,back,want==M.NONE) then
+    sent=sent+1; c.signal=want; c.signalID=want~=M.NONE and id or nil; c.signalRefused=0
+   else
+    if c.signalRefusedID~=id then c.signalRefusedID=id; c.signalRefused=0 end
+    c.signalRefused=(c.signalRefused or 0)+1
+    if c.signalRefused>=K.capabilityFailures then cap.available=true; cap.reason='ready'; cap.failures=0 end
+   end
   end
  end
  return sent
@@ -73,8 +85,10 @@ function M.release(a,frame,Caps)
   local c=a.cars[i]
   if (c.signal or M.NONE)~=M.NONE then
    local car=frame and frame.cars and frame.cars[i]
-   if car and car.valid then Caps.restoreCall(a.caps,'turnSignals',car.index,M.NONE,back) end
-   c.signal=M.NONE
+   if car and car.valid and (car.player or not car.control or c.signalID and c.signalID~=(car.identity or car.id)
+     or Caps.restoreCall(a.caps,'turnSignals',car.index,M.NONE,back)) then
+    c.signal=M.NONE; c.signalID=nil
+   end
   end
  end
 end

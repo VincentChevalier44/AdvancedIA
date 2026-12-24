@@ -111,7 +111,9 @@ tests.TRACKDAY_NO_TAILGATE_162A=function()
  end
  local close,far=caution('J',10),caution('J',60)
  assert(close>=far*K.jFollowCaution*0.99,'track day: caution raised when tailgating: '..close..' vs '..far)
- local pc,pf=caution('P',10),caution('P',60)
+ -- 2.2.0 : règle « voiture lointaine » des essais (K.farCaution, LOCK_FAR_CAR_NOT_DODGED_IN_QUALIFYING_220W) coupée ici : elle change la prudence à 60 m.
+ local farGap=K.farCautionGap; K.farCautionGap=math.huge
+ local pc,pf=caution('P',10),caution('P',60); K.farCautionGap=farGap
  assert(math.abs(pc-pf)<1e-6 or pc<pf*K.jFollowCaution*0.99,'practice: no track-day tailgating rule')
 end
 

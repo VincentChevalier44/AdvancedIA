@@ -148,22 +148,32 @@ local function aheadBrake(o)
  end
  return maxBrake,lineOf(e,'radar avant: Driver_2 freine derriere Driver_3'),e
 end
+-- 2.2.0 (accord du pilote du 23 décembre 2026, « garder les feux stop ») : l'ancienne règle du radar jugée seule, réaction aux feux stop coupée ici
+-- (M.stopLights a son propre verrou, LOCK_BRAKE_LIGHTS_220W) ; mêmes assertions.
 tests.LOCK_RADAR_EARLY_BRAKE_AHEAD_2081=function()
+ local lights=K.stopEnabled; K.stopEnabled=false
+ local ok,err=pcall(function()
  -- 10 m, 25 km/h : 1,4 s du contact (au-dessus de K.radarTTC) : rien avant la correction ; frein au-delà de K.radarBrakeMax.
  local b,line=aheadBrake({gate=120})
  assert(b>K.radarBrakeMax+0.05,string.format('early braking ahead: the radar brakes, up to K.radarAheadBrakeMax (%.2f)',b))
  assert(line and line:find('(freinage tot devant)',1,true),'logged: '..tostring(line))
  local was=K.radarAheadBrake; K.radarAheadBrake=nil; local b0=aheadBrake({gate=120}); K.radarAheadBrake=was
  assert(b0==0,string.format('8 December: nothing at 1.4 s from contact (%.2f)',b0))
+ end); K.stopEnabled=lights; assert(ok,err)
 end
 -- LOCK (C, cas inchangés) : point de freinage proche (freinage attendu), aucun point connu, IA qui freine déjà, voiture
 -- devant qui ne freine pas ; Spa, 8 décembre (essai de la correction) : voiture devant qui freine loin de tout point
 -- connu (IA déjà dans la zone, point suivant à 385 m) : radar comme avant (rien à 1,4 s du contact).
+-- 2.2.0 (accord du pilote du 23 décembre 2026, « garder les feux stop ») : l'ancienne règle du radar jugée seule, réaction aux feux stop coupée ici
+-- (M.stopLights a son propre verrou, LOCK_BRAKE_LIGHTS_220W) ; mêmes assertions.
 tests.LOCK_RADAR_AHEAD_UNCHANGED_2081=function()
+ local lights=K.stopEnabled; K.stopEnabled=false
+ local ok,err=pcall(function()
  for n,c in ipairs({{gate=40},{},{gate=120,ownBrake=0.6},{gate=120,leadBrake=0.2},{gate=400}}) do
   local b,line=aheadBrake(c)
   assert(b==0 and not (line and line:find('freinage tot devant',1,true)),string.format('case %d: radar as before (%.2f)',n,b))
  end
+ end); K.stopEnabled=lights; assert(ok,err)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------

@@ -222,29 +222,32 @@ end
 -- K.towBoostSpeed km/h ou moins.
 tests.LOCK_TOW_PUSH_HOLD_GATE_208=function()
  local v=250/3.6
- -- 2.0.8-test2h16 (K.towBoostEndAhead 150 -> 250 m, décision du pilote du 7 décembre) : scène partie 100 m avant la porte
+ -- 2.2.0 : décision du pilote du 22 décembre (questionnaire « Oui, l'ouvrir largement ») : porte en temps (Director.pushEnd) et
+ -- poussée dès K.towPushSpeed km/h ; mêmes contrôles à la nouvelle porte. Vitesse des F1 : marge de la décision du 7 décembre gardée.
+ local END=Director.pushEnd({speed=v}); assert(END>=175 and END<=185,'250 km/h: '..END); assert(Director.pushEnd({speed=340/3.6})>=245 and Director.pushEnd({speed=400/3.6})==K.towBoostEndAhead,'F1 speed: about 250 m as decided on 7 Dec'); assert(Director.pushEnd({speed=130/3.6})==K.towPushEndMin and K.towPushEndMin>=120 and K.towPushSpeed==130,'never closer than 120 m, never under 130 km/h')
+ -- 2.0.8-test2h16 (END 150 -> 250 m, décision du pilote du 7 décembre) : scène partie 100 m avant la porte
  -- (avant : 250 m du freinage, soit 100 m avant la porte de 150 m) ; contrôles inchangés.
- local seen=tow({steps=160,ahead=function(k) return (K.towBoostEndAhead+100)-v*k/60 end})
+ local seen=tow({steps=160,ahead=function(k) return (END+100)-v*k/60 end})
  local first,bad=nil,0
- for k=1,160 do local np=(K.towBoostEndAhead+100)-v*k/60; if np>=K.towBoostEndAhead+2 and seen[k]>0 then first=first or k end; if np<K.towBoostEndAhead and seen[k]>0 then bad=bad+1 end end
+ for k=1,160 do local np=(END+100)-v*k/60; if np>=END+2 and seen[k]>0 then first=first or k end; if np<END and seen[k]>0 then bad=bad+1 end end
  assert(first,'scene: push before the gate')
- assert(bad==0,'push requested inside the last '..K.towBoostEndAhead..' m before the braking point ('..bad..' frames)')
+ assert(bad==0,'push requested inside the last '..END..' m before the braking point ('..bad..' frames)')
  seen=tow({steps=80,yaw=function(k) return k>40 and 0.3 or 0 end})
  assert(seen[40]>0 and seen[42]==0 and seen[70]==0,'corner: no push, never held ('..seen[42]..')')
  seen=tow({steps=80,x=function(k) return k>40 and 3 or 0 end,yaw=function(k) return k>40 and 0.3 or 0 end})
  assert(seen[40]>0 and seen[42]==0,'pull-out into a corner: hold cut')
- seen=tow({steps=40,kmh=190}); assert(seen[40]==0,'190 km/h: no push')
- -- Poussée établie à 250 km/h, puis 190 km/h, toujours alignée : jamais gardée à K.towBoostSpeed km/h ou moins.
- seen=tow({steps=60,each=function(e,f,k) if k>40 then F.place(f,3,f.cars[3].z,190,0) end end})
- assert(seen[40]>0 and seen[42]==0 and seen[60]==0,'slowed under '..K.towBoostSpeed..' km/h after a push: never held ('..seen[42]..')')
+ seen=tow({steps=40,kmh=120}); assert(seen[40]==0,'120 km/h: no push'); seen=tow({steps=40,kmh=190}); assert(seen[40]>0,'190 km/h: push since 22 Dec')
+ -- Poussée établie à 250 km/h, puis 120 km/h, toujours alignée : jamais gardée à K.towPushSpeed km/h ou moins.
+ seen=tow({steps=60,each=function(e,f,k) if k>40 then F.place(f,3,f.cars[3].z,120,0) end end})
+ assert(seen[40]>0 and seen[42]==0 and seen[60]==0,'slowed under '..K.towPushSpeed..' km/h after a push: never held ('..seen[42]..')')
  -- Relecture H (tour 3) : la poussée gardée ne vaut plus qu'au déboîtement : mêmes portes, voiture déboîtée (3 m).
- seen=tow({steps=60,each=function(e,f,k) if k>40 then F.place(f,3,f.cars[3].z,190,3) end end})
- assert(seen[40]>0 and seen[42]==0 and seen[60]==0,'pulled out and slowed under '..K.towBoostSpeed..' km/h: never held ('..seen[42]..')')
- seen=tow({steps=160,ahead=function(k) return (K.towBoostEndAhead+100)-v*k/60 end,x=function(k) return (K.towBoostEndAhead+100)-v*k/60<K.towBoostEndAhead+20 and 3 or 0 end})
+ seen=tow({steps=60,each=function(e,f,k) if k>40 then F.place(f,3,f.cars[3].z,120,3) end end})
+ assert(seen[40]>0 and seen[42]==0 and seen[60]==0,'pulled out and slowed under '..K.towPushSpeed..' km/h: never held ('..seen[42]..')')
+ seen=tow({steps=160,ahead=function(k) return (END+100)-v*k/60 end,x=function(k) return (END+100)-v*k/60<END+20 and 3 or 0 end})
  first,bad=nil,0
- for k=1,160 do local np=(K.towBoostEndAhead+100)-v*k/60; if np>=K.towBoostEndAhead and np<K.towBoostEndAhead+20 and seen[k]>0 then first=first or k end; if np<K.towBoostEndAhead and seen[k]>0 then bad=bad+1 end end
+ for k=1,160 do local np=(END+100)-v*k/60; if np>=END and np<END+20 and seen[k]>0 then first=first or k end; if np<END and seen[k]>0 then bad=bad+1 end end
  assert(first,'scene: pull-out push held before the gate')
- assert(bad==0,'pull-out push held inside the last '..K.towBoostEndAhead..' m before the braking point ('..bad..' frames)')
+ assert(bad==0,'pull-out push held inside the last '..END..' m before the braking point ('..bad..' frames)')
 end
 
 -- Prudence du défenseur (scène de LOCK_DUEL_DEFEND_208) : IA 3 sur la trajectoire, IA 2 à 4,2 m de côté et back m

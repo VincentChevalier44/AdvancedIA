@@ -85,6 +85,7 @@ M.list='.files'
 -- ne garde que les fichiers remplacés par CETTE version ; remise sur une autre version (installée à la main depuis), elle
 -- mêlerait deux versions.
 M.target='.for'
+M.added='.introduced'
 -- onRelease : journal versé et commandes des IA rendues à AC (fourni par le script principal), avant ac.restartApp.
 function M.new(onRelease)
  local p={ready=false}
@@ -101,13 +102,22 @@ function M.new(onRelease)
  local marker=work and work..'/installing.txt'; local report=work and work..'/updated.txt'
  local bootFile=work and work..'/boot.txt'; local failedFile=work and work..'/failed.txt'
  local function exists(f) if not ready or not f then return false end; local ok,r=pcall(io.fileExists,f); return ok and r==true end
- local function load(f) if not exists(f) then return nil end; local ok,t=pcall(io.load,f); return ok and type(t)=='string' and t or nil end
+ -- 2.2.0 (relecture) : fichier vide lu '' même si io.load ne rend rien pour lui (taille 0 relue), jamais nil : les
+ -- lectures strictes de la sauvegarde et de la copie ne refusent pas une mise à jour pour un fichier vide.
+ local function load(f)
+  if not exists(f) then return nil end
+  local ok,t=pcall(io.load,f)
+  if ok and type(t)=='string' then return t end
+  if callable(io.fileSize) then local okSize,size=pcall(io.fileSize,f); if okSize and size==0 then return '' end end
+  return nil
+ end
  local function save(f,t)
   if not ready or not f then return false end
   pcall(io.createFileDir,f)
   local ok,r=pcall(io.save,f,t,true)
+  if not ok or r==false or load(f)~=t then return false end
   if exists(f..'.bak') then pcall(io.deleteFile,f..'.bak') end
-  return ok and r~=false
+  return true
  end
  local function delete(f)
   if exists(f) then pcall(io.deleteFile,f) end
@@ -216,6 +226,20 @@ function M.new(onRelease)
   end)
   if not ok then cb('extraction: '..tostring(err)) end
  end
+
+ -- Rollback may remove a file introduced by this update only while the
+ -- installed bytes still match the archive. Never sweep the app directory.
+ local function introduced(root)
+  local additions={}
+  local text=load(root..'/'..M.added) or ''
+  for row in text:gmatch('[^\r\n]+') do
+   local hash,path=row:match('^(%x+)\t(.+)$')
+   if hash and #hash==64 and Update.safeRelative(path) and path~='manifest.ini' then
+    additions[#additions+1]={path=path,hash=hash}
+   end
+  end
+  return additions
+ end
  -- Fichiers de l'app que la copie d'une source va remplacer (contenu différent de la source ; le manifeste toujours),
  -- copiés dans current/ avec leur liste ; les fichiers identiques n'y vont pas (Beta 1.37 : la copie d'une mise à jour
  -- n'en écrit plus que la part qui change). Renvoie true, nil et les chiffres, ou false et le fichier en cause.
@@ -233,7 +257,13 @@ function M.new(onRelease)
   local seen={}
   for _,rel in ipairs(names) do seen[rel]=true end
   if not seen['manifest.ini'] then names[#names+1]='manifest.ini' end
-  return {source=source,from=from,root=root,names=names,i=1,kept={},ms=(clock()-started)*1000}
+  if source=='backup' then
+   -- Keep files scheduled for removal as part of the undo transaction.
+   for _,added in ipairs(introduced(from)) do
+    if not seen[added.path] and exists(app..'/'..added.path) then names[#names+1]=added.path end
+   end
+  end
+  return {source=source,from=from,root=root,names=names,i=1,kept={},added={},ms=(clock()-started)*1000}
  end
  function p.snapshotStep(job,budget)
   if not ready or type(job)~='table' then return false,'indisponible' end
@@ -242,15 +272,25 @@ function M.new(onRelease)
   while job.i<=#names do
    local rel=names[job.i]; job.i=job.i+1
    local dst=app..'/'..rel
-   if exists(dst) and (rel=='manifest.ini' or load(dst)~=load(from..'/'..rel)) then
-    if not copy(dst,root..'/'..rel) then job.ms=job.ms+(clock()-started)*1000; return false,rel end
-    job.kept[#job.kept+1]=rel
+   local incoming=load(from..'/'..rel)
+   if exists(dst) then
+    local old=load(dst)
+    if old==nil then return false,rel end
+    if rel=='manifest.ini' or old~=incoming then
+     if not copy(dst,root..'/'..rel) or load(root..'/'..rel)~=old then job.ms=job.ms+(clock()-started)*1000; return false,rel end
+     job.kept[#job.kept+1]=rel
+    end
+   elseif incoming~=nil then
+    local hash=p.sha256(incoming)
+    if not hash then return false,rel end
+    job.added[#job.added+1]=hash..'\t'..rel
    end
    if budget and job.i<=#names and clock()-started>=budget then job.ms=job.ms+(clock()-started)*1000; return 'more' end
   end
   local kept=job.kept
   local function done(ok,why) job.ms=job.ms+(clock()-started)*1000; if ok then return true,nil,{saved=#kept,ms=job.ms} end; return false,why end
   if not save(root..'/'..M.list,table.concat(kept,'\n')) then return done(false,M.list) end
+  if #job.added>0 and not save(root..'/'..M.added,table.concat(job.added,'\n')) then return done(false,M.added) end
   if not save(root..'/'..M.target,tostring(p.sourceVersion(job.source) or '')) then return done(false,M.target) end
   if p.sourceVersion('current')~=p.installedVersion() or not complete(root) then return done(false,'manifest.ini') end
   return done(true)
@@ -270,7 +310,7 @@ function M.new(onRelease)
   local all=listOf(root)
   if not all or not complete(root) then return nil,'source incomplete' end
   ordered(all)
-  return {root=root,all=all,i=1,copied=0,skipped={},ms=0}
+  return {root=root,all=all,i=1,copied=0,skipped={},ms=0,remove=name~='next' and introduced(root) or {}}
  end
  function p.placeStep(job,budget)
   if not ready or type(job)~='table' then return false,'indisponible' end
@@ -280,7 +320,20 @@ function M.new(onRelease)
   while job.i<=#all do
    local rel=all[job.i]; job.i=job.i+1
    local src,dst=root..'/'..rel,app..'/'..rel
-   if load(src)~=load(dst) then
+   if rel=='manifest.ini' then
+    for _,added in ipairs(job.remove) do
+     local path=app..'/'..added.path
+     local current=load(path)
+     if current and p.sha256(current)==added.hash then
+      watch(true)
+      pcall(io.deleteFile,path)
+      if exists(path) then watch(false); return false,added.path end
+     elseif exists(path) then job.skipped[#job.skipped+1]=added.path end
+    end
+   end
+   local data=load(src)
+   if data==nil then watch(false); return false,rel end
+   if data~=load(dst) then
     -- Surveillance réaffirmée à chaque fichier : CSP la rétablit seule au bout de quelques secondes.
     watch(true)
     if swap(src,dst) then job.copied=job.copied+1
@@ -318,7 +371,9 @@ function M.new(onRelease)
   clear(bak); pcall(io.createDir,bak)
   for _,rel in ipairs(listOf(cur) or {}) do if not copy(cur..'/'..rel,bak..'/'..rel) then return false,rel end end
   if not copy(cur..'/'..M.list,bak..'/'..M.list) or not complete(bak) then return false,M.list end
-  if exists(cur..'/'..M.target) and not copy(cur..'/'..M.target,bak..'/'..M.target) then return false,M.target end
+  for _,meta in ipairs({M.target,M.added}) do
+   if exists(cur..'/'..meta) and not copy(cur..'/'..meta,bak..'/'..meta) then return false,meta end
+  end
   clear(cur); clear(old)
   return true
  end
@@ -351,7 +406,7 @@ function M.new(onRelease)
   for _,name in ipairs(stray) do gone(work..'/'..name) end
   local listed=listOf(roots.backup)
   if listed then
-   local keep={[M.list]=true,[M.target]=true}; for _,rel in ipairs(listed) do keep[rel]=true end
+   local keep={[M.list]=true,[M.target]=true,[M.added]=true}; for _,rel in ipairs(listed) do keep[rel]=true end
    for _,rel in ipairs(list(roots.backup) or {}) do if not keep[rel] then gone(roots.backup..'/'..rel) end end
    empty(roots.backup)
   end

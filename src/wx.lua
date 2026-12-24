@@ -138,7 +138,11 @@ function M.update(w,e,frame,now)
   -- Beta 1.62 (préréglages) : ligne reportée après le lancement, pour ne pas prendre la place des lignes du lancement.
   if not w.noForecast and now>=K.wxPeriod*10 then w.noForecast=true; U.log(e.log,now,'INFO','meteo: prevision indisponible (CSP ou controleur meteo)',-1) end
  else
-  if w.pt>=0 and step>0 then w.st=U.ema(w.st,(tr-w.pt)/step,step,K.wxPeriod*10) end
+  -- 2.2.0 (24 décembre, 0 h 16 : « pluie dans 900 s », arrivée 70 s après) : la moyenne partait de zéro ; elle part de la première pente mesurée.
+  if w.pt>=0 and step>0 then local slope=(tr-w.pt)/step
+   -- Première pente ignorée (seconde incomplète : 749 s annoncées pour 74, relecture du 24 décembre).
+   if slope<=0 then w.stRun=false elseif not w.stRun then w.stRun=true; slope=nil end
+   if slope then w.st=w.st<=0.00001 and slope>0 and slope or U.ema(w.st,slope,step,K.wxPeriod*10) end end
   w.pt=tr
   local q=floor(tr*4)
   if cur~=w.fcur or upc~=w.fup or q~=w.fq then

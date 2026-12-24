@@ -6,6 +6,7 @@
 -- profil où il est coché. Jamais le joueur, la voiture de sécurité, une IA arrivée ou disqualifiée, ni en ligne ou en
 -- relecture. Plan revu au plus une fois par tour et par IA (ou à un arrêt, une neutralisation, un arrêt d'un rival).
 local U=require('src/util')
+local Progress=require('src/raceprogress')
 local C=require('src/config')
 local K=C.K
 local L=require('src/lang')
@@ -172,6 +173,8 @@ local function plan(t,c,e,frame,a,p,i,risk)
  -- Relecture 1.42 : consommation la plus forte de celle apprise et de l'estimation d'AC (une neutralisation fausse la
  -- première) ; aucune si la consommation est coupée ou si un arrêt n'a pas ajouté de carburant.
  local perLap=max(pc and pc.perLap or 0,a.fuelPerLap or 0)
+ -- 2.2.0 (correction de la version de Codex) : carburant jamais ignoré sous « sans ravitaillement » (noRefuel) : un plein
+ -- qui tient ne demande déjà aucun arrêt ; réservoir trop court : arrêt carburant prévu (LOCK_NO_REFUEL_NEVER_DRY_220A).
  if (frame.fuelRate or 1)<=0 or c.noFuelStop then perLap=0 end
  local margin=p.strategyFuelMarginLaps*(1-(risk-0.5)*K.strategyRiskFuel)
  local fuelLaps,fullFuel=math.huge,math.huge
@@ -260,6 +263,12 @@ local function mandatoryDue(e,i,p)
  local pits=e.pits; local pc=pits and pits.cars[i]
  -- Relecture 1.52 : fenêtre ouverte en ce moment (pits.opened reste vrai après sa fermeture).
  return (p.mandatoryStops or 0)>0 and pits~=nil and pits.state=='open' and pc~=nil and pc.windowStops<p.mandatoryStops
+  -- 2.2.0 (relecture du 21 déc., soir) : règle sur toute la course (fenêtre 0-100 % : F1, GT Endurance, Macao) : jamais
+  -- d'undercut avant K.stopEarliest de la course (début de la fenêtre de la 2.1.0) ; des IA plongeaient aux stands dès le
+  -- tour 2, à 1 % d'usure. À Monaco, le deuxième arrêt attend K.monacoSecondStop (src/tyrepolicy.lua).
+  -- Deux arrêts obligatoires (GT Endurance) : ni undercut ni couverture avant la part de fenêtre du suivant.
+  and not (p.mandatoryStops>1 and pc.windowStops>0 and not p.monacoSets and not pits.csp and (pits.position or 0)<pits.open+(pits.close-pits.open)*pc.windowStops/p.mandatoryStops)
+  and (pits.csp==true or (pits.open or 0)>0 or (pits.position or 0)>=(p.monacoSets and pc.windowStops>0 and K.monacoSecondStop or K.stopEarliest))
 end
 -- Beta 1.60 (tranche D, réglage strategySmart) : rival « proche » jugé en temps (moins de K.smartRivalGap s, temps au
 -- tour appris de la voiture de derrière) ; temps inconnu ou réglage coupé : la règle en mètres d'avant.
@@ -315,7 +324,7 @@ local function smartStop(t,e,frame,c,a,i,p,now,neutral,neutralStart,hold,stintLe
    local ahead,called=0,0
    for j=1,frame.count do
     local b=frame.cars[j]
-    if j~=i and b.valid and not b.safetyCar and not b.finished and (b.lap or 0)==(a.lap or 0) and (b.spline or 0)>(a.spline or 0) then
+    if j~=i and b.valid and not b.safetyCar and not b.finished and Progress.distance(b)>Progress.distance(a) and Progress.distance(b)-Progress.distance(a)<0.5 then
      ahead=ahead+1
      if t.cars[j].wanted or e.commands[j].rulePit or b.pit then called=called+1 end
     end
@@ -370,7 +379,7 @@ local function rivals(t,e,frame,j,now,p)
  for k=1,row.count do
   local r=row.neighbors[k]; local i=r.index; local a=frame.cars[i]; local c=t.cars[i]
   if a and i~=j and c.planned and not c.reaction and not c.wanted and eligible(a,e.states[i],e,i) and not a.pit
-   and abs((a.lap or 0)+(a.spline or 0)-(b.lap or 0)-(b.spline or 0))<K.strategyRivalLap and near(e,frame,i,j,r,a,p) then
+   and abs(Progress.distance(a)-Progress.distance(b))<K.strategyRivalLap and near(e,frame,i,j,r,a,p) then
    local risk=e.states[i].persona.strategyRisk or 0.5
    local w=wearUse(t,a)
    -- Beta 1.59 (undercut arret obligatoire) : arrêt obligatoire encore dû, fenêtre ouverte, sans autre arrêt prévu.
@@ -403,11 +412,12 @@ local function outLap(t,e,frame,a,c,i,p,now)
  -- (Pits towedAt), ni au premier tour d'une course (départ des stands), ni après un passage de pénalité (cmd.noOutLap).
  local pc=e.pits.cars[i]
  local towed=pc.towedAt~=nil and now>=pc.towedAt and now-pc.towedAt<=K.towWindow
- if a.teleport or towed or inLane and e.incidents.red then c.blockOut=true end
+ if inLane and e.incidents.red then c.blockOut='red' elseif (a.teleport or towed) and not c.blockOut then c.blockOut='jump' end
  -- cmd.noOutLap (autre module, par exemple un drive-through servi à l'emplacement) : pas un arrêt qui refroidit les pneus.
  if inLane and a.inPitBox and (a.kmh or 0)<=K.tyreStopSpeed and (e.profile~='C' or frame.started and (a.lap or 0)>=1) and not e.commands[i].noOutLap then c.boxSeen=true end
  if c.inLane and not inLane then
-  if c.boxSeen and not c.blockOut and p.outLapEnabled and p.outLapLevelPct>0 then
+  -- Essais, qualifications : replacée à son stand au début de la séance (aucun tour encore) : vrai tour de sortie.
+  if c.boxSeen and (not c.blockOut or c.blockOut=='jump' and e.profile~='C' and (a.lap or 0)==0) and p.outLapEnabled and p.outLapLevelPct>0 then
    c.outLap=true; c.outFrom=now; c.outLap0=a.lap or 0; c.outEnd=-math.huge
    if now-t.resetAt<K.outLapSummaryTime then t.outCount=t.outCount+1
    else U.log(e.log,now,'INFO',string.format('tour de sortie: %s pneus a chauffer (niveau -%.0f %%)',name(a),p.outLapLevelPct),i) end
@@ -442,7 +452,7 @@ local kindsPlain={'leak','overheat','puncture'}
 local function failure(t,e,frame,a,c,i,p,now,seed,racing,cmd)
  local inc=e.incidents
  if c.failState==0 then
-  if not (racing and p.failuresEnabled and p.failureRate>0) then return end
+  if not (racing and p.failuresEnabled and p.failureRate>0) or p.measureQuiet then return end
   if now<c.failNext then return end
   c.failNext=now+K.failureCheck
   local progress=e.race.progress
@@ -589,7 +599,7 @@ function M.update(t,e,frame,now,_dt)
       local b=r and frame.cars[r.index]
       local go,gapS,gainS=true,nil,nil
       if b and not b.pit and p.strategySmart then go,gapS,gainS=smartUndercut(e,frame,i,r.index,p) end
-      if b and not b.pit and go and near(e,frame,i,r.index,r,a,p) and abs((a.lap or 0)+(a.spline or 0)-(b.lap or 0)-(b.spline or 0))<K.strategyRivalLap then
+      if b and not b.pit and go and near(e,frame,i,r.index,r,a,p) and abs(Progress.distance(a)-Progress.distance(b))<K.strategyRivalLap then
        -- Beta 1.59 (undercut arret obligatoire) : seul l'arrêt obligatoire encore dû le déclenche (aucun autre arrêt
        -- prévu) : demande marquée, jamais retirée dans la même image comme « plus necessaire » (avant, l'undercut de la
        -- 1.47 pour l'arrêt obligatoire était demandé puis retiré aussitôt et ne servait jamais).

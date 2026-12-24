@@ -2,6 +2,99 @@
 
 Newest first. Each entry says what changed, why, and how it was verified.
 
+## Beta 2.2.0 — December 2026
+
+AI that no longer lift for nothing behind another car and use the slipstream, rule sets checked against the official
+regulations season by season, official qualifying formats, better multi-class racing, and AC's own display given back every
+time the game closes.
+
+### Added
+- **Your car on autopilot**: when the game's autopilot drives your car, the app now drives it like the other AI: pace, overtaking, delta times, safety car and yellow flags. Take the wheel and it is yours again at once.
+- **Overtaking**: an AI no longer keeps extra distance behind another car when neither of them brakes and the next braking point is far away.
+- **Standing starts**: an AI stuck behind a slower starter now pulls out as soon as there is room beside it, even at the same speed, as long as the first corner is not close. Before, a touch of brake in the pack was enough to cancel the move for the whole start. The AI also stay flat out right behind the car ahead until the first braking point, instead of keeping six to eight metres.
+- **Overtaking everywhere**: in a race, the AI stay flat out until the braking point, take the inside when a queue leaves it free, and slip past on the side of slower cars in every corner, as long as there is room on the track.
+- **A mistake ahead is an opportunity**: in a race, an AI that sees another one run wide, slide or crash no longer lifts when the way is clear: it keeps its pace and attacks the car in trouble. Other cars are still not overtaken under yellow.
+- **First lap, fast bends**: an AI on the inside of a gentle fast bend is no longer held back at all; in tighter fast bends the limit now follows the bend.
+- **The whole width of the track**: when the pack bunches up, the AI now spread over the full width of the road, three or more cars wide where there is room, instead of forming two long queues.
+- **Your car on autopilot after the finish**: it now does the same slow lap back to the pits as the other AI. Take the wheel and it is yours again at once.
+- **Your own line in the drivers table** now applies when the autopilot drives your car (it was ignored).
+- **Crash fixed on older CSP versions** (0.2.x): the game could close with "ODE INTERNAL ERROR" a few seconds after the app put a crashed car back on the track. On these versions the car is now sent to the pits instead.
+- **Brake lights**: the AI now react to the brake lights of the car right in front, and brake as hard as needed instead of 45 % at most.
+- **After the finish**: an AI that stalls on the track during its slow lap is taken back to its pit box, so the cars behind it no longer pile up.
+- **Yellow flags**: an AI is no longer penalised for passing a car in trouble it was allowed to pass, and a penalised AI is back on the throttle as soon as it has given the place back.
+- **Slides after a touch**: an AI that has just been touched gets more help to catch the slide, and the help is no longer cut in the middle of it.
+- **No room, no late braking**: in a race, when neither side is free, an AI brakes no later than the place where the car ahead braked, also when it gives up a move and comes back into the line. With a free side it goes there instead.
+- **Practice and qualifying**: an AI on a fast lap no longer swerves on the straight for a car braking far ahead, which made it miss its braking point.
+- **End of an online race**: your starting and finishing places are counted among the cars really there, no longer with the empty server slots, and the cars that finished before you still count once they have left the server.
+- **Coming back on the track**: an AI that ran off waits at the edge of its side while faster cars go by, instead of cutting back to the racing line in front of them.
+- **Back on the track**: an AI that ran wide gets more grip for 2.5 seconds as it comes back, and a slide starting then is caught sooner.
+- **Close behind in a fast corner**: an AI less than 8 m behind another car aims up to 4 % lower in a fast corner, where the disturbed air used to send it wide. Never at the corner exit.
+- **Side by side in a corner**: the AI that gives the corner now brakes a little instead of only lifting, so it really drops back.
+- **Rain forecast**: the time announced before the rain is right as soon as the weather starts to change.
+- **Level up to 110 %**: from 100 to 110 %, the app adds fewer driving mistakes, the AI keep a cleaner line and attack harder, with a little more grip; at 110 % no mistake is added (never with *Realistic pace*). With the whole field at 110 %, expect more contacts and spins than at 100 %: it suits one driver or a few of them best.
+- **More overtakes under braking**: attacks are no longer given up before heavy braking zones, only before real fast bends.
+- **Rolling start**: the field comes to the green in two tight, staggered columns, one by one, in grid order, and accelerates together; no car stays stuck on the grid, runs away or is left behind, and one more formation lap is run only if the field is still cut in two.
+- **Corner exits**: in a race, the AI get back to full throttle earlier when leaving a corner, as long as the car is not sliding.
+- **Log**: every time an AI lifts for no visible reason, the log says what the app was asking for.
+- **Slipstream**: the AI now get the slipstream from 130 km/h, closer to the braking point, and on the first lap once the first corner is behind them. They stay in it and pull out late to attack.
+- **Red flag**: a track fully blocked by crashed cars is now recognised where the racing line runs close to an edge. As before, no red flag while there is still room to pass.
+- **Alternative lines** (on in the **Realistic race** and **Multi-class endurance** presets; Settings › Lateral movement): for each track, the app works out an inside line and an outside line, and lines for rain and snow. An AI attacking, defending or side by side with another car takes the line that fits, at a speed suited to it. Worked out in the background when the track opens; the track files are never modified.
+- **More rule sets, from the official texts.** F1 2011, 2015, 2018 and 2024, the 2025 and 2026 Sprint weekends, GT
+  Endurance, the GT World Cup and Le Mans join the existing ones. Every value was compared with the FIA, SRO and ACO
+  regulations: DRS laps, restart after a red flag, refuelling, tyre obligations, pit entry under neutralisation, speed
+  under Full Course Yellow.
+- **Official qualifying format** (on in the **Flying-lap qualifying** preset; used as soon as you choose a rule set that has one). Q1/Q2/Q3, sprint qualifying, Hyperpole and the GT formats,
+  with phases, eliminations and a timing sheet on the Home page. Assetto Corsa keeps its own standings and grid.
+- **Realistic pace** (option, off by default). Club, Expert and Elite levels with no hidden help, tyre wear measured on
+  the car, bumps remembered.
+- **Give everything back to AC.** One button switches the app off and gives back everything it changed in AC and CSP,
+  before uninstalling. It now says so if something could not be given back.
+- **English log.** Every new log line is translated in DIAGNOSTICS.
+
+### Changed
+- **AC's own messages and flags come back at every close.** The CSP options the app ticks are given back each time the
+  game closes, not only when the app is switched off.
+- **F1: two dry compounds in every dry race**, as in the regulations, with no pit window. The rule is lifted under 5 laps.
+- **F1 2007** restarts behind the Safety Car after a red flag; **F1 2010 and 2011** have no unlapping.
+- **WEC, Le Mans and GT World Cup** impose no stop; **GT Endurance** asks for two in three hours or more.
+- **GT and WEC**: fixed 80 km/h under Full Course Yellow, and a formation lap with a rolling start.
+- **Multi-class.** A clearly faster class (10% or more) no longer waits behind a slower one. Classes learnt in practice
+  and qualifying are kept for the race. Unknown cars are placed in the class of the nearest pace.
+- **A slow but healthy AI is overtaken normally** instead of being treated as an obstacle, except where it cannot be passed.
+- **After a formation lap**, a car that started it from the pits lines up at the back; everybody else keeps its own place.
+- **Rain on a long track**: an AI called to the pits for tyres keeps its call for at least 1.3 laps.
+- **Put back on screen** gives the overlay its default size. Slider marks and tooltips show what the right click gives back.
+- **"Mandatory stop set by you"** is now part of race presets and of exported files.
+
+### Fixed
+- **DRS with the Formula 1 rules of 2011 to 2025**: only a car within one second of the car ahead at the detection line may open its DRS, on tracks that have DRS zones. Before, the leader and cars far behind could open it too. The log now says whether the track has DRS zones.
+- **Your penalties**: a throttle cut given just before the finish line could not be served in time and led to a black flag. It now waits for the next lap, and never carries over to the next session.
+- **Overlay**: "Track clear" shows for a few seconds after a flag, then the panel hides, also with *Always*.
+- **Overlay**: the blue flag gap is shown in full, long messages are no longer cut, flags dim instead of turning black when they blink, "Race start" is no longer shown after a yellow flag, and there is no DRS call on the grid nor during the first lap of a race.
+- **Overlay**: outside races, a lap deleted by the game (track cut) is no longer announced as a new best lap.
+- **Behind the Safety Car**: an AI told to give a place back could hold the whole field at 30 km/h for half a minute when the other car did not come past. It now waits 16 seconds at most (nine places out of ten are given back within that time), then takes its penalty and the field moves on.
+- **An AI could stay in its pit box for the whole race** after the game had sent it back there with an unfinished pit request.
+- Outside races, an AI overtaking a car that gives way could stay beside it at the same speed for 15 to 30 seconds and
+  hold up the traffic. It now closes in while its side is free, and gives up if it gains nothing with a car behind it.
+- **No more regular hitch with a big grid.** The compiled code of the app no longer runs out of room and starts again from scratch every
+  30 seconds or so, and the car files are read before the start instead of all at once at the green light.
+- **Race after qualifying: part of the AI could start with almost no fuel** and run dry after a few laps, in rule sets with a
+  single fill for the whole race. AC keeps the cars of the previous session for a few seconds; the app no longer decides on
+  them. The staggered pit exits and the cold-tyre out lap were partly lost for the same reason.
+- The player's own fuel is now shown in the overlay's session line, and pit or penalty notices no longer stay after the race.
+- A slow AI that had moved aside could come back onto the line in a difficult part of the track, where nobody could pass it.
+- Profiles imported from a file were erased by the session preset at the next session. A file exported by an older version
+  no longer reports settings "out of range" that it simply did not have.
+- The "Active for" choice of the track light panels was lost at the next session.
+- A turn signal refused by CSP could stay on.
+- An AI could make its mandatory stop from the second lap when the stop is allowed over the whole race.
+- A repeated error in the app left the AI under its control; they are now given back to AC at once.
+- Nothing was given back if AC could not be read while the game was closing.
+- The cold-tyre grip of the first lap could stay after switching the app off.
+- CSP's AI flood was no longer managed once changed outside the app.
+- Track layouts with a space in their name are accepted by the track memory.
+- Tooltips and texts that no longer matched what the app does.
+
 ## Beta 2.1.0 — December 2026
 
 Teammates, livelier pit stops, smarter end-of-race calls, Formula 1 regulation eras, a smoother in-game update and a

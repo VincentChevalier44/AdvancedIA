@@ -3,7 +3,7 @@ local E=require('src/engine')
 local K=require('src/config').K
 local prepare,animate=W.prepare,W.animate
 -- Même cache du compilateur JIT que l'app en jeu (fichier d'entrée) ; voitures pilotées comme en jeu.
-local jitTuned=pcall(require('jit').opt.start,'maxtrace=8000','maxmcode=16384')
+local jitTuned=pcall(require('jit').opt.start,'maxtrace=20000','maxmcode=65536')
 return function(clock,progress)
  local e,f=prepare(40); local dt=1/60; local frames=8*3600*60; e.batchCars=jitTuned
  local started=clock(); local stableMin,stableMax=math.huge,0; local lateMin,lateMax=math.huge,0

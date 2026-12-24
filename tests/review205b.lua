@@ -17,7 +17,7 @@ local function globals(offset,side,provisional)
 end
 
 tests.K_205B=function()
- assert(K.signOffset==-1 and K.signSide==-1 and K.signConfirm==3 and K.calibrationMinMove==0.5 and C.dataRevision==24)
+ assert(K.signOffset==-1 and K.signSide==-1 and K.signConfirm==3 and K.calibrationMinMove==0.5 and C.dataRevision==26) -- 26 : réparation des réglages passés par Codex (2.2.0)
 end
 
 -- Installation existante dont le sens enregistré n'est pas la convention d'AC : remis à -1 / -1 provisoire à la mise à
@@ -27,7 +27,7 @@ tests.LOCK_SIGN_REPAIR_205=function()
  assert(g.offsetSign==1 and g.sideSign==-1 and g.dataRevision==23,'the player\'s stored sign')
  local _,fresh,restored,provisional,repaired=C.migrate(g,profiles())
  assert(repaired=='1 / -1','repaired, with what was stored: '..tostring(repaired))
- assert(g.offsetSign==-1 and g.sideSign==-1 and g.signProvisional==true and g.dataRevision==24,'back to -1 / -1, provisional (still measured)')
+ assert(g.offsetSign==-1 and g.sideSign==-1 and g.signProvisional==true and g.dataRevision==C.dataRevision,'back to -1 / -1, provisional (still measured)')
  assert(not fresh and not restored and not provisional,'neither a fresh install nor the old restore')
  local saved=C.validateGlobals(g); assert(saved.offsetSign==-1 and saved.sideSign==-1 and saved.signProvisional==true,'kept when saved')
  assert(C.migrate(g,profiles())==nil,'only once')

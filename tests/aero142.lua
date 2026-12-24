@@ -197,6 +197,7 @@ tests.AERO_RACE_WORKLOAD_142=function()
  local W=require('tests/workload')
  local function run(on)
   local e,f=W.prepare(30)
+  e.log=require('src/util').newLog(5000,e.log.rate,e.log.dedup) -- 2.2.0 : toutes les lignes de la course relues, plus seulement les 200 dernières.
   e.g.autoProfile=false; E.select(e,'C')
   local rp=e.profiles.C; rp.towBreakEnabled=on; rp.dirtyAirEnabled=on; rp.finalLapsEnabled=on; E.changed(e)
   -- Relecture 1.42 : urgence calculée sur les tours de chaque voiture : course de 3 tours (les voitures en font un).

@@ -106,7 +106,7 @@ function M.start(t,e,frame,now,kind,seed)
   local a=frame.cars[i]
   if eligible(a) then
    local row=floor((place(a,i)+1)/2)
-   if kind=='form' then t.rowDelay[i]=(row-1)*K.formLaunchGap; t.window=max(t.window,t.rowDelay[i]); t.dropLogged[i]=false
+   if kind=='form' then t.rowDelay[i]=(row-1)*K.formLaunchGap; t.window=max(t.window,t.rowDelay[i],K.formGoMax); t.dropLogged[i]=false; if t.goFree then t.goFree[i]=nil end
    elseif kind=='ac' or kind=='grid' or row>=K.anticAccordionRow then
     -- 2.1.0 : départ rapide : réaction la plus lente ramenée vers K.rushReactMax s.
     local r=U.lerp(K.anticReactMin,K.anticReactMax+(math.max(K.anticReactMin,K.rushReactMax)-K.anticReactMax)*C.startRush(p)+K.softReactAdd*C.startSoft(p),U.unit(seed,base+i,K.anticSalt))
@@ -376,6 +376,61 @@ local function burn(t,e,frame,now)
  end
 end
 M.burn=burn
+-- 2.2.0 (le pilote, départ lancé du 23 décembre à 18 h 32 : « les 4 ou 5 dernières voitures sont restées scotchées sur la grille » ; trace : elles
+-- avancent de 2 m avant que celle de devant soit partie, s'arrêtent, et l'IA d'AC ne repart que 15 s après) : envol du tour de formation :
+-- une voiture attend que celles de devant (K.formGoAhead m, les deux colonnes) roulent à K.formGoKmh km/h ; arrêtée alors que la route est
+-- libre depuis K.formWakeAfter s : réveillée (src/applier.lua). Rend le plafond de gaz.
+-- 2.2.0 (départ lancé du 23 décembre à 18 h 35 : peloton groupé, 16 m au plus entre deux voitures, mais un tour de formation de plus : la 11e
+-- place, reculée dans la file après une touchette, était à 50 m de la 10e) : plus grand trou réel sur la piste, quelles que soient les places.
+-- 2.2.0 (départ lancé du 23 décembre à 19 h 23 : la 3e place passée devant la tête, dans la même file ; elle attend d'être reprise, la tête ne
+-- peut pas la doubler : tout le peloton à 31 km/h jusqu'au vert) : voiture restée K.rollSwapTime s au moins K.rollSwapAhead m devant celle de la
+-- place d'avant de sa file : elles échangent leurs places (même file : personne ne change de côté) ; jamais avec
+-- une voiture arrêtée ou qui décroche (K.rollSwapKmh, K.rollSwapMax ; LOCK_ROLL_CALL_LEADER_SWAP_205).
+function M.rollSwap(t,e,frame,list,n,dt,now)
+ local w=t.swapFor or {}; t.swapFor=w
+ for k=1,n-2 do
+  local a,b=frame.cars[list[k]],frame.cars[list[k+2]]
+  local d=a.splineValid and b.splineValid and U.spline(b.spline-a.spline)*(frame.length or 0) or 0
+  if d>=K.rollSwapAhead and d<=K.rollSwapMax and (a.kmh or 0)>=K.rollSwapKmh and not a.player and not b.player then w[k]=(w[k] or 0)+(dt or 0) else w[k]=0 end
+  if w[k]>=K.rollSwapTime then
+   list[k],list[k+2]=list[k+2],list[k]; w[k]=0; if k+2<=n then w[k+2]=0 end
+   U.log(e.log,now,'INFO',string.format('appel des files: %s passe devant %s, places %d et %d echangees',b.name or '?',a.name or '?',k,k+2),list[k])
+  end
+ end
+end
+function M.rollHole(t,frame,inc,list,n)
+ local d=t.holeD or {}; t.holeD=d; local m=0; local first=n>0 and frame.cars[list[1]] or nil
+ if not first or not first.splineValid or (frame.length or 0)<=0 then return 0 end
+ for k=1,n do
+  local a=frame.cars[list[k]]; local ic=inc.cars and inc.cars[list[k]]
+  if not a.player and a.splineValid and not (ic and (ic.incident or ic.formStuck)) then m=m+1; d[m]=U.spline(first.spline-a.spline)*frame.length end
+ end
+ for k=#d,m+1,-1 do d[k]=nil end
+ table.sort(d); local hole=0
+ -- 19 h 38 : une seule voiture à la traîne (à la faute, 300 m derrière) a relancé un tour pour les 19 autres : un trou ne compte que s'il coupe
+ -- le peloton, avec au moins K.rollHoleCars voitures derrière lui.
+ for k=2,m-K.rollHoleCars+1 do hole=max(hole,d[k]-d[k-1]) end
+ return hole
+end
+function M.formGo(t,e,frame,i,since,now)
+ local a=frame.cars[i]; local cmd=e.commands[i]; cmd.formWake=false
+ if since<t.rowDelay[i] then return K.throttleMin end
+ t.goFree=t.goFree or {}
+ local row=floor((place(a,i)+1)/2)
+ -- Les deux premières rangées : seulement leur délai, comme avant (rien devant elles, ou la première qui vient de partir).
+ if row<K.formGoRow or since>K.formGoMax or a.kmh>=K.formGoKmh then t.goFree[i]=nil; return 1 end
+ for j=1,frame.count do
+  local b=frame.cars[j]
+  -- Même rangée : elles partent ensemble (FORMATION_ROWS_161D).
+  if j~=i and floor((place(b,j)+1)/2)~=row and b.valid and not b.pit and b.splineValid and b.kmh<K.formGoKmh then
+   local d=U.spline(b.spline-a.spline)*frame.length
+   if d>0 and d<=K.formGoAhead then t.goFree[i]=nil; return K.throttleMin end
+  end
+ end
+ local at=t.goFree[i]; if not at or now<at then t.goFree[i]=now; at=now end
+ if a.kmh<2 and now-at>=K.formWakeAfter then cmd.formWake=true; t.goFree[i]=now; e.stats.formWake=(e.stats.formWake or 0)+1 end
+ return 1
+end
 -- Après le pilotage : plafonds d'accélérateur du départ en cours.
 function M.launch(t,e,frame,now,dt)
  dropBack(t,e,frame,now,dt)
@@ -389,7 +444,7 @@ function M.launch(t,e,frame,now,dt)
   if eligible(a) then
    local ceiling=1
    if t.kind=='form' then
-    if since<t.rowDelay[i] then ceiling=K.throttleMin end
+    ceiling=M.formGo(t,e,frame,i,since,now)
    else
     local r=t.react[i]
     if r>0 and since<r then
@@ -568,6 +623,7 @@ function M.weave(t,e,frame,now,dt)
    for k=1,#list do local i=list[k]; local a=frame.cars[i]; if a and a.valid and not a.pit and not a.safetyCar and not a.finished then n=n+1; list[n]=i end end
    for k=n+1,#list do list[k]=nil end
   end
+  M.rollSwap(t,e,frame,list,n,dt,now)
   for i=1,frame.count do if e.states[i] then e.states[i].rollPlace=nil end end
   for k=1,n do e.states[list[k]].rollPlace=k end
   -- Affinage 2.0.4 (pilote, 17 h 40 : tête partie devant, retardataires pas recollés au drapeau vert) : peloton groupé
@@ -577,18 +633,19 @@ function M.weave(t,e,frame,now,dt)
   local spread=0; local prevAi=nil
   for k=1,n do
    local a=frame.cars[list[k]]
-   if not a.player and a.splineValid then
+   local ic=inc.cars and inc.cars[list[k]] -- 2.2.0 : une voiture accidentée ou arrêtée ne retient plus le peloton
+   if not a.player and a.splineValid and not (ic and (ic.incident or ic.formStuck)) then
     if prevAi and (frame.length or 0)>0 then local d=U.spline(prevAi.spline-a.spline)*frame.length; if d>spread then spread=d end end
     prevAi=a
    end
   end
   -- Hystérésis : groupé à K.rollCompactMax m au plus, plus groupé seulement au-delà de K.rollCompactOff m, et jamais
   -- deux changements en moins de K.rollCompactHold s (la tête ne passe pas d'une allure à l'autre à chaque image).
-  inc.rollSpread=spread; inc.rollFirst=n>0 and list[1] or 0
+  inc.rollSpread=spread; inc.rollFirst=n>0 and list[1] or 0; inc.rollHole=M.rollHole(t,frame,inc,list,n)
   local want=inc.rollCompact
   if want==nil then want=spread<=K.rollCompactMax elseif want and spread>K.rollCompactOff then want=false elseif not want and spread<=K.rollCompactMax then want=true end
   if inc.rollCompact==nil or (want~=inc.rollCompact and now-(t.compactAt or -math.huge)>=K.rollCompactHold) then if want~=inc.rollCompact then t.compactAt=now end; inc.rollCompact=want end
- else for i=1,frame.count do if e.states[i] then e.states[i].rollPlace=nil end end; inc.rollSpread=nil; inc.rollCompact=nil; inc.rollFirst=nil; t.rankFrozen=false; t.compactAt=nil end
+ else for i=1,frame.count do if e.states[i] then e.states[i].rollPlace=nil end end; inc.rollSpread=nil; inc.rollHole=nil; inc.rollCompact=nil; inc.rollFirst=nil; t.rankFrozen=false; t.compactAt=nil end
  for i=1,frame.count do
   local a=frame.cars[i]; local target=0; local back=false
   if lap and (a.valid and not a.pit) then M.sample(t,frame,i,now); e.states[i].formLat=t.latOk[i] and t.lat[i] or nil end

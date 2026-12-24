@@ -41,6 +41,7 @@ local function risk(s,p,frame,now)
  local wet=U.clamp(max(s.wxWet or frame.wet or 0,frame.rain or 0),0,1) -- Beta 1.61 : s.wxWet (src/wx.lua), champ absent : piste
  -- Beta 1.60 (tranche C) : stress du pilote (src/mood.lua ; champ absent : neutre).
  r=r*fatigue*(lapse and K.mistakeLapse or 1)*(1+K.mistakeWet*wet)*(s.moodRisk or 1)
+ r=r*(1-(s.top or 0)) -- 2.2.0 : IA réglée à 110 % : aucune erreur (src/director.lua, M.topShare)
  local cause=lapse and 'inattention' or fatigue>1 and 'fatigue' or wet>=K.mistakeWetCause and 'pluie' or skill<K.mistakeWeak and 'pilote moins fort' or 'erreur isolee'
  return r,cause
 end
@@ -57,7 +58,8 @@ local function lockFactor(a,p)
 end
 -- Renvoie les IA dont l'erreur vient d'être décidée (commande mistakeId incrémentée), sinon nil.
 function M.update(t,e,frame,p,profile,now)
- if not (p.mistakesEnabled and p.section_human) or p.mistakeRate<=0 then return nil end
+ -- Mode mesure de WHK Auto Diag (2.2.0) : aucune nouvelle erreur ; celle en cours (commande déjà écrite) va à son terme.
+ if not (p.mistakesEnabled and p.section_human) or p.mistakeRate<=0 or p.measureQuiet then return nil end
  local inc=e.incidents
  if inc.neutral or inc.red then t.calmUntil=now+K.mistakeCalm; return nil end
  if now<t.calmUntil or profile=='C' and now-e.startedAt<math.max(p.startDelay+p.startRelax,K.mistakeStartMin) then return nil end

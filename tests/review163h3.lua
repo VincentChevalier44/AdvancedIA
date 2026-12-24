@@ -18,6 +18,7 @@ local function follow(e,f,limit)
   F.tick(e,f,1/60); frames=frames+1
   if e.panel.kind=='countdown' then seen[#seen+1]=e.panel.title end
   if e.panel.kind=='resumeGo' and not goAt then goAt=frames end
+  assert(e.panel.kind~='resumeGo' or not e.panel.noPass,'GO: overtaking is allowed again, no "no overtaking" pill') -- photo en jeu du 22 déc.
   if not e.incidents.neutral and not greenAt then greenAt=frames end
   if greenAt and frames>greenAt+90 then break end
  end

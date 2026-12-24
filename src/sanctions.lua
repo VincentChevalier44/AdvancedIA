@@ -12,11 +12,13 @@
 -- que les IA, sans la règle des zones ignorées ; jamais votre voiture pilotée : du temps au classement corrigé ou la
 -- coupure des gaz native d'AC), pénalités de limites de piste croissantes (IA et joueur), rapport de course en CSV.
 local U=require('src/util')
+local Progress=require('src/raceprogress')
 local C=require('src/config')
 local L=require('src/lang')
 local Delta=require('src/delta')
 local Incidents=require('src/incidents')
 local Penalties=require('src/penalties')
+local TyreRule=require('src/tyrepolicy')
 local Layout=require('src/bridge_layout')
 local K=C.K
 local abs,max,min,floor=math.abs,math.max,math.min,math.floor
@@ -32,7 +34,7 @@ local function car()
   -- Pénalité à purger aux stands ('drive', 'stopgo'), raison, tours écoulés, purge possible pendant ce tour.
   pending='',pendingReason='',pendingLaps=0,could=false,asked=false,entry=false,boxAt=-1,held=false,
   -- Classement corrigé : temps ajouté, pénalités, drapeau noir, arrivée.
-  time=0,count=0,dq=false,finishAt=-1,finishLaps=0,finishPos=0,finishSlot=0,corrected=0,
+  time=0,count=0,dq=false,tyreResult='',finishAt=-1,finishLaps=0,finishPos=0,finishSlot=0,corrected=0,
   wrongFor=0,lastSpline=-1,rejoinAt=-math.huge,cutBlocked=false,outApp=false,issueLap=-1,askedLap=false,askedLaps=0,laneOff=0,exitSpline=-1,lineHits={},
   laneFor=0,speedFor=0,speedDone=false,wasPit=false,noOutUntil=-math.huge,noOutSet=false,
   -- Place à rendre : voiture à laisser repasser, échéance, levée de pied ; voitures devant au début de la sortie.
@@ -88,7 +90,7 @@ end
 function M.newRace(t)
  for i=1,K.maxCars do
   local c=t.cars[i]
-  c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.finishSlot=0; c.corrected=0; c.time=0
+  c.tyreResult=''; c.finishAt=-1; c.finishLaps=0; c.finishPos=0; c.finishSlot=0; c.corrected=0; c.time=0
   c.rWarn=0; c.trackN=0; c.trackTime=0; c.invalid=0; c.rCut=0; c.rDrive=0; c.rStopgo=0; c.rServed=0; c.rOwed=0; c.rGiven=0; c.rUnserved=0
  end
  for k=#t.classRows,1,-1 do t.classRows[k]=nil end
@@ -361,7 +363,7 @@ local function invalidate(t,e,frame,i,a,c,now)
 end
 -- Début d'une sortie (course) : voitures devant dans la même file, à suivre jusqu'à quelques secondes après le retour
 -- en piste ; une voiture doublée pendant ce temps doit retrouver sa place.
-local function progress(a) return (a.lap or 0)+(a.spline or 0) end
+local progress=Progress.distance
 local function watchStart(e,i,c)
  for j in pairs(c.watch) do c.watch[j]=nil end
  local row=e.perception.rows[i]; local cars=e.frame and e.frame.cars
@@ -478,7 +480,7 @@ local function playerLimits(t,e,frame,i,a,c,now,dt,race,ready)
  -- Coupure des gaz demandée : écrite par l'applicateur (confirmée), sinon du temps à la place, jamais les deux.
  if c.cutRequest>0 then
   if e.penaltyWritten==c.cutRequest then c.cutRequest=0
-  elseif not e.penaltyCap or now-c.cutAt>=K.sanPlayerCutConfirm then
+  elseif not e.penaltyCap or now-c.cutAt>=K.sanPlayerCutConfirm and e.penaltyHeld~=c.cutRequest then
    e.penalties.cancelled=c.cutRequest; c.cutRequest=0; c.rCut=max(0,c.rCut-1)
    local seconds,why=trackSeconds(p,c)
    addTime(t,e,frame,i,seconds,'trackLimits',now,', coupure des gaz refusee par AC'..(why or ''))
@@ -724,7 +726,7 @@ local function lap(t,e,frame,i,a,c,now)
   -- Relecture : le tour de l'annonce ne compte pas ; point de reprise réécrit à chaque tour compté.
   if c.could and (a.lap or 0)-1>c.issueLap then c.pendingLaps=c.pendingLaps+1; t.dirty=true end
   c.could=false
-  if c.askedLap then c.askedLaps=c.askedLaps+1 end
+  if c.askedLap then c.askedLaps=c.askedLaps+1; t.dirty=true end
   c.askedLap=false
   -- Relecture : appelée K.sanNoPitLaps tours sans qu'aucune IA n'entre aux stands de la séance (voie des stands sans
   -- ligne IA) : pénalité de temps à la place.
@@ -747,6 +749,8 @@ local function resume(t,e,frame)
   local a=frame.cars[r.index]; local c=t.cars[r.index]
   if a and a.valid and (a.identity or a.id)==r.identity then
    c.identity=r.identity; c.time=r.time; c.count=r.count; c.pending=r.kind; c.pendingLaps=r.laps; c.strikes=r.strikes
+    c.pendingReason=r.reason or ''; c.issueLap=r.issue or -1; c.askedLaps=r.asked or 0
+    c.could=r.could==true; c.askedLap=r.askedLap==true
    if r.dq then c.dq=true; e.penalties.ai.dq[r.index]=true; e.states[r.index].disqualified=true end
   end
  end
@@ -804,7 +808,7 @@ end
 -- jamais les deux (comme pour vos limites de piste).
 local function contactConfirm(t,e,frame,i,c,now)
  if e.penaltyWritten==c.contactRequest then c.contactRequest=0
- elseif not e.penaltyCap or now-c.contactAt>=K.sanPlayerCutConfirm then
+ elseif not e.penaltyCap or now-c.contactAt>=K.sanPlayerCutConfirm and e.penaltyHeld~=c.contactRequest then
   e.penalties.cancelled=c.contactRequest; c.contactRequest=0
   addTime(t,e,frame,i,e.run.sanTimeSeconds,'contact',now,', coupure des gaz refusee par AC')
  end
@@ -920,10 +924,20 @@ end
 local function classify(t,e,frame,now)
  local list=t.list; for k=#list,1,-1 do list[k]=nil end
  local slots=t.slots; if not slots then slots={}; t.slots=slots end; for k=#slots,1,-1 do slots[k]=nil end
- local any=false
+ local any,removed=false,nil
  for i=1,frame.count do
   local c=t.cars[i]
-  if c.finishAt>=0 and not c.dq and not e.penalties.ai.dq[i] then list[#list+1]=i; slots[#slots+1]=c.finishSlot; if c.time>0 then any=true end end
+  if c.finishAt>=0 and not c.dq and not e.penalties.ai.dq[i] then
+   if c.tyreResult=='dq' then
+    removed=removed or {}; removed[#removed+1]=c.finishSlot; c.corrected=0; any=true
+   else list[#list+1]=i; slots[#slots+1]=c.finishSlot; if c.time>0 then any=true end end
+  end
+ end
+ if removed then
+  for i=1,#slots do
+   local acSlot=slots[i]
+   for j=1,#removed do if removed[j]<acSlot then slots[i]=slots[i]-1 end end
+  end
  end
  table.sort(list,function(x,y) return better(t,x,y) end); table.sort(slots)
  local rows=t.classRows; for k=#rows,1,-1 do rows[k]=nil end
@@ -959,6 +973,14 @@ function M.watch(t,frame,e,now)
   if a.valid and a.finished and c.finishAt<0 and not a.safetyCar then
    c.finishAt=frame.time; c.finishLaps=a.lap; t.order=t.order+1; c.finishPos=(a.position or 0)>0 and a.position or t.order
    c.finishSlot=(a.position or 0)>0 and slotOf(frame,a) or t.order
+   if not frame.online and not frame.replay and not c.dq and not e.penalties.ai.dq[i] then
+    c.tyreResult=TyreRule.verdict(e,a,i)
+    if c.tyreResult~='' then
+     local dq=c.tyreResult=='dq'
+     if dq then c.rBlack='tyres' end
+     U.log(e.log,now,dq and 'WARN' or 'INFO',string.format('pneus a l arrivee: %s, %s',name(a),dq and 'hors classement AdvancedIA (classement AC inchange)' or 'a verifier sans sanction'),i)
+    end
+   end
    if c.pending~='' and not a.player then
     local kind=c.pending; c.pending=''
     if e.run.sanUnservedTime then
@@ -1011,7 +1033,7 @@ function M.report(t,e,frame,complete)
  end
  table.sort(order,function(x,y)
   local a,b=t.cars[x],t.cars[y]
-  local fa,fb=a.finishAt>=0 and not a.dq,b.finishAt>=0 and not b.dq
+  local fa,fb=a.finishAt>=0 and not a.dq and a.tyreResult~='dq',b.finishAt>=0 and not b.dq and b.tyreResult~='dq'
   if fa~=fb then return fa end
   if fa then if a.corrected~=b.corrected then return a.corrected<b.corrected end; return x<y end
   local pa,pb=frame.cars[x].position or 0,frame.cars[y].position or 0
@@ -1023,7 +1045,7 @@ function M.report(t,e,frame,complete)
   csv(frame.track or ''),length,complete and 1 or 0),reportHeader}
  for _,i in ipairs(order) do
   local a=frame.cars[i]; local c=t.cars[i]
-  local finished=c.finishAt>=0 and not c.dq
+  local finished=c.finishAt>=0 and not c.dq and c.tyreResult~='dq'
   local driver=c.rName~='' and c.rName or name(a)
   local model=c.rModel~='' and c.rModel or a.id or ''
   -- Classe : rang de la classe des IA (1 la plus rapide) seulement en multiclasse, une fois la classe reconnue.
@@ -1048,6 +1070,9 @@ function M.serialize(t,session)
   if (c.time>0 or c.count>0 or c.pending~='' or c.strikes>0 or c.dq) and c.identity:match('^[%w_%-]+$') then
    rows=rows or {tostring(session)}
    rows[#rows+1]=string.format('%d,%s,%.1f,%d,%s,%d,%d,%d',i,c.identity,c.time,c.count,c.pending~='' and c.pending or '-',c.pendingLaps,c.strikes,c.dq and 1 or 0)
+   if c.pending~='' then
+    rows[#rows]=rows[#rows]..string.format(';P,%s,%d,%d,%d,%d',c.pendingReason or '',c.issueLap or -1,c.askedLaps or 0,c.could and 1 or 0,c.askedLap and 1 or 0)
+   end
   end
  end
  return rows and table.concat(rows,'\n') or ''
@@ -1059,12 +1084,15 @@ function M.restore(t,text,session)
  for line in text:gmatch('[^\n]+') do
   if first then first=false; if line~=tostring(session) then return end
   else
-   local index,identity,time,count,kind,laps,strikes,dq=line:match('^(%d+),([%w_%-]+),([%d%.]+),(%d+),([%a%-]+),(%d+),(%d+),([01])$')
+   local fields,reason,issue,asked,could,askedLap=line:match('^([^;]+);P,([%w_]*),(%-?%d+),(%d+),([01]),([01])$')
+   local index,identity,time,count,kind,laps,strikes,dq=(fields or line):match('^(%d+),([%w_%-]+),([%d%.]+),(%d+),([%a%-]+),(%d+),(%d+),([01])$')
    -- 2.0.5 c (relecture) : durée mal formée (« 1.2.3 ») : ligne écartée (avant : erreur, rappels de l'app jamais posés).
    index=tonumber(index); time=tonumber(time)
    if index and time and index>=1 and index<=K.maxCars and (kind=='-' or kind=='drive' or kind=='stopgo') then
     pending.rows[#pending.rows+1]={index=index,identity=identity,time=math.min(time,K.counterMax),count=math.min(tonumber(count),K.counterMax),
-     kind=kind=='-' and '' or kind,laps=math.min(tonumber(laps),K.counterMax),strikes=math.min(tonumber(strikes),K.counterMax),dq=dq=='1'}
+     kind=kind=='-' and '' or kind,laps=math.min(tonumber(laps),K.counterMax),strikes=math.min(tonumber(strikes),K.counterMax),dq=dq=='1',
+     reason=reason and reason:sub(1,32) or '',issue=U.number(tonumber(issue),-1,K.counterMax,-1),
+     asked=U.number(tonumber(asked),0,K.counterMax,0),could=could=='1',askedLap=askedLap=='1'}
    end
   end
  end

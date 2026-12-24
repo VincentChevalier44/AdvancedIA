@@ -10,7 +10,7 @@ local texts={
   tip='Overlay affiché ou masqué sur ce bureau d’applications d’AC. Changez de bureau avec la commande « Next desktop » d’AC : chaque bureau garde son propre choix. Sur un bureau masqué, l’app continue de tout gérer, seul l’affichage disparaît.',
   parts='Éléments sur ce bureau',partsDesk='Éléments sur le bureau %d',partsUnknown='Bureau actuel illisible : éléments réglables seulement sur un bureau connu.',
   line='Ligne de session',panel='Panneau des drapeaux',info='Explication et récapitulatif',pills='Pastilles de consignes',
-  reset='Replacer',resetAll='Tout replacer sur ce bureau',ghost='%s : glisser pour placer à part',
+  reset='Replacer',ghost='%s : glisser pour placer à part',
   partsTip='Chaque élément de l’overlay est affiché ou masqué sur ce bureau seulement. Pour le placer : « Déplacer l’overlay », puis glisser l’élément hors du panneau (il devient une fenêtre à part sur ce bureau) ; clic droit pour verrouiller. « Replacer » le remet affiché, sous le panneau.',
   resetTip='Remet cet élément affiché et à sa place par défaut, sur ce bureau seulement.'},
  en={title='App desktops',subtitle='overlay shown on',label='Desktop %d',current='Desktop %d (current)',
@@ -18,7 +18,7 @@ local texts={
   tip='Shows or hides the overlay on this AC app desktop. Use AC’s « Next desktop » control to switch; each desktop keeps its own choice. On a hidden desktop the app keeps running everything, only the display goes away.',
   parts='Elements on this desktop',partsDesk='Elements on desktop %d',partsUnknown='Current desktop unreadable: elements can only be set on a known desktop.',
   line='Session line',panel='Flag panel',info='Explanation and recap',pills='Instruction pills',
-  reset='Reset',resetAll='Reset all on this desktop',ghost='%s: drag to place apart',
+  reset='Reset',ghost='%s: drag to place apart',
   partsTip='Each overlay element is shown or hidden on this desktop only. To place one: « Move overlay », then drag the element out of the panel (it becomes its own window on this desktop); right-click to lock. « Reset » shows it again, under the panel.',
   resetTip='Shows this element again at its default place, on this desktop only.'},
 }

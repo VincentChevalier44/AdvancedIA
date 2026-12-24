@@ -111,7 +111,11 @@ function M.update(t,e,frame,now,dt)
     -- Affinage 2.0.2 (décision du pilote : vrais écarts de rythme en course) : en course, l'usure, la gomme et le carburant
     -- pèsent K.wearRaceMult fois plus (la surchauffe reste telle quelle), bornés à K.wearRaceMaxLoss / K.wearRaceMaxGain ;
     -- essais, qualifications et journée circuit inchangés.
-    if K.wearRaceMult and e.profile=='C' then
+    if p.realisticPace then
+     -- AC already models fuel mass and tyre grip. Keep only the driver's
+     -- response to a hot or worn tyre, with no second compound/fuel bonus.
+     t.target[i]=U.clamp(1-loss*0.5-hot,1-K.wearScaleMaxLoss,1)
+    elseif K.wearRaceMult and e.profile=='C' then
      t.target[i]=U.clamp(1+K.wearRaceMult*(compound+fuel-loss)-hot,1-K.wearRaceMaxLoss,1+K.wearRaceMaxGain)
     else
      t.target[i]=U.clamp(1-loss+compound+fuel-hot,1-K.wearScaleMaxLoss,1+K.wearScaleMaxGain)

@@ -94,7 +94,7 @@ function M.begin(f,e,frame,now)
  if f.phase~='none' then clear(t,true); f.phase='none'; f.report=false end
  local want=p.raceStart
  if e.profile~='C' or want==nil or want=='standing' then return false end
- local why=frame.online and 'en ligne' or frame.replay and 'rediffusion' or frame.length<=0 and 'circuit inconnu' or frame.length>K.formationMaxLength and 'circuit trop long'
+ local why=frame.online and 'en ligne' or frame.replay and 'rediffusion' or frame.length<=0 and 'circuit inconnu' or frame.length>(p.sport=='LeMans' and 16000 or K.formationMaxLength) and 'circuit trop long'
   or t.red and 'drapeau rouge' or t.neutral and 'neutralisation' or nil
  if why then
   f.refused=f.refused+1

@@ -97,6 +97,13 @@ function M.summary(e)
  -- Relecture 1.62 (S11) : compteurs des règles par session (1.62), écrits seulement s'il y en a eu.
  local r162v={c('passFree'),c('lapEndHold'),c('qualiRedo'),c('qualiGap'),c('trackDayOut'),c('trackDayCool'),c('formationStrung'),c('blueIgnored')}
  local r162=0; for k=1,#r162v do r162=r162+r162v[k] end
+
+ -- 2.2.0 (relecture du 21 déc.) : corrections multi-classe (grand écart), IA lente doublée, voitures en première et
+ -- vibreurs appris, comptés mais jamais écrits : illisibles dans les journaux de course.
+ local r220=''
+ if c('classFree')+c('classFreeCorner')+c('classPass')>0 then r220=string.format(' | grand ecart de classe : priorites %d, virages liberes %.1f s, attaques par la ligne de classe %d',c('classFree'),c('classFreeCorner'),c('classPass')) end
+ if c('slowCarPass')>0 then r220=r220..string.format(' | IA lentes doublees sans jaune : %d',c('slowCarPass')) end
+ if c('crawling')+c('roughLearned')+c('roughLifts')>0 then r220=r220..string.format(' | IA en premiere %d, vibreurs appris %d, levers sur vibreur %d',c('crawling'),c('roughLearned'),c('roughLifts')) end
  -- Beta 1.61 (tranche C, réglage classNuance) : écrit seulement s'il y en a eu.
  local c161w,c161t,c161u,c161c,c161h=c('blueBrakeWait'),c('blueTruce'),c('unlap'),c('classWait'),c('classHold')
  local rRoom,rShort,rSusp,rFirst,rZone,rFlag,rStart=c('refRoom'),c('refShort'),c('refSusp'),c('refFirst'),c('refZone'),c('refFlag'),c('refStart')
@@ -174,6 +181,7 @@ function M.summary(e)
   ..(pushN>0 and string.format(' | attaques poussees %d',pushN) or '')
   ..((diveN>0 or slowN>0) and string.format(' | attaques au freinage %d, voiture lente devant %d',diveN,slowN) or '')
   ..(cFloor>0 and string.format(' | plancher de prudence en virage %.1f s (cumul des IA)',cFloor) or '')
+  ..r220
   -- 2.0.6 (passe 34) : meilleur tour vraiment roulé du plateau dans cette session (src/engine.lua bestLaps), dès qu'il existe.
   ..(e.bestLap and e.bestLap.field>0 and string.format(' | meilleur tour reel : %s, %s',e.bestLap.fieldText,e.bestLap.fieldName) or '')
   ..(r162>0 and string.format(' | regles des sessions : attaquant libre %.1f s, fin de tour gardee %d, tours refaits %d, ecart de sortie %d, chauffes en journee circuit %d, refroidissements en journee circuit %d, file de formation etiree %d, penalites drapeaux bleus %d',r162v[1],r162v[2],r162v[3],r162v[4],r162v[5],r162v[6],r162v[7],r162v[8]) or '')
@@ -197,7 +205,9 @@ local wxs=e.wx and e.wx.live and e.run and e.run.weatherLive and e.wx.stats or n
  local pits,strat=e.pits or {},e.strategy or {}
  local held=0; if e.weather and e.weather.endHeld then for _ in pairs(e.weather.endHeld) do held=held+1 end end
  kept=M.since(e,'kept',kept); held=M.since(e,'held',held)
- local extraN,extraT=M.since(e,'extraN',pits.extraCount or 0),M.since(e,'extraT',pits.extraTotal or 0)
+ -- Round the cumulative duration before subtraction. Reports on Windows
+ -- and Linux then agree and the minute totals still add up to the race.
+ local extraN,extraT=M.since(e,'extraN',pits.extraCount or 0),M.since(e,'extraT',math.floor((pits.extraTotal or 0)+0.5))
  local stuckN,repairN=M.since(e,'stuck',strat.stuckCount or 0),M.since(e,'repair',e.damagePit and e.damagePit.lossCalls or 0)
  if pcN+ybN+kept+mdN+extraN+stuckN+repairN+held>0 then
   minute=minute..string.format(' | nouveautes : depassements rendus avant une courbe %d, cessions levees en virage %.0f s, cotes tenus %d, coequipiers %d, defenses entre coequipiers evitees %d, arrets allonges %d (%.0f s), undercuts d IA bloquees %d, arrets de reparation %d, pneus secs gardes en fin de course %d',

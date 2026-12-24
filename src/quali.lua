@@ -263,14 +263,17 @@ function M.update(t,e,frame,now,dt)
    U.log(e.log,now,'INFO',string.format('tour de rentree: %s (niveau -%.0f %%)',name(a),K.qualiOutLevel*100),i)
   elseif not inNow then c.inLogged=false end
   if il>0 and a.control and not a.player then cmd.levelScale=(cmd.levelScale or 1)*(1-il*(1-relax)) end
-  t.push[i]=t.active and a.valid and not a.pit and not a.finished and not a.safetyCar and not c.out and not c.cool and not inLap
+  local run=profile=='P' and p.realisticPace and p.qualiRuns and a.control and not a.player and e.runs and e.runs.cars[i]
+  local working=run and run.phase~='' and (run.program=='long' or run.program=='setup' or run.program=='fuel')
+  local clean=t.active and a.valid and not a.pit and not a.finished and not a.safetyCar and not c.out and not c.cool and not inLap
    and not s.abnormal and a.kmh>=K.qualiCoolMinKmh or false
+  t.push[i]=clean and not working
   c.wasPush=t.push[i]
   -- Beta 1.52 : raison d'une voiture pas lancée (journal des cessions et de l'avis au joueur).
   c.why=t.push[i] and '' or a.pit and 'stands' or c.out and 'tour de sortie' or c.cool and 'refroidissement' or inLap and 'tour de rentree'
-   or s.abnormal and 'endommagee' or a.kmh<K.qualiCoolMinKmh and 'trop lente' or ''
-  -- Beta 1.52 : IA pas lancée pendant les tours lancés : allure habituelle pas apprise (src/director.lua).
-  s.qualiNoLearn=t.active and not t.push[i] and not a.player
+   or s.abnormal and 'endommagee' or a.kmh<K.qualiCoolMinKmh and 'trop lente' or working and 'programme d essais' or ''
+
+  s.qualiNoLearn=t.active and not clean and not a.player
  end
  for i=frame.count+1,K.maxCars do t.push[i]=false end
  if not t.active then return end

@@ -121,7 +121,7 @@ function M.fromContentManager(d,frame,p,levels)
   local base=a and a.control and not a.player and not a.safetyCar and (levels and levels[a.index] or a.baseLevel or a.aiLevel)
   if U.finite(base) and M.key(M.nameOf(a)) then
    local e=M.manual(d,M.nameOf(a),p)
-   if e then local before=e.lv; e.lv=U.clamp(base*100/K.levelLift,bounds.lv[1],bounds.lv[2]); if e.lv~=before then d.dirty=true; d.stamp=d.stamp+1 end; n=n+1 end
+   if e then local before=e.lv; e.lv=U.clamp(base*100/C.levelFactor(p),bounds.lv[1],bounds.lv[2]); if e.lv~=before then d.dirty=true; d.stamp=d.stamp+1 end; n=n+1 end
   end
  end
  return n

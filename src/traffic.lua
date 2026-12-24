@@ -129,7 +129,7 @@ function M.exits(t,frame,p,g,profile,now,commands,log,flooded)
   x.session=frame.session; x.draws=x.draws+1; x.count=0; x.kept=0; x.at=now; x.mode=''; x.flooded=false; x.reported=true
   x.checked=0; x.trouble=0; x.maxSlip=0; x.checkReported=true
   for i=1,K.maxCars do x.releaseAt[i]=-math.huge; x.place[i]=-1; x.checkAt[i]=-math.huge; x.id[i]=''; x.exited[i]=false end
-  x.planned=false
+  x.planned=false; x.late=nil
  end
  -- Préparée une fois les IA chargées (aucune à la toute première image de certaines sessions), après
  -- K.spreadPlanDelay s de session ; jamais après K.pitExitWindow s.
@@ -138,6 +138,13 @@ function M.exits(t,frame,p,g,profile,now,commands,log,flooded)
   for i=1,frame.count do local a=frame.cars[i]; if a.valid and a.control and not a.player then ai=ai+1 end end
   if frame.time>=K.pitExitWindow then x.planned=true
   elseif ai>0 and frame.time>=K.spreadPlanDelay then x.planned=true; plan(x,frame,p,g,profile,now,log,flooded) end
+ end
+ -- 2.2.0 (relecture du 22 déc.) : plan fait à K.spreadPlanDelay s, sans les voitures qu'AC n'avait pas encore replacées
+ -- (tours de la séance d'avant) : elles sortaient toutes ensemble. Refait une fois quand toutes sont à leur stand.
+ if x.planned and x.late~=false and frame.time<K.sessionSettle then
+  local out=false
+  for i=1,frame.count do local a=frame.cars[i]; if a.valid and a.control and not a.player and not a.safetyCar and not a.pit and not a.inPitBox and (a.lap or 0)>0 then out=true; break end end
+  if out then x.late=true elseif x.late then x.late=false; plan(x,frame,p,g,profile,now,log,flooded) else x.late=false end
  end
  x.time=frame.time
  local pending=0

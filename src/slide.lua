@@ -11,7 +11,11 @@
 local U=require('src/util')
 local K=require('src/config').K
 local M={}
-local function car() return {prev=0,rate=0,untilT=-math.huge,startAt=-math.huge,startDeg=0,startRate=0,startKmh=0,peak=0,at02=nil,at05=nil,reported=true} end
+-- 2.2.0 (le pilote, 23 décembre : « beaucoup de tête-à-queue, ça fait beaucoup d'incidents ») : dix courses, 84 glissades : 88 % rattrapées ;
+-- 7 des 10 tête-à-queue suivent une touchette, de 0,7 à 2 s après (16 % de ratées après un contact, 7 % sans). (1) Voiture touchée depuis
+-- moins de K.slideHitTime s : aide dès K.slideHitDeg et K.slideHitRate, adhérence K.slideHitGrip fois. (2) Aide commencée : tenue jusqu'à
+-- K.slideKeepKmh (elle était coupée en pleine glissade sous K.slideMinKmh). Sans contact : rien ne change.
+local function car() return {grip=nil,offAt=-math.huge,prev=0,rate=0,untilT=-math.huge,startAt=-math.huge,startDeg=0,startRate=0,startKmh=0,peak=0,at02=nil,at05=nil,reported=true} end
 function M.new()
  local t={cars={},count=0,total=0}
  for i=1,K.maxCars do t.cars[i]=car() end
@@ -22,25 +26,34 @@ function M.reset(t)
  t.count=0
 end
 function M.rebase(t,amount)
- for i=1,K.maxCars do local c=t.cars[i]; c.untilT=c.untilT-amount; c.startAt=c.startAt-amount end
+ for i=1,K.maxCars do local c=t.cars[i]; c.untilT=c.untilT-amount; c.startAt=c.startAt-amount; c.offAt=c.offAt-amount end
 end
 -- Facteur d'adhérence demandé à l'instant now (1 : rien).
 function M.factor(c,now)
- if now<c.untilT then return K.slideGrip end
+ local top=c.grip or K.slideGrip
+ if now<c.untilT then return top end
  local x=(now-c.untilT)/K.slideFade
- if x<1 then return 1+(K.slideGrip-1)*(1-x) end
+ if x<1 then return 1+(top-1)*(1-x) end
  return 1
 end
-function M.step(t,frame,commands,now,dt,enabled,log)
+-- contacts : instant du dernier contact de chaque voiture (e.lastContactAt), facultatif.
+function M.step(t,frame,commands,now,dt,enabled,log,contacts)
  for i=1,frame.count do
   local a,cmd,c=frame.cars[i],commands[i],t.cars[i]
   local slip=U.number(a.slip,0,180,0)
   local raw=dt and dt>0 and (slip-c.prev)/dt or 0
   c.rate=a.teleport and 0 or U.ema(c.rate,raw,dt or 0,K.slideRateTau)
   c.prev=slip
+  -- 2.2.0 (nuit du 23 au 24 décembre : sept courses à Monza, la plupart des tête-à-queue d'IA seules 0,5 à 1 s après leur retour en piste, vers
+  -- 100 km/h : dehors, l'IA est rendue à AC, l'aide coupée ; au retour elle ne se déclenchait qu'à 20 ou 40 degrés) : pendant K.slideBackTime s
+  -- après une sortie, adhérence K.slideBackGrip d'emblée (rendue en K.slideBackFade s) et mêmes seuils qu'après une touchette.
+  if a.offtrack then c.offAt=now end
+  local since=now-c.offAt; local back=since>=0 and since<=K.slideBackTime
   local ok=enabled and a.valid and a.control and not a.player and not a.pit and not a.teleport and not a.safetyCar and not a.finished
-   and (a.kmh or 0)>=K.slideMinKmh and slip<K.slideSpinDeg
-  if ok and slip>=K.slideOnDeg and c.rate>=K.slideRate then
+   and (a.kmh or 0)>=((back or now<c.untilT) and K.slideKeepKmh or K.slideMinKmh) and slip<K.slideSpinDeg
+  local at=contacts and contacts[i]; local hit=back or at~=nil and now>=at and now-at<=K.slideHitTime
+  if ok and slip>=(hit and K.slideHitDeg or K.slideOnDeg) and c.rate>=(hit and K.slideHitRate or K.slideRate) then
+   if hit then c.grip=K.slideHitGrip elseif now>=c.untilT then c.grip=nil end
    if now>=c.untilT then
     t.count=t.count+1; t.total=t.total+1
     c.startAt=now; c.startDeg=slip; c.startRate=c.rate; c.startKmh=a.kmh or 0; c.peak=slip; c.at02=nil; c.at05=nil; c.reported=false
@@ -61,6 +74,7 @@ function M.step(t,frame,commands,now,dt,enabled,log)
    end
   end
   cmd.slideGrip=ok and M.factor(c,now) or 1
+  if ok and back and not a.offtrack then cmd.slideGrip=math.max(cmd.slideGrip,1+(K.slideBackGrip-1)*math.min(1,(K.slideBackTime-since)/K.slideBackFade)) end
  end
 end
 return M

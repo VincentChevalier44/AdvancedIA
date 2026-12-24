@@ -1,5 +1,6 @@
 local U=require('src/util')
-local M={version=3,release='Beta 2.1.0',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
+local Sport=require('src/regulations')
+local M={version=3,release='Beta 2.2.0',profiles={'J','P','Q','C','H'},schema={},sections={'general','yield','blue','flash','overtake','lateral','human','start','accidents','rules','endurance','weather','traffic','globals','lights','strategy','sanctions'}}
 local sectionKeys={}
 for _,group in ipairs(M.sections) do sectionKeys[group]='section_'..group end
 M.globalRuntimeKeys={'overrideAwareness','useGripBoost','useBrakeAssist','useSlideAssist','gripPerLevelPct','occLatMin','occLatMax','occMargin','occSpeedGain','seed','levelMode','debugLog'}
@@ -26,8 +27,11 @@ local presetValues={
  -- de départ variées. Journée circuit : pas d'arrêt pour dégâts (sans effet en profil J) ni de nuance des classes
  -- (onglet Drapeaux bleus sans objet hors course). Jamais imposés : mémoire des circuits, départ lancé ou formation, vos contacts.
  -- Journée circuit (règles du pilote) : tour de chauffe progressif après la sortie des stands (outLapEnabled).
- Nordschleife={aiTurnSignals=true,multiClass=true,outLapEnabled=true,fineInputs=true,dynamicPersona=true,wearPace=true,rearAwareness=true,weatherLive=true},Qualifications={aiTurnSignals=true,multiClass=true,fineInputs=true,dynamicPersona=true,wearPace=true,rearAwareness=true,weatherLive=true,damagePit=true,qualiRuns=true},
- Course={aiTurnSignals=true,multiClass=true,overtakeSide='auto',passAid=true,rearAwareness=true,sanContact=true,startRealism=true,dynamicPersona=true,fineInputs=true,wearPace=true,strategySmart=true,weatherLive=true,damagePit=true,strategyStartVariety=true},
+ -- 2.2.0 (décisions du pilote du 24 décembre, questionnaire) : Qualifications : format officiel du règlement choisi (qualiFormat), sans effet avec les
+ -- règles de base. Course réaliste et Endurance en course : lignes alternatives (altLines ; à Monza, cinq courses : 28 dépassements contre 23, pas plus de
+ -- contacts). Rythme réaliste : jamais allumé par un préréglage (LOCK_REALISTIC_PACE_OFF_220A).
+ Nordschleife={aiTurnSignals=true,multiClass=true,outLapEnabled=true,fineInputs=true,dynamicPersona=true,wearPace=true,rearAwareness=true,weatherLive=true},Qualifications={aiTurnSignals=true,multiClass=true,fineInputs=true,dynamicPersona=true,wearPace=true,rearAwareness=true,weatherLive=true,damagePit=true,qualiRuns=true,qualiFormat=true},
+ Course={aiTurnSignals=true,multiClass=true,overtakeSide='auto',passAid=true,rearAwareness=true,sanContact=true,startRealism=true,dynamicPersona=true,fineInputs=true,wearPace=true,strategySmart=true,weatherLive=true,damagePit=true,strategyStartVariety=true,altLines=true},
  -- Beta 1.59 : Journée circuit : appels de phares plus rares et moins insistants (valeurs de la course).
  -- Relecture d'ensemble 1.62 : biais de ligne coupé, sans effet quand le plus lent garde sa ligne.
  -- Beta 1.62 (décision 1 du pilote) : journée circuit hors Nordschleife : le plus lent garde sa ligne (yieldSide='line').
@@ -42,7 +46,8 @@ local legacySections={
 local legacyGroups={general=true,yield=true,blue=true,flash=true,overtake=true,lateral=true,human=true,start=true,endurance=true,weather=true,traffic=true,globals=true}
 local legacyCandidates={J={'Nordschleife','Endurance'},P={'Essais'},Q={'Qualifications'},C={'Course','Endurance'}}
 -- Règles de course : valeurs par catégorie, appliquées ensemble aux profils Essais, Qualifications et Course.
-M.ruleCategories={'base','F1','F1_2026','GT','Endurance','F1_1950','F1_1993','F1_2007','F1_2010','F1_2027'}
+M.ruleCategories=Sport.list
+M.ruleFamilies=Sport.families
 M.ruleProfiles={'P','Q','C'}
 -- Valeurs tirées des règlements (F1 2025 et 2026, WEC 2026, GT World Challenge 2026) : double jaune au temps de secteur
 -- +15 % (F1, défaut de toutes les catégories) ; FCY réelle à 80 km/h fixes, rendue par un delta +150 % (du même ordre
@@ -55,7 +60,7 @@ M.ruleProfiles={'P','Q','C'}
 -- libre au fil de la course (fin de relais, réservoir), pneus neufs et réparations à chaque arrêt (Beta 1.20). Voiture de
 -- sécurité en escalade : VSC, FCY ou zone jaune d'abord, voiture de sécurité si l'incident s'aggrave, comme le fait la
 -- direction de course ; activée par défaut en course avec tous les jeux de règles (Beta 1.19).
-M.rulePresets={
+local legacyRules24={
  base={},
  F1={neutralization='vsc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitCompoundChange=true,redFlagWork=true,pitFuel='plan',redRestart='standing'},
  F1_2026={neutralization='vsc',mandatoryStops=1,pitWindowOpenPct=20,pitWindowClosePct=95,pitCompoundChange=true,redFlagWork=true,overtakeMode=true,rulesDrsLaps=0,pitFuel='plan',redRestart='standing'},
@@ -85,7 +90,17 @@ M.rulePresets={
 -- Relecture du 14 déc. 2026 (constat majeur) : époques F1 sans arrêt obligatoire (1950-1992, 1993-2006) : la règle de
 -- la distance (M.distanceDefault, un arrêt au-delà de K.sprintMaxKm) ne leur en impose jamais ; l'interrupteur du
 -- pilote garde la main (mandatoryManual). Reconnues sans les interrupteurs, comme dans l'onglet.
-M.ruleNoDistanceStop={F1_1950=true,F1_1993=true}
+M.rulePresets=Sport.presets
+-- 2.2.0 (correction de la version de Codex) : seuls les règlements F1 (apport FIA : arrêt et deux gommes selon la saison,
+-- jamais selon la distance) échappent à la règle de la distance ; GT, Endurance, base et règles personnalisées gardent
+-- le comportement de la 2.1.0 (LOCK_MANDATORY_DEFAULT_BY_DISTANCE_203).
+M.ruleNoDistanceStop={}
+for id,info in pairs(Sport.info) do if info.series=='F1' then M.ruleNoDistanceStop[id]=true end end
+-- Décision du pilote du 21 déc. (soir), règles alignées sur les textes : WEC, Le Mans et Coupe du monde GT n'imposent aucun
+-- arrêt ; GT Endurance en impose deux en trois heures (src/regulations.lua). GT Sprint et base gardent la distance.
+for _,id in ipairs({'Endurance','LeMans','Macau','GT_Endurance'}) do M.ruleNoDistanceStop[id]=true end
+-- 2.2.0 : jeux de la 2.1.0 enregistrés sans identifiant : exemptions de l'arrêt selon la distance de la 2.1.0.
+local noDistance210={F1_1950=true,F1_1993=true,Endurance=true}
 M.recommended={J='Nordschleife',P='Essais',Q='Qualifications',C='Course'}
 -- Réglages qui comptent quelque chose (réactions, voitures, arrêts) : valeurs entières.
 M.integerKeys={flashMaxReactors=true,redFlagCars=true,mandatoryStops=true,penaltySeconds=true,penaltyDisqualify=true,rulesDrsLaps=true,sanTrackWarnings=true,sanServeLaps=true,finalLaps=true,sanEscalationStep=true,sanEscalationMax=true}
@@ -116,7 +131,7 @@ M.sanctionRaceKeys={sanTrackWarnings=true,sanCutPenalty=true,sanCutSeconds=true,
 M.sanctionPracticeKeys={sanPlayerSession=true}
 -- Interrupteurs des sanctions : tous coupés quand la section est décochée.
 M.sanctionSwitches={'sanTrackLimits','sanCutPenalty','sanJumpStart','sanPitSpeed','sanPitExit','sanWrongWay','sanUnservedTime','sanGiveBack','sanMessages','sanPlayerTrackLimits','sanEscalation','sanReport'}
-function M.hidden(profile,key) return M.solo(profile) and (M.penaltyKeys[key] or M.sanctionKeys[key]) or profile~='C' and (M.raceKeys[key] or M.sanctionRaceKeys[key] or M.raceOnlyKeys[key]) or (profile=='P' or profile=='Q' or profile=='H') and M.overlayKeys[key] or (profile=='C' or profile=='H') and M.spawnKeys[key] or key=='floodRangeKm' and profile~='J' or key=='qualiTraffic' and profile~='P' and profile~='Q' or key=='qualiRuns' and profile~='P' and profile~='Q' or key=='qualiCoolLaps' and profile~='Q' or profile=='C' and M.sanctionPracticeKeys[key] or key=='damagePit' and M.solo(profile) or false end
+function M.hidden(profile,key) return M.solo(profile) and (M.penaltyKeys[key] or M.sanctionKeys[key]) or profile~='C' and (M.raceKeys[key] or M.sanctionRaceKeys[key] or M.raceOnlyKeys[key]) or (profile=='P' or profile=='Q' or profile=='H') and M.overlayKeys[key] or (profile=='C' or profile=='H') and M.spawnKeys[key] or key=='floodRangeKm' and profile~='J' or key=='qualiTraffic' and profile~='P' and profile~='Q' or key=='qualiRuns' and profile~='P' and profile~='Q' or key=='qualiFormat' and profile~='Q' or key=='qualiCoolLaps' and profile~='Q' or profile=='C' and M.sanctionPracticeKeys[key] or key=='damagePit' and M.solo(profile) or false end
 -- Préférences du pilote (panneau, messages, drapeau du HUD, DRS) : conservées au chargement d'un préréglage intégré.
 M.preferenceKeys={'flagPanel','yellowHud','yellowMessage','pitMessage','drsAssist','drsBeepVolume','deltaBeeps'}
 -- Clés ajoutées depuis la 1.3.0 (préréglages personnels antérieurs et préréglages intégrés 1.2.0).
@@ -133,6 +148,29 @@ local function n(g,k,l,a,b,j,q,c) add(g,k,l,a,b,j,q,c) end
 local function b(g,k,l,j,q,c) add(g,k,l,nil,nil,j,q,c) end
 local function e(g,k,l,j,q,c,opts) add(g,k,l,nil,nil,j,q,c,opts) end
 n('general','levelPct','Niveau (%)',40,110,95,100,100)
+newKeys.realisticPace=true
+b('general','realisticPace','Rythme réaliste, sans bonus automatique',false,false,false)
+-- These tiers affect only the pace of the selected session. Human error,
+-- risk appetite, individual overrides and sporting rules are independent.
+M.difficulty={C={{97,4},{102,2},{105,2}},Q={{97,4},{102,2},{105,2}},P={{94,5},{99,4},{102,3}}}
+function M.difficultyIndex(profile,p)
+ local tiers=M.difficulty[profile]
+ if tiers and p.section_general and p.realisticPace then
+  for i,t in ipairs(tiers) do if p.levelPct==t[1] and p.paceSpreadPct==t[2] then return i end end
+ end
+ return 0
+end
+function M.setDifficulty(profile,p,g,index)
+ local tier=M.difficulty[profile] and M.difficulty[profile][index]
+ if not tier then return false end
+ p.levelPct,p.paceSpreadPct=tier[1],tier[2]
+ p.section_general,p.realisticPace,p.configured=true,true,true
+ for _,k in ipairs({'levelPct','paceSpreadPct','section_general','realisticPace'}) do M.retouch(g,profile,k) end
+ return true
+end
+function M.levelFactor(p)
+ return p and p.realisticPace and 1 or M.K.levelLift
+end
 n('general','aggressionPct','Agressivité (%)',0,105,55,45,80)
 n('general','caution','Prudence',0.5,8,1.6,2.2,1.2)
 n('general','brakeZonePct','Zone de freinage émulée (%)',50,150,100,100,100)
@@ -153,6 +191,8 @@ newKeys.open=nil
 b('yield','yieldEnabled','Cession ordinaire',true,true,false)
 -- Beta 1.64 (décision du pilote du 14 novembre) : clignotants des IA (src/signals.lua).
 newKeys.open=true
+-- 2.2.0 (décision du pilote du 22 décembre) : allumé par défaut seulement si les courses en jeu, avec et sans, le prouvent.
+b('lateral','altLines','Lignes alternatives',false,false,false)
 b('lateral','aiTurnSignals','Clignotants des IA',true,true,true)
 newKeys.open=nil
 -- Beta 1.62 (décision 1 du pilote, pour R1) : « line » : le plus lent garde sa ligne et lève le pied, le plus rapide se décale.
@@ -176,6 +216,10 @@ M.schema[#M.schema].defaults.P=false
 -- Beta 1.59 (décision du pilote) : vrais passages en piste des IA en essais et qualifications (src/runs.lua), coupé.
 newKeys.open=true
 b('yield','qualiRuns','Essais et qualifications : vrais passages en piste des IA',false,false,false)
+-- 2.2.0: the official qualifying format of the chosen rule set (Q1/Q2/Q3, SQ, Hyperpole, SRO) runs only when the
+-- player asks for it (owner's decisions of 21 Dec 2026), never because a rule set or a preset was picked.
+newKeys.qualiFormat=true
+b('yield','qualiFormat','Qualifications : format officiel du règlement (Q1/Q2/Q3, SQ, Hyperpole, SRO)',false,false,false)
 newKeys.open=nil
 b('yield','pressureEnabled','Réaction à la pression',true,true,false)
 n('yield','pressureGap','Distance de pression (m)',5,30,15,15,15)
@@ -314,7 +358,7 @@ n('rules','redFlagHold','Drapeau rouge : interruption minimale (s)',20,600,60,60
 b('rules','redFlagWork','Drapeau rouge : pneus changés aux stands (arrêt compté)',false,false,false)
 e('rules','redRestart','Relance après drapeau rouge','rolling','rolling','rolling',{'rolling','standing'})
 n('rules','mandatoryStops','Arrêt obligatoire en course',0,1,0,0,0)
-n('rules','pitWindowOpenPct','Ouverture de la fenêtre (% de course)',5,95,25,25,25)
+n('rules','pitWindowOpenPct','Ouverture de la fenêtre (% de course)',0,95,25,25,25)
 n('rules','pitWindowClosePct','Fermeture de la fenêtre (% de course)',5,100,75,75,75)
 b('rules','pitTyres','Pneus neufs à chaque arrêt (règles d’arrêt actives)',true,true,true)
 b('rules','pitRepair','Réparations à chaque arrêt en course (carrosserie, suspensions, moteur)',true,true,true)
@@ -441,7 +485,7 @@ n('traffic','trafficVariation','Variation des espacements (%)',0,50,45,45,45)
 n('traffic','trafficMaxReduction','Réduction maximale de vitesse (%)',2,20,14,14,14)
 M.globalDefaults={schemaVersion=1,enabled=true,autoProfile=true,manualProfile='J',offsetSign=0,sideSign=0,
  overrideAwareness=false,levelMode='auto',useGripBoost=false,gripPerLevelPct=0.004,useBrakeAssist=true,useSlideAssist=true,
- flashField='',occLatMin=0.3,occLatMax=5.5,occMargin=6,occSpeedGain=0.8,seed=19731019,debugLog=false,loadedPreset='',builtinMarks='',presetBySession=true,presetsUsed=false,dataRevision=0,safetyCarModel='ferrari_458_s3',safetyCarPicked=false,journal=true,panelOpacity=86,panelShow='info',overlayX=-1,overlayY=-1,overlayScale=0.85,overlayLocked=true,overlayBackground='solid',overlayContent=100,overlayClickThrough=true,overlayHideReplay=true,overlayHidePits=false,trackLights=true,overlayEnabled=true,overlaySession=true,overlayExplain=true,overlayRecap=true,overlayNativeBox=true,overlayMessages=true,overlayBlockMessages=true,cspHideMessages=true,cspHideFlags=true,cspMessagesLost=false,floodBackup='',panelInfoTime=0,windowCompacted=false,language='en',updateCheck=true}
+ flashField='',occLatMin=0.3,occLatMax=5.5,occMargin=6,occSpeedGain=0.8,seed=19731019,debugLog=false,loadedPreset='',builtinMarks='',presetBySession=true,presetsUsed=false,dataRevision=0,safetyCarModel='ferrari_458_s3',safetyCarPicked=false,journal=true,panelOpacity=86,panelShow='info',overlayX=-1,overlayY=-1,overlayScale=0.85,overlayLocked=true,overlayBackground='solid',overlayContent=100,overlayClickThrough=true,overlayHideReplay=true,overlayHidePits=false,trackLights=true,overlayEnabled=true,overlaySession=true,overlayExplain=true,overlayRecap=true,overlayNativeBox=true,overlayMessages=true,overlayBlockMessages=true,cspHideMessages=true,cspHideFlags=true,cspMessagesLost=false,floodBackup='',floodWritten='',panelInfoTime=0,windowCompacted=false,language='en',updateCheck=true}
 M.globalBounds={panelOpacity={0,100},panelInfoTime={0,60},overlayX={-1,16000},overlayY={-1,16000},overlayScale={0.5,2.5},overlayContent={30,100},dataRevision={0,1000},offsetSign={-1,1},sideSign={-1,1},gripPerLevelPct={0,0.01},occLatMin={0.1,1},occLatMax={2,8},occMargin={2,15},occSpeedGain={0,2},seed={0,2147483647}}
 M.globalChoices={language={'en','fr'},panelShow={'info','always'},overlayBackground={'solid','ghost','transparent'},manualProfile={'J','P','Q','C','H'},levelMode={'auto','native','grip','none'},flashField={'','highBeams','headlightsActive','lowBeams','flashingLightsActive'}}
 -- Constantes physiques et temporisations : unique source des valeurs de comportement.
@@ -564,7 +608,7 @@ for key,value in pairs(traffic141) do assert(M.K[key]==nil,key); M.K[key]=value 
 local k150={radarStraightTTC=0.6,radarStraightObstacleKmh=60,radarLaneWidth=8,scHoldTime=600,scHoldStop=2,scHoldPeriod=1,scLeaveMax=40,scExitLogPeriod=5,scLaneMax=45,
  scExitLead=20,scCallMaxWait=90,scEscapeMax=2,scHideAhead=800,scHideBehind=300,scHideMax=60,scLeaderMinSpeed=10,pitHintLatchSlack=200,
  -- Place rendue par une IA après un dépassement interdit sous neutralisation ou au tour de relance : attente maximale (s).
- aiGiveBackMax=30}
+ aiGiveBackMax=16}
 for key,value in pairs(k150) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.51 (demande du pilote, qualifications) : tours lancés en essais et qualifications (src/quali.lua).
 -- Tour de sortie : de la sortie de la voie des stands au passage de la ligne ; ligne passée moins de qualiOutGrace s
@@ -671,7 +715,7 @@ for key,value in pairs(k158) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- stands connue. Plan d'arrêt de SpotterEnginer (contrat v1, clé publiée par lui) : relu toutes les sePlanPeriod s, figé
 -- après sePlanStale s du temps du moteur sans horodatage nouveau, texte de sePlanBytes octets au plus.
 local k159={companionManualVersions={['1.1.0']=true,['1.1.1']=true},pitHintShow=10,
- sePlanKey='SpotterEnginer.pitplan',sePlanPeriod=1,sePlanStale=6,sePlanBytes=160,sePlanLapMax=1000,
+ sePlanKey='SpotterEnginer.pitplan',sePlanPeriod=1,sePlanStale=6,sePlanBytes=160,stopEarliest=0.2,tyreRuleMinLaps=5,slowMoverRoom=2.5,monacoSecondStop=0.56,measureKey='WHK_AutoDiag.status',measureAckKey='AdvancedIA.measure',measurePeriod=1,measureStale=6,measureBytes=160,sePlanLapMax=1000,
  -- Drapeaux jaunes (course de 10 tours du 10 novembre : 28 incidents, 13 annonces) : tête-à-queue compté seulement avec
  -- une perte de vitesse (K.contactDrop km/h) ou presque arrêté ; voiture arrêtée hors piste à plus de offClearLat m de la
  -- trajectoire depuis offClearTime s : dégagée ; point difficile (hotspotCount incidents à moins de hotspotMeters m en
@@ -802,7 +846,7 @@ for _,key in ipairs({'passIgnoreUntil','yieldIgnoreUntil'}) do M.timerFields[#M.
 M.acDrawnMessages={'^CUT DETECTED','LAP WILL NOT COUNT','^PENALTY','SLOW DOWN FOR','SLOW DOWN TO','BEFORE THE END OF CURRENT LAP',
  'DRIVE ?%-?THROUGH','STOP ?& ?GO','STOP AND GO','JUMP ?%-?START','DISQUALIFIED'}
 function M.defaults(profile)
- local r={schemaVersion=M.version,classPatterns='',configured=false}
+ local r={schemaVersion=M.version,classPatterns='',sport='',configured=false}
  for _,s in ipairs(M.schema) do r[s.key]=s.defaults[profile] end
  for _,group in ipairs(M.sections) do r['section_'..group]=false end
  -- Hotlap : onglet Règles seul coché (règles de base) ; drapeaux, panneau et bip du DRS, aucune IA à piloter.
@@ -910,6 +954,7 @@ function M.validate(profile,input,out)
  for _,pair in ipairs({{'yieldHoldAfterMin','yieldHoldAfterMax'},{'reactMin','reactMax'},{'awMin','awMax'},{'lapseIntervalMin','lapseIntervalMax'},{'lapseDurMin','lapseDurMax'},{'lapseDropMin','lapseDropMax'},{'incidentStopMin','incidentStopMax'},{'pitWindowOpenPct','pitWindowClosePct'}}) do
   if out[pair[1]]>out[pair[2]] then out[pair[2]]=out[pair[1]]; errors=errors+1 end
  end
+ out.sport=Sport.info[input.sport] and input.sport or ''
  local _,valid=M.patterns(input.classPatterns); out.classPatterns=valid and input.classPatterns or ''
  if not valid then errors=errors+1 end
  for key in pairs(M.integerKeys) do out[key]=math.floor(out[key]+0.5) end
@@ -929,7 +974,7 @@ function M.validateGlobals(input,out)
   local v=input[k]; local valid=type(v)==type(d)
   if type(d)=='number' then valid=U.finite(v); local r=M.globalBounds[k]; if valid and r then valid=v>=r[1] and v<=r[2] end end
   if M.globalChoices[k] then valid=choice(v,M.globalChoices[k]) end
-  if k=='floodBackup' then valid=type(v)=='string' and #v<=M.K.floodBackupBytes and not v:find('%c') end
+  if k=='floodBackup' or k=='floodWritten' then valid=type(v)=='string' and #v<=M.K.floodBackupBytes and not v:find('%c') end
   if k=='loadedPreset' then valid=type(v)=='string' and #v<=M.K.presetNameBytes+M.K.loadedPresetPrefix and not v:find('%c') end
   if k=='builtinMarks' then valid=type(v)=='string' and #v<=M.K.builtinMarksBytes and v:match('^[%w=,]*$')~=nil end
   if k=='retouched' then valid=type(v)=='string' and #v<=M.K.retouchedBytes and v:match('^[%w_=,;]*$')~=nil end
@@ -967,21 +1012,49 @@ function M.any(p)
  for _,group in ipairs(M.sections) do if group~='globals' and group~='lights' and M.on(p,group) then return true end end
  return false
 end
--- Les valeurs sauvegardées restent intactes ; seules les sections cochées sont appliquées.
-function M.effective(profile,p,out)
- out=out or {}
+
+-- Resolve the section switches once per group. Live edits are reflected
+-- immediately, even when a profile is supplied by another local app.
+local effectiveGroups
+local function runtimeKeys()
+ local groups={size=#M.schema}
+ for _,name in ipairs(M.sections) do
+  local list={section=sectionKeys[name],defaults={}}
+  groups[#groups+1]=list; groups[name]=list
+ end
+ local live={}
  for _,s in ipairs(M.schema) do
   -- 2.0.6 t (passe 17, choix du pilote du 25 novembre) : début de session (M.spawnKeys, intertitre « Début de session »
   -- de l'onglet Général) appliqué aussi onglet Général décoché.
-  if p[s.sectionKey]==true or s.group=='general' and M.spawnKeys[s.key] then out[s.key]=p[s.key] else out[s.key]=s.defaults[profile] end
+  if s.group=='general' and M.spawnKeys[s.key] then live[#live+1]=s.key
+  else
+   local list=groups[s.group]; list[#list+1]=s.key; list.defaults[#list]=s.defaults
+  end
  end
- for _,group in ipairs(M.sections) do local key=sectionKeys[group]; out[key]=p[key]==true end
+ groups.live=live
+ return groups
+end
+-- Les valeurs sauvegardées restent intactes ; seules les sections cochées sont appliquées.
+function M.effective(profile,p,out)
+ out=out or {}
+ if not effectiveGroups or effectiveGroups.size~=#M.schema then effectiveGroups=runtimeKeys() end
+ local groups=effectiveGroups
+ for i=1,#groups do
+  local list=groups[i]; local on=p[list.section]==true
+  out[list.section]=on
+  if on then for j=1,#list do local k=list[j]; out[k]=p[k] end
+  else for j=1,#list do out[list[j]]=list.defaults[j][profile] end end
+ end
+ for j=1,#groups.live do local k=groups.live[j]; out[k]=p[k] end
+ -- Turning off level management must not silently enable physics assists.
+ out.realisticPace=p.realisticPace==true
+ out.sport=M.on(p,'rules') and not M.solo(profile) and p.sport or ''
  out.classPatterns=M.on(p,'endurance') and p.classPatterns or ''
  -- Beta 1.59 (décision du pilote) : onglet Général décoché = IA d'origine (niveau, agressivité, prudence, sans écart).
  -- 2.0.6 t (passe 17, choix du pilote du 25 novembre) : la répartition des IA et les sorties des stands étalées du début de
  -- session restent appliquées (avant : départ laissé au jeu, AI flood de CSP rendu).
  if not M.on(p,'general') then out.paceSpreadPct=0; out.aggrSpreadPct=0; out.cautSpreadPct=0; out.brakeZonePct=100 end
- if not M.on(p,'yield') then out.yieldEnabled=false; out.pressureEnabled=false; out.qualiTraffic=false; out.qualiCoolLaps=false end
+ if not M.on(p,'yield') then out.yieldEnabled=false; out.pressureEnabled=false; out.qualiTraffic=false; out.qualiCoolLaps=false; out.qualiRuns=false; out.qualiFormat=false end
  if not M.on(p,'blue') then out.blueFlagEnabled=false end
  if not M.on(p,'flash') then out.flashMode='never'; out.hornEnabled=false; out.aiFlashEnabled=false end
  if not M.on(p,'overtake') then out.overtakeEnabled=false; out.defenseEnabled=false; out.slipstreamEnabled=false end
@@ -1011,10 +1084,11 @@ function M.effective(profile,p,out)
  if not M.on(p,'sanctions') then for _,key in ipairs(M.sanctionSwitches) do out[key]=false end end
  -- Beta 1.60 : réglages des sections décochées coupés (départ : départ arrêté d'AC).
  if not M.on(p,'human') then out.fineInputs=false; out.dynamicPersona=false end
- if not M.on(p,'lateral') then out.rearAwareness=false; out.aiTurnSignals=false end
+ if not M.on(p,'lateral') then out.rearAwareness=false; out.aiTurnSignals=false; out.altLines=false end
  if not M.on(p,'overtake') then out.passAid=false end
  if not M.on(p,'weather') then out.wearPace=false end
  if not M.on(p,'strategy') then out.strategySmart=false end
+ if out.realisticPace then out.rainGripBoostPct=0; out.overtakeModeBoostPct=0 end
  if not M.on(p,'start') then out.raceStart='standing'; out.startStyle='normal' end
  return out
 end
@@ -1023,6 +1097,7 @@ function M.effectiveGlobals(g,p,out)
  if not M.on(p,'globals') then
   for _,key in ipairs(M.globalRuntimeKeys) do out[key]=M.globalDefaults[key] end
  end
+ if p.realisticPace then out.useGripBoost=false end
  return out
 end
 -- Relecture 1.62 (S9) : la défense n'agit qu'en course (profile connu : ignorée ailleurs).
@@ -1081,7 +1156,7 @@ function M.upgradeObstacles(p) if p.section_start==true and not p.section_accide
 -- _preset : vrai pour un préréglage personnel (src/presets.lua) ; plus lu depuis la Beta 1.52, gardé pour ses appels.
 -- Clés de règles apparues après les révisions qui jugent un jeu de règles : ignorées par ces révisions.
 local keys18={safetyCarEscalation=true}
-M.dataRevision=24
+M.dataRevision=26
 function M.migrateProfile(profile,p,from,_preset,out)
  out=out or {}
  if from<5 and equal(p.deltaTolerance,0.1) then p.deltaTolerance=M.defaults(profile).deltaTolerance; out[#out+1]=profile..':delta' end
@@ -1217,8 +1292,34 @@ function M.migrate(g,profiles,customs)
  if g.dataRevision<24 and M.K.signProvisional and (g.offsetSign~=0 or g.sideSign~=0) and not (g.offsetSign==M.K.signOffset and g.sideSign==M.K.signSide) then
   repaired=g.offsetSign..' / '..g.sideSign; g.offsetSign=M.K.signOffset; g.sideSign=M.K.signSide; g.signProvisional=true
  end
+ if g.dataRevision==25 then M.repairCodex25(g,profiles,upgraded) end
  g.dataRevision=M.dataRevision
  return upgraded,fresh,restored,provisional,repaired
+end
+
+-- Revision 25 only ever came from the unreleased Codex build of 20-21 Dec 2026 (owner's machine): its migration
+-- (upgradeWeekend) forced realistic pace, a 3 s yellow hold, the predictable slower class, the race start lane hold,
+-- higher preset levels and a rule-set id that switched Q1/Q2/Q3 on. Owner's decision of 21 Dec (questionnaire,
+-- « Réparation ciblée »): give back, once, every value still at what Codex forced and never retouched since.
+-- Saves from the published 2.1.0 (revision 24) skip this and keep everything.
+local codexLevel,codexSpread={P=99,Q=102,C=102},{P=4,Q=2,C=2}
+local plainLevel,plainSpread={P=97,Q=100,C=100},{P=6,Q=3,C=2}
+function M.repairCodex25(g,profiles,notes)
+ for _,profile in ipairs(M.ruleProfiles) do
+  local p=profiles[profile]
+  if p then
+   local touched=M.retouches(g,profile)
+   local done={}
+   if p.realisticPace==true and not touched.realisticPace then p.realisticPace=false; done[#done+1]='realisticPace' end
+   if p.yellowHold==3 and not touched.yellowHold then p.yellowHold=10; done[#done+1]='yellowHold' end
+   if p.predictableSlowClass==true and not touched.predictableSlowClass then p.predictableSlowClass=false; done[#done+1]='predictableSlowClass' end
+   if profile=='C' and p.startLaneHold==true and not touched.startLaneHold then p.startLaneHold=false; done[#done+1]='startLaneHold' end
+   if p.levelPct==codexLevel[profile] and not touched.levelPct then p.levelPct=plainLevel[profile]; done[#done+1]='levelPct' end
+   if p.paceSpreadPct==codexSpread[profile] and codexSpread[profile]~=plainSpread[profile] and not touched.paceSpreadPct then p.paceSpreadPct=plainSpread[profile]; done[#done+1]='paceSpreadPct' end
+   if (p.sport or '')~='' and not touched.sport then p.sport=''; done[#done+1]='sport' end
+   if #done>0 then notes[#notes+1]=profile..':reparation 2.2.0 ('..table.concat(done,',')..')' end
+  end
+ end
 end
 -- Règles d'une catégorie, appliquées ensemble aux profils Essais, Qualifications et Course : clés de l'onglet
 -- Règles de course (hors préférences du pilote) et réglages de double jaune propres à une catégorie (delta de zone,
@@ -1228,6 +1329,7 @@ local zoneRuleKeys={zoneDeltaPct=true,slowZoneKmh=true,yellowSpeedKmh=true}
 M.ruleSchema={}
 M.keptKeySet={classPatterns=true}; for _,key in ipairs(M.preferenceKeys) do M.keptKeySet[key]=true end
 for _,s in ipairs(M.schema) do if s.group=='rules' and not M.keptKeySet[s.key] or zoneRuleKeys[s.key] then M.ruleSchema[#M.ruleSchema+1]=s end end
+M.ruleSchema[#M.ruleSchema+1]={key='sport',defaults={P='',Q='',C='',J='',H=''}}
 M.ruleKeySet={}
 for _,s in ipairs(M.ruleSchema) do M.keptKeySet[s.key]=true; M.ruleKeySet[s.key]=true end
 -- Beta 1.29 (demande du pilote) : un préréglage intégré ou personnel règle tout son profil, règles de championnat
@@ -1236,6 +1338,7 @@ M.presetKeptKeySet={classPatterns=true}; for _,key in ipairs(M.preferenceKeys) d
 -- Beta 1.51 : tuile d'un préréglage intégré allumée sans comparer les règles de championnat (réglées pour le week-end,
 -- gardées par le préréglage de la session).
 M.presetMatchSkip={}; for key in pairs(M.presetKeptKeySet) do M.presetMatchSkip[key]=true end; for _,s in ipairs(M.ruleSchema) do M.presetMatchSkip[s.key]=true end
+M.presetMatchSkip.raceStart=true -- 2.2.0 (21 déc., soir) : le départ suit le règlement choisi (GT et endurance : lancé), le préréglage reste reconnu
 -- Réglage gardé par « Restaurer » et par un préréglage intégré : préférences du pilote, motifs de classes et règles de
 -- championnat choisies ; en journée circuit, qu'aucun jeu de règles ne règle, les règles reviennent aussi au défaut.
 function M.kept(profile,key) return M.keptKeySet[key] and (not M.solo(profile) or not M.ruleKeySet[key]) end
@@ -1249,7 +1352,10 @@ function M.restore(profile,p)
  M.validate(profile,p,p)
  return p
 end
-local function applyValues(category,profile,p) for _,s in ipairs(M.ruleSchema) do p[s.key]=ruleValue(M.rulePresets[category],s,profile) end end
+-- 2.2.0 (correction de la version de Codex) : un jeu de règles ne touche que les clés de règles, comme en 2.1.0 ;
+-- jamais la surcouche Endurance ou la nuance des classes du joueur. Le départ : M.applyRules (GT et endurance seulement).
+local function applyTable(values,profile,p) for _,s in ipairs(M.ruleSchema) do p[s.key]=ruleValue(values,s,profile) end end
+local function applyValues(category,profile,p) applyTable(M.rulePresets[category],profile,p) end
 -- Interrupteurs de l'onglet Règles de course (Beta 1.18) : arrêt obligatoire et voiture de sécurité, réglés ensemble pour
 -- les Essais, Qualifications et Course comme les jeux de règles ; un profil jamais réglé reçoit d'abord son préréglage
 -- recommandé. Beta 1.51 : arrêt obligatoire oui ou non (1 ou 0).
@@ -1267,13 +1373,23 @@ end
 function M.rulesLocked(profile,frame)
  return profile=='C' and frame~=nil and frame.started==true and frame.finished~=true
 end
+-- Départ de la course après un changement de règlement (from : quitté, to : choisi) ; jamais le choix du joueur
+-- (LOCK_RULE_SETS_210_VALUES_220A).
+local function startOfRules(p,from,to)
+ if to and to.rolling then p.raceStart='rolling'
+ elseif p.raceStart=='rolling' and from~=nil and from.rolling then p.raceStart='standing' end
+end
 function M.applyRules(category,profiles)
  if not M.rulePresets[category] then return false end
+ -- Départ du règlement (décision du pilote du 21 déc., soir) : GT et endurance partent lancés (WEC 11.2, SRO 38, Coupe du
+ -- monde GT 38.1) ; revenir à la F1 ou aux règles de base rend le départ arrêté qu'un tel règlement avait changé.
+ local to,from,course=Sport.info[category],Sport.info[profiles.C.sport or ''],profiles.C -- from : règlement quitté
  for _,profile in ipairs(M.ruleProfiles) do
   local p=profiles[profile]
   if not p.configured and not M.anySection(p) and M.recommended[profile] then M.preset(M.recommended[profile],profile,p) end
   applyValues(category,profile,p)
   p.section_rules=true; p.configured=true
+  if p==course then startOfRules(p,from,to) end
   M.validate(profile,p,p)
  end
  return true
@@ -1288,7 +1404,10 @@ function M.spreadRules(from,profiles)
  for _,profile in ipairs(M.ruleProfiles) do
   local p=profiles[profile]
   if profile~=from then
+   local before=p.sport or ''
    for _,s in ipairs(M.ruleSchema) do p[s.key]=source[s.key] end
+   -- 2.2.0 (relecture du 22 déc.) : règlement changé depuis un autre profil : le départ de la course suit aussi.
+   if profile=='C' and before~=(source.sport or '') then startOfRules(p,Sport.info[before],Sport.info[source.sport or '']) end
    M.validate(profile,p,p)
   end
  end
@@ -1331,6 +1450,13 @@ function M.isNordschleife(track,length)
  if name:find('nordschleife',1,true) then return true end
  return (name:find('nurburgring',1,true) or name:find('nuerburgring',1,true)) and (tonumber(length) or 0)>M.K.nordschleifeMinLength or false
 end
+function M.tourist(track,layout)
+ local t=(tostring(track or '')..' '..tostring(layout or '')):lower()
+ return (t:find('nord',1,true) or t:find('nurburgring',1,true) or t:find('nuerburgring',1,true))
+  and (t:find('tourist',1,true)~=nil or t:find('btg',1,true)~=nil or t:find('bridge_to_gantry',1,true)~=nil) or false
+end
+-- 2.2.0 (correction de la version de Codex) : préréglage Nordschleife pour toute disposition de la Nordschleife
+-- (Kunos nordschleife, endurance, endurance_cup, touristenfahrten...), comme en 2.1.0 ; la disposition n'y change rien.
 function M.trackDayPreset(track,length) return M.isNordschleife(track,length) and 'Nordschleife' or 'Circuit' end
 function M.sessionPreset(g,profile,track,length)
  if profile=='H' or not M.recommended[profile] then return nil end
@@ -1340,6 +1466,16 @@ function M.sessionPreset(g,profile,track,length)
  if builtinProfiles[mark] and builtinProfiles[mark][profile] then return mark end
  return M.recommended[profile]
 end
+
+-- 2.2.0 (correction de la version de Codex) : règles du week-end gardées telles quelles, comme en 2.1.0 (appelée aussi
+-- par src/engine.lua, préréglage automatique d'un profil vierge) ; aucune valeur de règle imposée en passant.
+-- 2.2.0 (relecture du 22 déc.) : le départ lancé d'un règlement (GT, endurance) voyage avec lui : avant, le préréglage de
+-- la session, appliqué tout seul, remettait le départ arrêté dès l'entrée en course.
+function M.keepWeekend(_g,profile,p,kept)
+ for _,s in ipairs(M.ruleSchema) do kept[s.key]=p[s.key] end
+ local rules=Sport.info[p.sport or '']
+ if profile=='C' and p.raceStart=='rolling' and rules and rules.rolling then kept.raceStart='rolling' end
+end
 -- Préréglage intégré name chargé dans le profil : préférences du pilote et motifs de classes gardés. keepRules (préréglage
 -- de la session, appliqué tout seul) : règles de championnat du profil gardées (jeu de règles, arrêt obligatoire, voiture
 -- de sécurité réglés pour le week-end), rien n'est copié aux autres profils. Sinon (clic du pilote, Beta 1.29) : règles
@@ -1348,7 +1484,7 @@ function M.applyBuiltin(g,profiles,name,profile,keepRules,kept,track,length)
  local p=profiles[profile]; kept=kept or {}
  for key in pairs(kept) do kept[key]=nil end
  for key in pairs(M.presetKeptKeySet) do kept[key]=p[key] end
- if keepRules then for _,s in ipairs(M.ruleSchema) do kept[s.key]=p[s.key] end end
+ if keepRules then M.keepWeekend(g,profile,p,kept) end
  M.preset(name,profile,p,track,length)
  for key,value in pairs(kept) do p[key]=value end
  M.validate(profile,p,p)
@@ -1366,6 +1502,7 @@ local presets13={base={},F1={neutralization='vsc',mandatoryStops=1,pitWindowOpen
  GT={neutralization='fcy',mandatoryStops=1,pitWindowOpenPct=30,pitWindowClosePct=70,minPitTime=50,bopEnabled=true,proAmEnabled=true},
  Endurance={neutralization='fcy',yellowSpeedKmh=80,maxStintMin=50,bopEnabled=true,proAmEnabled=true,predictableSlowClass=true}}
 local schemaByKey={}; for _,s in ipairs(M.schema) do schemaByKey[s.key]=s end
+function M.schemaKey(key) return schemaByKey[key]~=nil end
 local oldZoneDelta=70
 local function category13(profile,p)
  for _,name in ipairs({'base','F1','GT','Endurance'}) do
@@ -1384,18 +1521,40 @@ end
 function M.migrateRules(profile,p)
  local zone=p.zoneDeltaPct
  local name=not M.solo(profile) and category13(profile,p) or nil
- if name then applyValues(name,profile,p) end
+ if name then applyTable(legacyRules24[name],profile,p) end
  if not equal(zone,oldZoneDelta) then p.zoneDeltaPct=zone elseif not name then p.zoneDeltaPct=schemaByKey.zoneDeltaPct.defaults[profile] end
  return name
+end
+
+-- 2.2.0 : un jeu de règles enregistré par la 2.1.0 (sans identifiant de règlement) reste reconnu par ses seules valeurs.
+local function compared(s,p,skip) return not (skip and skip[s.key]) and not (s.key=='sport' and (p.sport==nil or p.sport=='')) end
+-- 2.2.0 (correction) : valeurs exactes d'un jeu de la 2.1.0, enregistrées sans identifiant : reconnues sous leur nom (comme
+-- en 2.1.0), sans rien en tirer d'autre (ni identifiant, ni format de qualification, ni règle des deux gommes).
+local function legacyCategory(profile,p,skip)
+ if p.sport~=nil and p.sport~='' then return nil end
+ for _,category in ipairs(M.ruleCategories) do
+  local values=legacyRules24[category]
+  if values then
+   local same=true
+   for _,s in ipairs(M.ruleSchema) do
+    if compared(s,p,skip) and not equal(p[s.key],ruleValue(values,s,profile)) then same=false; break end
+   end
+   if same then return category end
+  end
+ end
+ return nil
 end
 -- skip : clés ignorées (révisions antérieures à ces clés).
 -- Jeu de règles le plus proche (le moins de réglages différents ; à égalité, le premier de la liste) : réinitialisation d'un
 -- jeu retouché (Beta 1.19).
 function M.closestRuleCategory(profile,p,skip)
+ if Sport.info[p.sport] then return p.sport end
+ local legacy=legacyCategory(profile,p,skip)
+ if legacy then return legacy end
  local best,count=nil,math.huge
  for _,category in ipairs(M.ruleCategories) do
   local values=M.rulePresets[category]; local n=0
-  for _,s in ipairs(M.ruleSchema) do if not (skip and skip[s.key]) and not equal(p[s.key],ruleValue(values,s,profile)) then n=n+1 end end
+  for _,s in ipairs(M.ruleSchema) do if compared(s,p,skip) and not equal(p[s.key],ruleValue(values,s,profile)) then n=n+1 end end
   if n<count then best,count=category,n end
  end
  return best
@@ -1404,11 +1563,11 @@ function M.ruleCategory(profile,p,skip)
  for _,category in ipairs(M.ruleCategories) do
   local values=M.rulePresets[category]; local same=true
   for _,s in ipairs(M.ruleSchema) do
-   if not (skip and skip[s.key]) and not equal(p[s.key],ruleValue(values,s,profile)) then same=false; break end
+   if compared(s,p,skip) and not equal(p[s.key],ruleValue(values,s,profile)) then same=false; break end
   end
   if same then return category end
  end
- return nil
+ return legacyCategory(profile,p,skip)
 end
 -- Modes Content Manager : Journée circuit = session « Track Day » de type essais ; Essai et essais d'un
 -- week-end = essais déclarés sous un autre nom. Sans race.ini lisible, les essais restent en Journée circuit.
@@ -1582,6 +1741,13 @@ for key,value in pairs(k160m2) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- plus lente de scPacePct %) ; delta du joueur sous voiture de sécurité aligné (src/delta.lua).
 local k160s={scNominalKmh=120,scCatchPct=5,scPacePct=25,scWatch=200,scOverlapDrop=10,scPassedMax=60,scLeaveStill=10,scBunchGap=150,scBunchLaps=3}
 for key,value in pairs(k160s) do assert(M.K[key]==nil,key); M.K[key]=value end
+
+-- 2.2.0 (MaxFrames, Nordschleife, journaux des 17 au 20 déc. 2026 et vidéo du 21 : 54 dépassements finis « sans progrès »
+-- après 14 à 23 s en moyenne, 33 s au plus ; attaquant décalé de 3 à 5 m, cible qui cède, 6 à 9 m derrière elle, à sa
+-- vitesse au km/h près) : hors course, passage franc : prudence de l'attaquant K.frankCaution (K.frankCautionWet sous la
+-- pluie ; AC : 1 = garde sa distance), comme le rapprochement en course (closeInCaution, Monza) ; et si une voiture attend
+-- à moins de K.frankHeldGap m derrière depuis K.passProgressTime s, une tentative sans progrès est rendue.
+for key,value in pairs({frankCaution=0.5,frankCautionWet=0.8,frankHeldGap=20}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Beta 1.60, lot 3 (essais du pilote du 11 novembre : les IA s'écartent mais la voiture de derrière hésite, on arrive au
 -- virage suivant et tout recommence ; tours de chauffe impossibles à distinguer des tours lancés).
 -- Passage franc : cible qui cède à cette IA et vraiment sortie de la trajectoire (frankOffM m de décalage, ou
@@ -1595,6 +1761,12 @@ for key,value in pairs(k160s) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- nameRefresh : période (s) de mise à jour du niveau et de l'agressivité affichés après le nom d'un pilote.
 -- frankTracePeriod, frankTraceGap : ligne de suivi d'un dépassement sur cession (toutes les frankTracePeriod s, cible à
 -- moins de frankTraceGap m) : vitesses, niveaux et limites des deux voitures (quelle limite retient l'attaquant).
+-- 2.2.0 (relecture du 22 déc., journaux de quatre changements de séance chez trois joueurs) : quand la séance change, AC
+-- laisse 1 à 5 s les voitures de la séance d'avant (position, tours, carburant) : K.sessionSettle s pour les replacer.
+-- 2.2.0 : lignes alternatives (src/lineuse.lua) : lineAhead m regardés devant, lineKeep m gagnés au moins pour changer, lineDwell s
+-- entre deux changements, lineMinKmh, lineLoad s avant de réutiliser un fichier n'importe où, lineTouch m entre deux lignes au
+-- premier usage, lineCondition s avant de changer de condition, lineBins cases par tour, lineKeepDays jours gardés.
+for key,value in pairs({lineAhead=110,lineKeep=0.35,lineDwell=1.5,lineMinKmh=45,lineLoad=4,lineTouch=0.35,lineCondition=20,lineBins=1500,lineKeepDays=2,lineFolder='AdvancedIA-lines',linesKey='humanai:lines',linePoll=1,lineNote=60,altSideGap=6.5,altSideLat=1.2,altSideHold=1.2,altSideMin=0.6,altSidePeriod=0.1,altRate=3,clearShow=4,lineFileMost=30000000,handTries=5,penaltyPast=500,penaltyFloor=40,viewReplaceAfter=20,gatePeriod=0.25,gateLook=500,gateTurnMin=0.35,gateTurnKmh=100,gateDecel=8,towPushSpeed=130,towPushEndTime=2.6,towPushEndMin=120,towPushFirstLap=true,towPushCornered=0.5,heldPass=false,heldPassGap=20,heldPassSa=8,heldPassTime=0.5,heldPassLead=3,heldWakeRoom=1,chauffeur=true,chauffeurTime=1.5,followOpenFree=true,openFreeLead=2.5,diveLate=0.5,diveEarly=4.5,diveMove=3.2,diveCatch=1.5,flatEnabled=true,flatLead=2,flatTTC=0.8,flatLate=true,flatLeadAxis=1,flatLook=40,flatDecel=3,qsEnabled=true,qsPace=8,qsRaceTime=0.4,qsMax=8,qsRest=3,qsTime=14,yellowOkHold=12,topFrom=100,topFull=110,topCaution=0.8,topGrip=0.15,topHint=0.04,topBrake=0.03,topClear=1.2,topClearBase=10,topBusyHold=1,topSide=0.2,topLead=0.1,topLeadSa=0.075,topNeedMin=0.5,followAll=true,cornerGiveBrake=0.3,giveBrakeBack=6,giveBrakeFast=1.5,giveBrakeFastKmh=120,cornerGiveDrop=8,cornerGiveBrakeKmh=60,wakeLevel=0.04,wakeGap=8,wakeFull=4,wakeSlow=95,wakeFast=200,wakeLook=125,wakeLat=1.5,wakeShare=0.85,farCaution=1,farCautionGap=30,farCautionSa=30,farCautionKmh=60,edgeHold=true,edgeSa=25,edgeTime=6,edgeReach=350,edgeShare=0.85,edgeClear=0.5,edgeMax=8,edgeBeside=8,topFastEase=0.04,wakeCareGap=5,wakeCaution=1.25,qsBackTime=2,qsBackSide=1,leadBrakeShare=0.5,topStopMax=1,topQuick=15,topLeadDip=0.06,topFirm=0.7,topFirmSa=8,topSlipMax=0.5,topHitKmh=12,topTrustCut=0.5,aiLiftNose=0.3,qsKmh=15,qsAttackOff=0.5,qsAttackWait=2,qsBack=2,qsLatMax=6,qsJamKmh=70,qsBrakeMax=0.8,roadMax=14,qsGap=14,qsCorner=0.5,qsMove=0.8,qsReach=5,startOpenEnabled=true,startOpenLead=2,startOpenTTC=0.35,roundTau=0.1,roundSa=20,stopEnabled=true,stopKmh=40,stopHead=0.25,stopBrake=0.35,stopShare=0.8,flObstacleKmh=80,flObstacleNeed=0.4,stopMax=0.7,radarNeed=10,radarNeedMax=0.8,radarQuick=5,roundFree=1,roundAhead=1,liftKmh=80,trailPeriod=0.5,liftGas=0.6,liftLead=3,liftTime=0.5,huntEnabled=true,huntRoom=1.2,huntNear=60,huntRange=80,huntLead=1.5,huntAggression=1.15,huntLogGap=20,openFreeCaution=1.0,openFreeWet=0.05,heldGap=25,heldLat=1.8,heldMinKmh=40,heldLoss=10,heldGas=0.6,heldLogTime=1.5,heldLostTime=0.7,heldLines=200,heldEdge=5,nativeYellowMin=2,drsCallKmh=50,penaltyReact=5,hudBlinkLow=0.55,yellowHere=15,hudLineMin=9,hudLineShare=0.6,pitAskStale=90,sessionSettle=8,wxCallLaps=1.3,wxCallSpeed=40,monacoMinLaps=12,monacoPace=43}) do assert(M.K[key]==nil,key); M.K[key]=value end
 local k160w={frankOffM=1,frankClear=0.4,frankLevel=0.02,frankMax=8,frankDeltaKmh=30,frankLiftGap=20,frankThirdGap=25,frankYieldLevel=0.06,frankYieldExtra=15,
  qualiOutLevel=0.12,qualiOutRamp=3,qualiYieldLead=6,nameRefresh=1,frankTracePeriod=2,frankTraceGap=30}
 for key,value in pairs(k160w) do assert(M.K[key]==nil,key); M.K[key]=value end
@@ -1811,7 +1983,7 @@ for key,value in pairs(k162s) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- d'au plus coolDecel m/s² (jamais de freinage brusque), jamais sous coolMinKmh km/h ; une voiture encore en course
 -- à moins de coolRoomRange m derrière : décalage coolOffset vers le côté libre, à coolOffsetRate par seconde.
 local k163={rejoinStill=3,rejoinWedged=8,rejoinTries=3,rejoinGap=6,rejoinMaxTime=40,
- coolPace=0.70,coolDecel=3,coolMinKmh=50,coolRoomRange=150,coolOffset=0.5,coolOffsetRate=0.3}
+ coolPace=0.70,coolDecel=3,coolMinKmh=50,coolStuckKmh=8,coolStuckTime=5,coolHomeGap=2,coolRoomRange=150,coolOffset=0.5,coolOffsetRate=0.3}
 for key,value in pairs(k163) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Affinage 1.63 (lot 3, Red Bull Ring du 12 novembre : chocs par l'arrière à 1-3 km/h au premier virage) : au premier
 -- tour attentif, voiture collée devant à moins de flTouchGap m comptée par le radar dès flTouchClosing m/s ; en zone de
@@ -2094,10 +2266,38 @@ for key,value in pairs({yellowPassIncident=true,avoidRejoinEnds=true}) do assert
 -- à faux. Faux : en course, onglet Règles coché, la distance décide (Pits : K.sprintMaxKm km ou moins, pas d'arrêt
 -- obligatoire ; au-delà, un arrêt) ; vrai : son choix est gardé quelle que soit la distance (décision du 14 novembre).
 assert(M.globalDefaults.mandatoryManual==nil); M.globalDefaults.mandatoryManual=false
-function M.distanceDefault(profile,p,g,run)
+-- 2.2.0 (relecture du 22 déc.) : règlement reconnu à partir des valeurs (réglages sans identifiant, venus d'une ancienne
+-- version) gardé tant qu'aucune valeur ne change : jusqu'à 19 jeux de règles comparés à chaque image de course avant.
+-- Valeurs relues à chaque image (jamais la révision du moteur : une autre app peut modifier un profil).
+local ruleMemo={values={}}
+local function keptCategory(profile,p)
+ local m,list=ruleMemo,M.ruleSchema
+ local same=m.profile==profile and m.sport==p.sport
+ if same then for i=1,#list do if m.values[i]~=p[list[i].key] then same=false; break end end end
+ if not same then
+  m.profile=profile; m.sport=p.sport; for i=1,#list do m.values[i]=p[list[i].key] end
+  m.category=M.ruleCategory(profile,p,M.switchKeys)
+ end
+ return m.category
+end
+function M.distanceDefault(profile,p,g,run,frame)
+ local chosen=p.sport~=nil and p.sport~=''
+ local category=profile=='C' and M.on(p,'rules') and (chosen and p.sport or keptCategory(profile,p)) or '' -- règles éteintes : aucun effet
  run.mandatoryByDistance=profile=='C' and M.on(p,'rules') and g~=nil and g.mandatoryManual~=true
-  and not M.ruleNoDistanceStop[M.ruleCategory(profile,p,M.switchKeys) or '']
+  and not (chosen and M.ruleNoDistanceStop[category] or not chosen and noDistance210[category])
  if run.mandatoryByDistance then run.mandatoryStops=1 end
+ Sport.runtime(run,profile,g,frame,category)
+ run.tourist=false
+ if profile=='J' and frame and run.realisticPace then
+  if frame.touristTrack~=frame.track or frame.touristLayout~=frame.layout then
+   frame.touristTrack=frame.track; frame.touristLayout=frame.layout
+   frame.tourist=M.tourist(frame.track,frame.layout)
+  end
+  if frame.tourist then
+   run.tourist=true; run.yieldSide='right'; run.overtakeSide='left'
+   run.defenseEnabled=false; run.aiTurnSignals=run.section_lateral and p.aiTurnSignals
+  end
+ end
  return run
 end
 do
@@ -2149,11 +2349,12 @@ for key,value in pairs({pitIgnoredLaps=5}) do assert(M.K[key]==nil,key); M.K[key
 -- formWeaveLook : secondes d'anticipation de ce virage ; formWeaveProbe : pas (m) des points lus ;
 -- formWeaveMeasure : période (s) de la mesure latérale réelle de chaque voiture (ligne « zigzag mesure » à la fin du
 -- tour de formation).
-for key,value in pairs({pitEntryBefore=250,pitEntryAfter=150,rollPairs=true,rollStagger=0.5,rollPairFrom=1600,
- rollPairLatMin=0.8,rollRowGap=2.5,rollCloseRate=2,rollCatchMax=30,rollCaution=0.5,rollAggression=0.8,rollCompactMax=10,rollCompactOff=14,rollCompactHold=2,rollWaitPct=70,rollWaitMinKmh=50,rollGreenLast=40,formCatchFrom=1600,formCatchPct=30,formWeaveSpeed=4,formWeaveAccel=30,formWeaveTau=0.02,formWeaveFlat=3,gridColumnEarly=350,burnFrom=1600,burnTo=700,burnSlowKmh=30,burnGap=45,burnSlowMax=7,burnGoMax=4,burnGoGap=12,burnBrake=1,burnBrakeTime=1.2,burnIncidentGrace=2,burnClearBehind=25,burnClearTime=1.5,burnBrakeDrop=45,burnRest=1.5,rollLogPeriod=4,rollLogCars=8,formWeaveShare=0.9,formWeaveBend=0.004,formWeaveLook=1.5,formWeaveProbe=15,formWeaveMeasure=0.2}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({pitEntryBefore=250,pitEntryAfter=150,rollPairs=true,rollStagger=1.16,rollPairFrom=1600,
+ rollPairLatMin=0.8,rollRowGap=7,rollCloseRate=1.2,rollCatchMax=30,rollCaution=0.5,rollAggression=0.8,rollCompactMax=10,rollCompactOff=14,rollCompactHold=2,rollWaitPct=70,rollWaitMinKmh=50,rollGreenLast=40,formAheadFrom=150,formAheadMax=700,formAheadPct=75,formGoAhead=20,formGoKmh=6,formGoRow=3,formGoMax=40,formWakeAfter=1,rollRowTight=6.2,rollCautionTight=0.05,rollSwapAhead=3,rollSwapTime=4,rollSwapKmh=20,rollSwapMax=25,rollTightFrom=350,rollTightCorner=0.9,rollWaitUntil=700,greenSlack=5,greenRate=2,greenTime=0.2,greenFrom=15,greenBeside=1,rollAheadFrom=15,rollAheadRate=0.5,rollFarGap=40,rollHoleCars=3,rollWaitFrom=80,rollWaitFarKmh=40,formCatchFrom=1600,formCatchPct=30,formWeaveSpeed=4,formWeaveAccel=30,formWeaveTau=0.02,formWeaveFlat=3,gridColumnEarly=350,burnFrom=1600,burnTo=700,burnSlowKmh=30,burnGap=45,burnSlowMax=7,burnGoMax=4,burnGoGap=12,burnBrake=1,burnBrakeTime=1.2,burnIncidentGrace=2,burnClearBehind=25,burnClearTime=1.5,burnBrakeDrop=45,burnRest=1.5,rollLogPeriod=4,rollLogCars=8,formWeaveShare=0.9,formWeaveBend=0.004,formWeaveLook=1.5,formWeaveProbe=15,formWeaveMeasure=0.2}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Affinage du 17 novembre (essais du pilote à Monza, replays analysés) : rollRowGap (m entre deux rangées du départ
 -- lancé), rollCloseRate (km/h de recul par mètre d'avance d'une paire) ; formCatchFrom / formCatchPct : regroupement de
--- fin de tour, les voitures derrière la tête peuvent rouler formCatchPct % plus vite ; formWeaveSpeed / formWeaveAccel /
+-- fin de tour, les voitures derrière la tête peuvent rouler formCatchPct % plus vite ; rollCloseRate ramené de 2 à 1,2 en 2.2.0
+-- (23 décembre, 17 touchettes de 4 à 16 km/h au regroupement : la limite baissait plus vite que l'IA ne ralentit) ; formWeaveSpeed / formWeaveAccel /
 -- formWeaveTau : vitesse, montée et lissage latéraux propres au zigzag ; formWeaveFlat : vague en trapèze (sinus x
 -- formWeaveFlat, borné à 1) ; gridColumnEarly : colonne de la grille prise dès ce nombre de mètres de la place ;
 -- (2.0.5 c, relecture : gridSteerFreeze, gridFreezeKmh et gridFreezeTol supprimées, le décalage n'est plus figé dans les
@@ -2416,8 +2617,8 @@ for key,value in pairs({towReplace=true,towReplaceAfter=40,towReplaceRetire=20,t
 -- Instants de dropPitGrace et dropBrakeFree (src/engine.lua), recalés avec l'horloge comme les autres.
 for _,key in ipairs({'dropPitAt','dropBrakeAt'}) do table.insert(M.optionalTimerFields,key) end
 -- 2.0.9 (relecture) : horloges du déboîtement au départ recalées aussi.
-for _,key in ipairs({'sdArmAt','sdAt','npAt'}) do table.insert(M.optionalTimerFields,key) end
-for key,value in pairs({ailsSupport=true,ailsFolder='AILineStudio',ailsReloadKey='AILineStudio.reload',ailsChannel='VC_SUITE_SYNC_V1',ailsTag='[AILS]',ailsPoll=1,ailsAckGap=1,ailsHelloQueue=4,ailsTextMax=256,ailsLinesKey='AILineStudio.lines',ailsLinesGap=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for _,key in ipairs({'sdArmAt','sdAt','npAt','sdLostAt','sdHeldAt','qsArmAt','qsAt','qsNext','startOpenOffAt','startOpenOffTau','huntLogAt','sdWay','intentAt'}) do table.insert(M.optionalTimerFields,key) end
+for key,value in pairs({ailsSupport=true,ailsFolder='AILineStudio',ailsFolder2='WHK_AILineStudio',ailsReloadKey='AILineStudio.reload',ailsChannel='VC_SUITE_SYNC_V1',ailsTag='[AILS]',ailsPoll=1,ailsAckGap=1,ailsHelloQueue=4,ailsTextMax=256,ailsLinesKey='AILineStudio.lines',ailsLinesGap=5}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.8 (chantier des attaques, décision du pilote du 5 décembre : aspiration faite par l'app, entre IA, modérée ;
 -- étude scratchpad ana1205b/etude_aspiration_app.md) : towPushAccel m/s² vers l'avant (≈ +5 km/h de pointe dans le
 -- sillage), pleine jusqu'à towPushFull m, nulle à K.towBoostRange m ; gardée towPushHold s au déboîtement ;
@@ -2548,7 +2749,7 @@ for key,value in pairs({moveClear=6,moveTangent=2,moveFlat=0.2,moveRefuseLog=10,
  passCornerPaceKmh=150,passCornerPaceSpan=50,passCornerPaceStep=25,
  -- Tour 3 : et au moins passCornerPaceShare de l'allure apprise la plus haute des passCornerApproach m d'avant le
  -- braquage (un virage pris après un gros freinage n'est pas une courbe rapide).
- passCornerPaceShare=0.7,passCornerApproach=200,
+ passCornerPaceShare=0.7,passCornerBrakeBack=80,passCornerApproach=200,
  -- Tour 4 : sonde du virage portée à vitesse x passCornerTime + passCornerLook m (à 290 km/h, les 200 m de la sonde des
  -- duels ne montraient la courbe que 0,5 à 1 s avant le braquage).
  -- Tour 5 : passCornerStartRad : cap tourné qui marque le braquage (src/snapshot.lua, M.turnInfo). Tour 6 : la voiture
@@ -2672,7 +2873,7 @@ for key,value in pairs({rejoinLap1Timed=true,rejoinNearOffStill=true,rejoinDismi
 -- slideOnDeg ° qui grandit d'au moins slideRate °/s (lissée sur slideRateTau s), au-dessus de slideMinKmh et sous
 -- slideSpinDeg (déjà en tête-à-queue) : adhérence × slideGrip, tenue slideHold s, rendue en slideFade s ; produit total
 -- borné à slideTotalMax fois l'adhérence de base d'AC ; une ligne de journal slideReport s après le début.
-for key,value in pairs({slideOnDeg=8,slideRate=40,slideRateTau=0.03,slideMinKmh=60,slideSpinDeg=60,slideGrip=1.2,slideHold=0.6,slideFade=0.6,slideTotalMax=1.5,slideReport=0.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({slideOnDeg=8,slideRate=40,slideRateTau=0.03,slideMinKmh=60,slideSpinDeg=60,slideGrip=1.2,slideHold=0.6,slideFade=0.6,slideTotalMax=1.5,slideReport=0.5,slideHitTime=2.5,slideBackTime=2.5,slideBackFade=0.8,slideBackGrip=1.3,slideHitDeg=6,slideHitRate=30,slideHitGrip=1.4,slideKeepKmh=25}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.8.1 (audit de la course de Spa app coupée du 9 décembre ; décisions du pilote du même jour) : slowRejoinHold : IA hors
 -- piste qui revient lentement (slowRejoinMinKmh à slowRejoinKmh km/h) pendant un vrai incident, trafic
 -- qui arrive : tenue au pas, à slowRejoinCrawlKmh km/h, jamais arrêtée (src/incidents.lua, src/applier.lua) ; acBackTrack : IA renvoyée à son stand par AC (déplacée dans la voie au plus
@@ -2680,7 +2881,7 @@ for key,value in pairs({slideOnDeg=8,slideRate=40,slideRateTau=0.03,slideMinKmh=
 for key,value in pairs({cautionKey='AdvancedIA.caution',cautionPeriod=0.25}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Horloges du lever avant (src/director.lua M.coldInsideCap), recalées avec l'horloge du moteur.
 for _,key in ipairs({'coldInsideAt','coldInsideSince'}) do table.insert(M.optionalTimerFields,key) end
-for key,value in pairs({coldInside=true,coldInsideTime=4,coldInsideAheadMin=60,coldInsideTurnMin=0.35,coldInsideShare=0.25,coldInsideRelease=0.15,coldInsideKmh=180,coldInsideFromKmh=150,coldInsideDecel=25,coldInsideMax=8,coldInsidePeriod=0.25}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({coldInside=true,coldInsideTime=4,coldInsideAheadMin=60,coldInsideTurnMin=0.35,coldInsideShare=0.25,coldInsideRelease=0.15,coldInsideLat=14,coldInsideSlowKmh=130,coldInsideRadius=200,exitGain=1.5,exitBend=0.85,exitTau=0.2,exitClear=15,coldInsideKmh=180,coldInsideFromKmh=150,coldInsideDecel=25,coldInsideMax=8,coldInsidePeriod=0.25}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.0.8.1 : pneus froids au premier tour (src/applier.lua M.coldHint, src/director.lua M.coldInsideCap).
 for key,value in pairs({coldHint=true,coldHintFactor=0.85}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({dangerKeptStraightOnly=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
@@ -2813,7 +3014,7 @@ for key,value in pairs({normalAggrAdd=0.15,normalCautionCut=0.1,rushLevelAdd=0.0
 for key,value in pairs({softCautionAdd=0.15,softRadarLead=0.3}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({rushCaution=0.5,rushBrakeLead=1.5}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({passToEdge=true,passEdge=1,passClear=0.8}) do assert(M.K[key]==nil,key); M.K[key]=value end
-for key,value in pairs({sdGap=22,sdGapMin=2,sdSa=12,sdKmh=20,sdArm=0.2,sdClear=0.8,sdEdge=1,sdAhead=40,sdBack=6,sdBackTime=1,sdMargin=0.4,sdMax=25,sdBrakeLead=3,sdEpisodes=2,sdLogMax=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
+for key,value in pairs({sdGap=22,sdGapMin=2,sdHeldSa=6,sdNear=10,sdNearSa=15,sdHeldKmh=60,sdHeldGas=0.6,sdHeldTime=0.3,sdHeldLead=3,sdThree=0.6,sdHold=0.25,sdPatience=0.8,sdStay=3,sdLook=18,sdSeen=16,sdSpare=0.4,sdSa=12,sdKmh=20,sdArm=0.2,sdClear=0.8,sdEdge=1,sdAhead=40,sdBack=6,sdBackTime=1,sdMargin=0.4,sdMax=25,sdBrakeLead=3,sdEpisodes=6,sdRunMax=60,sdRunStep=10,sdLogMax=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({launchGripMinShare=0.4,softGripCut=0.05,launchBrakeKmh=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
 for key,value in pairs({launchGripPct=0.25,launchGripMax=8,launchGripFade=1.5,softReactAdd=0.1,softPoorGain=0.3,softSkillPow=1}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- 2.1.0 (qualifications à Spa du 17 décembre, décision du pilote du même jour) : tour de rentrée des essais et qualifications
@@ -2821,6 +3022,18 @@ for key,value in pairs({launchGripPct=0.25,launchGripMax=8,launchGripFade=1.5,so
 -- freinage, voiture lancée à moins de K.blueHoldGap m : qualiHoldLift de niveau en moins.
 -- pqPassLineGap : hors course, attaquant sur sa ligne tant que la voiture qui lui cède est à plus de ce nombre de mètres.
 for key,value in pairs({qualiInLapCut=true,qualiHoldLift=0.15,pqPassLineGap=40}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.2.0 (journée circuit de MaxFrames du 20 décembre 2026) : IA saine qui roule lentement, dépassée normalement par une
+-- voiture qui la rattrape (src/director.lua, slowMover).
+for key,value in pairs({slowMoverPass=true}) do assert(M.K[key]==nil,key); M.K[key]=value end
+-- 2.2.0 (cas Tastakrad, Daytona du 19 déc. 2026) : classBigGapPct, écart d'allure entre classes (en % de la plus lente)
+-- à partir duquel la classe rapide passe sans retenue (Hypercar contre GT3 : 13 % dans le journal) ; classLapRefs,
+-- voitures à allure apprise et meilleur tour nécessaires pour classer d'après le meilleur tour (hors course) ;
+-- classLapMinSpeed/classLapMaxSpeed, vitesse au tour plausible (m/s) ; classBigRetry, pause (s) après un renoncement de
+-- la classe nettement plus rapide, au lieu de la suspension (décision du pilote du 21 déc.).
+-- sideDefault*, sideWide* : alerte sur les bords de la ligne des IA du circuit (1,5 m de chaque côté presque partout,
+-- valeur d'un fichier sans bords ; ou bords très éloignés, médiane de bord à bord au-delà de sideWideTotal m).
+for key,value in pairs({classBigGapPct=10,classBigRetry=5,classLapRefs=2,classLapMinSpeed=15,classLapMaxSpeed=110,
+ sideDefaultWidth=1.5,sideDefaultTol=0.05,sideDefaultShare=0.9,sideWideTotal=30}) do assert(M.K[key]==nil,key); M.K[key]=value end
 -- Section Départ décochée (startAggrMult forcé à 1 = neutre) : aucune audace, premier tour comme en 2.0.8.1.
 function M.startBoldness(run)
  local v=run and run.section_start~=false and tonumber(run.startAggrMult)

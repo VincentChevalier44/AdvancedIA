@@ -105,8 +105,6 @@
   "isVRConnected",
   "isVRMode",
   "isVSyncActive",
-  "isVirtualMirrorActive",
-  "isVirtualMirrorForced",
   "isWeatherFXActive",
   "isWindowForeground",
   "lapSplits",

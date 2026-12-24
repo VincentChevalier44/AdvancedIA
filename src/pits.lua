@@ -2,13 +2,15 @@
 local U=require('src/util')
 local K=require('src/config').K
 local StartVar=require('src/startvar')
-local M={}
+local TyreRule=require('src/tyrepolicy')
+local M={proven=TyreRule.proven,tyreSpec=TyreRule.spec}
 local function clear(c)
+ TyreRule.reset(c)
  c.stops=0; c.windowStops=0; c.boxed=false; c.boxSince=0; c.visit=0; c.wanted=false; c.redVisit=false; c.pendingCompound=nil; c.pendingUntil=nil; c.wasPit=nil
  c.fuelLap=-1; c.fuelAt=-1; c.lapAt=0; c.pitLap=false; c.perLap=0; c.lapTime=0; c.repairVisit=-1; c.repairTime=0; c.towedAt=nil
  -- Relecture 1.42 (après correctifs) : passage de pénalité en cours à l'emplacement, arrêt des règles retenu par la limite
  -- d'appels (lu par sanctions.lua : la pénalité attend cet arrêt).
- c.passBox=false; c.deferred=false
+ c.passBox=false; c.deferred=false; c.entryOnTime=nil; c.doneInWindow=nil
  -- 2.1.0 (relecture du 14 décembre) : aléas aux stands oubliés avec la session.
  c.extraSeen=nil; c.extraDrawn=nil; c.extraTime=0; c.extraRun=0; c.extraDone=0; c.extraAsked=false; c.extraLogged=false; c.askedTrack=false; c.repairAsked=false; c.repairHold=false
  -- Beta 1.58 (course du pilote, fn_imola, 10 novembre) : composés secs déjà roulés en course (règle F1 des deux composés),
@@ -40,7 +42,7 @@ function M.reset(t,now)
  t.opened=false; t.openedAt=-math.huge; t.justClosed=false; t.state='off'; t.dirty=true; t.wetRace=false; t.waived=false
  -- Relecture 164e (A4) : ouverture retardée par la décision oubliée avec la session.
  t.openedPos=-1; t.heldOpen=false
- t.shortWaived=false; t.effectiveKey=nil; t.callBy=nil; t.leaderFallbackSaid=false
+ t.tyreShort=nil; t.tyreUndecided=nil; t.shortWaived=false; t.effectiveKey=nil; t.callBy=nil; t.leaderFallbackSaid=false
  t.ignoredCount=0
  -- Beta 1.64, lot 4 : course sprint (décision, distance, annonce) oubliée avec la session.
  t.sprint=nil; t.sprintKm=-1; t.sprintLap=0; t.sprintSaid=false
@@ -52,12 +54,12 @@ function M.reset(t,now)
  -- Beta 1.59 : rappel et avis par tour du joueur oubliés avec la session.
  t.remindLap=nil; t.remindAt=nil; t.hintLap=nil; t.hintAt=nil
  -- 2.0.5 c (relecture) : retenue à la sortie de l'emplacement (M.releaseGuard) oubliée avec la session.
- t.release=nil
+ t.release=nil; t.gtWindow=false; t.tyreRule=false
 end
 function M.rebase(t,amount)
  -- Relecture 1.52 : dépannage récent (towedAt) décalé aussi.
  for i=1,K.maxCars do local c=t.cars[i]; c.boxSince=c.boxSince-amount; c.lastStop=c.lastStop-amount; c.lapAt=c.lapAt-amount; if c.pendingUntil then c.pendingUntil=c.pendingUntil-amount end; if c.towedAt then c.towedAt=c.towedAt-amount end; if c.appTowAt then c.appTowAt=c.appTowAt-amount end end
- for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.jumpAt then c.jumpAt=c.jumpAt-amount end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end; if c.selfLaneAt then c.selfLaneAt=c.selfLaneAt-amount end; if c.selfFree then c.selfFree=c.selfFree-amount end; if c.diagFor then c.diagFor=c.diagFor-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
+ for i=1,K.maxCars do local c=t.cars[i]; if c.backAt then c.backAt=c.backAt-amount end; if c.jumpAt then c.jumpAt=c.jumpAt-amount end; if c.askAt then c.askAt=c.askAt-amount; c.askFor=c.backAt end; if c.backFree then c.backFree=c.backFree-amount end; if c.wakeAt then c.wakeAt=c.wakeAt-amount end; if c.selfLaneAt then c.selfLaneAt=c.selfLaneAt-amount end; if c.selfFree then c.selfFree=c.selfFree-amount end; if c.diagFor then c.diagFor=c.diagFor-amount end end -- 2.0.6 (passe 35), 2.0.7 (réveil)
  for i=1,K.maxCars do local c=t.cars[i]; if c.laneMoveAt then c.laneMoveAt=c.laneMoveAt-amount end; if c.laneFor then c.laneFor=c.laneFor-amount end; if c.stillAt then c.stillAt=c.stillAt-amount end; if c.replacedAt then c.replacedAt=c.replacedAt-amount end; if c.replacedFor then c.replacedFor=c.replacedFor-amount end end -- 2.0.7-test5, 2.0.7-test6 (replacement dans la voie)
  if t.playerNoticeUntil>-math.huge then t.playerNoticeUntil=t.playerNoticeUntil-amount end
  if t.openedAt>-math.huge then t.openedAt=t.openedAt-amount end
@@ -65,13 +67,18 @@ function M.rebase(t,amount)
  -- Relecture 1.62 (S4) : retenue de sortie d'emplacement décalée aussi.
  if t.release then for _,r in pairs(t.release) do if r.since>=0 then r.since=r.since-amount end; if (r.readyAt or -1)>=0 then r.readyAt=r.readyAt-amount end end end
 end
+
+function M.compoundDue(e,pc)
+ return e.profile=='C' and e.run.pitCompoundChange==true and not e.pits.waived and e.run.mandatoryStops>0
+  and (not e.pits.tyreRule or pc==nil or not pc.wetUsed and not pc.noSecondDry and pc.usedCount<2)
+end
 -- 2.0.3 a (rapport d'un joueur : fenêtre « en attente » toute la course, 0 IA en règle) : course lancée, tours du leader
 -- lus à 0 alors qu'une voiture valide a bouclé des tours : plus grand nombre de tours des voitures valides.
 function M.leaderLaps(frame)
  local laps=frame.leaderLaps or 0
  if laps>0 or frame.started~=true or not frame.cars then return laps end
  local best=0
- for i=1,frame.count or 0 do local c=frame.cars[i]; if c and c.valid and (c.lap or 0)>best then best=c.lap end end
+ for i=1,frame.count or 0 do local c=frame.cars[i]; if c and c.valid and not c.safetyCar and c.lapValid~=false and (c.lap or 0)>best then best=c.lap end end
  return best
 end
 -- Avancement de la course de 0 à 1 : tours du leader, sinon temps d'une course chronométrée ; -1 inconnu.
@@ -152,6 +159,14 @@ function M.compound(a,cmd,p,used,usedCount)
  if not a.tyresKnown or a.compoundIndex==nil then return -1 end
  -- Beta 1.64, lot 4 : course sprint (cmd.sprintFree, posé par M.update) : aucun autre composé imposé, train neuf du même.
  if p.pitCompoundChange and a.dryCompounds and not cmd.sprintFree then
+  if p.tyreRule and a.raceChoices then
+   local current=TyreRule.spec(a,a.compoundIndex)
+   for _,idx in ipairs(a.raceChoices) do
+    if idx~=current and (not used or not used[idx]) then return idx end
+   end
+   if current~=nil then return a.compoundIndex end
+   return a.raceChoices[1] or -1
+  end
   -- 2.1.0 (K.qualTyreRace) : jamais une gomme de qualification s'il en existe une autre.
   if used and (usedCount or 0)<2 then for index=0,K.maxTyreCompounds-1 do if a.dryCompounds[index] and index~=a.compoundIndex and not used[index] and not StartVar.avoidQual(a,index) then return index end end end
   for index=0,K.maxTyreCompounds-1 do if a.dryCompounds[index] and index~=a.compoundIndex and not StartVar.avoidQual(a,index) then return index end end
@@ -163,9 +178,19 @@ end
 -- 2.1.0 (plan pour SpotterEngineer, src/plan.lua) : point d'appel de l'arrêt obligatoire d'une voiture, fenêtre ouverte
 -- depuis from : même calcul que l'appel de M.update (graine, appel au plus tard callBy, arrêt prévu par le stratège s'il
 -- tombe plus tard dans la fenêtre moins la marge de la stratégie, jamais avec la fenêtre de CSP).
-function M.mandatoryAt(seed,i,from,closing,callBy,planAt,csp)
+-- 2.2.0 (relecture du 22 déc.) : plusieurs arrêts obligatoires (GT Endurance : deux) : une part de la fenêtre pour chacun
+-- et un tirage par arrêt. Avec le même tirage, le deuxième était dû dès le premier fait : deux arrêts en deux tours.
+local function callPoint(seed,i,from,span,stops,done)
+ if (stops or 1)<=1 then return from+span*K.pitSpread*U.unit(seed,i,K.pitSalt) end
+ local first,last=from+span*done/stops,from+span*(done+1)/stops
+ -- Fenêtre ouverte dès 0 % : pas avant K.stopEarliest (le stratège y retenait tout le monde : arrêts au même tour) ;
+ -- fenêtre refermée tôt par le joueur : au moins la moitié de la part reste pour étaler les arrêts.
+ if from<=0 then first=math.max(first,math.min(K.stopEarliest,(first+last)/2)) end
+ return first+(last-first)*K.pitSpread*U.unit(seed,i,K.pitSalt+done*71)
+end
+function M.mandatoryAt(seed,i,from,closing,callBy,planAt,csp,stops,done)
  local span=closing-from
- local at=from+span*K.pitSpread*U.unit(seed,i,K.pitSalt)
+ local at=callPoint(seed,i,from,span,stops,done or 0)
  if callBy and at>callBy then at=callBy end
  if not csp and planAt>at and planAt<closing-span*K.strategyWindowMargin then return planAt end
  return at
@@ -183,6 +208,8 @@ local function notice(t,kind,from,to,untilAt,fromIndex,toIndex) t.playerNotice=k
 -- closed : entrée des stands fermée (neutralisation, règles GT et Endurance) : aucune IA appelée, un arrêt n'y compte pas.
 -- Relecture 164d : busy (engine.lua) : annonce du départ en cours ou message récent : le message de la course sprint attend.
 function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,busy)
+
+ t.dataReads=0
  -- 2.1.0 : durée de l'image pour les aléas aux stands (jamais négative ni au-delà de K.dtMax : horloge recalée, pause).
  local stepDt=math.max(0,math.min(now-(t.stepAt or now),K.dtMax)); t.stepAt=now
  local active=profile=='C' and (p.mandatoryStops>0 or p.maxStintMin>0 or p.minPitTime>0)
@@ -208,7 +235,24 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
  -- 2.0.6 i (relecture, tour 3) : durée de référence gardée pour l'appel de l'arrêt obligatoire plus bas (un seul tri par
  -- image en course au temps).
  local refLap=(csp or lapRace or frame.sessionMinutes<=0) and 0 or M.refLap(t,frame)
- if not csp then opening,closing,short,callBy=M.effective(opening,closing,frame,refLap) end
+ local raceTyres=p.tyreRule and not csp and p.pitWindowOpenPct==0 and p.pitWindowClosePct==100
+ t.tyreRule=raceTyres==true
+ if not csp then
+  opening,closing,short,callBy=M.effective(opening,closing,frame,refLap)
+  if raceTyres then
+   closing=1
+   -- Moins de K.tyreRuleMinLaps tours : règle levée (décision du pilote du 21 déc., soir), sinon tout le plateau s'arrête au
+   -- même tour et le joueur sans arrêt est déclassé.
+   -- 2.2.0 (relecture du 22 déc.) : décidé une seule fois par séance, dès que la durée d'un tour est connue. Rejugée à
+   -- chaque image, une course au temps d'à peine 5 tours levait la règle puis l'exigeait de nouveau quelques secondes
+   -- avant l'arrivée. Pas encore jugée (aucun tour bouclé) : aucun verdict (src/tyrepolicy.lua).
+   if t.tyreShort==nil and t.restoredShort~=nil and frame.session==t.restoredSession then t.tyreShort=t.restoredShort end -- app rechargée en course
+   if t.tyreShort==nil and (lapRace or refLap>0) then
+    t.dirty=true; t.tyreShort=lapRace and frame.sessionLaps<K.tyreRuleMinLaps or not lapRace and frame.sessionMinutes*60<K.tyreRuleMinLaps*refLap
+   end
+   t.tyreUndecided=t.tyreShort==nil; if t.tyreShort then short=true end
+  end
+ end
  t.csp=csp; t.position=position; t.open=opening; t.close=closing; t.callBy=callBy
  -- Beta 1.64, lot 4 (décision du pilote du 13 novembre) : course de K.sprintMaxKm km ou moins = course sprint : arrêt
  -- obligatoire levé (aucun appel, aucun arrêt compté, aucun composé imposé, aucune pénalité du joueur), dit au départ.
@@ -255,7 +299,7 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   end
  end
  -- F1 : deux composés secs obligatoires, sauf course mouillée (pneus pluie ou intermédiaires montés).
- local waived=p.pitCompoundChange and t.wetRace
+ local waived=p.pitCompoundChange and t.wetRace and not raceTyres
  if waived and not t.waived and not sprint and active and p.mandatoryStops>0 then
   if t.note then t.note('INFO','arret obligatoire leve: course mouillee',-1) end
   if p.pitMessage and announce then announce('pitWaived') end
@@ -289,11 +333,20 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   if t.sprint and p.pitMessage and announce then announce('pitSprint',t.sprintKm,K.sprintMaxKm) end
  end
  local mandatory=active and p.mandatoryStops>0 and position>=0 and not waived
+ -- A Sprint race measured in minutes has one common clock. In AC's shortened
+ -- lap variant give each car the same numbered lap, even across the line.
+ local gt=mandatory and not csp and p.series=='GT' -- 2.2.0 : jeux GT ajoutés seulement (le jeu GT de la 2.1.0 n'a pas de série)
+ t.gtWindow=gt
+ local driverLap=gt and lapRace and (closing-opening)*frame.sessionLaps<2
+ if driverLap then
+  local a=frame.cars[frame.player]
+  if a and a.valid and a.lapValid then position=a.lap/frame.sessionLaps; t.position=position end
+ end
  local before=t.state
  -- Beta 1.64 (décision du pilote, constat 5) : course au temps indécise (estimation possible, fenêtre jamais ouverte) :
  -- fenêtre « en attente » jusqu'à la décision (une voiture à K.sprintLapsSeen tours), au plus jusqu'à sa fermeture ; la
  -- décision se prend ainsi avant l'ouverture.
- t.state=not mandatory and 'off' or position<opening and 'pending' or undecided and position<=closing and 'pending' or position<=closing and 'open' or 'closed'
+ t.state=not mandatory and 'off' or raceTyres and (not frame.started or timed and refLap<=0) and 'pending' or raceTyres and frame.finished and 'closed' or position<opening and 'pending' or undecided and position<=closing and 'pending' or position<=closing and 'open' or 'closed'
  t.justClosed=before=='open' and t.state=='closed'
  -- Relecture 164e (A4) : ouverture retardée par la décision (fenêtre « en attente » au-delà de son ouverture à l'image
  -- précédente) : appels étalés depuis la position à l'ouverture réelle (t.openedPos, -1 sinon : depuis l'ouverture, comme
@@ -302,7 +355,7 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   t.opened=true; t.openedAt=now; t.openedPos=t.heldOpen and position or -1
   local playerDone=t.heldOpen==true and frame.player>0 and t.cars[frame.player].windowStops>=p.mandatoryStops
   if t.note then t.note('INFO',csp and 'fenetre d arret ouverte (CSP)' or string.format('fenetre d arret ouverte: %.0f a %.0f %% de la course',opening*100,closing*100),-1) end
-  if p.pitMessage and announce and not playerDone then if csp then announce('pitOpenCsp') else announce('pitOpen',opening*100,closing*100) end end
+  if p.pitMessage and announce and not playerDone and not raceTyres then if csp then announce('pitOpenCsp') else announce('pitOpen',opening*100,closing*100) end end
  end
  t.heldOpen=t.state=='pending' and position>=opening
  -- 2.0.6 g (décision du pilote du 23 novembre : courses de 5 tours avec arrêt obligatoire, 9 IA sur 19 jamais arrêtées) :
@@ -323,6 +376,11 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
  -- 2.0.5 c (relecture) : durée du premier tour comptée depuis le départ elle aussi (c.lapAt ; avant : depuis le chargement
  -- de la session, attente sur la grille comprise : tours restants d'une course au temps et fenêtre sous-estimés).
  local started=frame.started==true
+ local lastLap=lapRace and math.floor(closing*frame.sessionLaps+1e-7) or 0
+ local rounds=lapRace and math.max(1,lastLap-math.ceil(opening*frame.sessionLaps-1e-7)+1) or 1
+ local pressured=not csp and not raceTyres and mandatory and
+  (gt or frame.count-1>rounds*K.pitConcurrentMax)
+ local timedDeadline=pressured and not lapRace and refLap>0 and frame.sessionMinutes>0 and position>=closing-refLap/(frame.sessionMinutes*60)
  if started and not t.wasStarted then for i=1,K.maxCars do t.cars[i].lastStop=now; t.cars[i].lapAt=now end end
  t.wasStarted=started
  -- Appels simultanés limités : les IA déjà appelées gardent leur place, les nouvelles attendent.
@@ -344,7 +402,17 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   if c.identity~=identity then
    clear(c); c.identity=identity; c.lastStop=now; c.boxed=a.inPitBox==true; c.boxSince=now
    c.windowStops=frame.session==t.restoredSession and t.restored[identity] or 0
+   if frame.session==t.restoredSession and raceTyres then TyreRule.restore(t,c) end
   end
+
+  local here=driverLap and a.lapValid and a.lap/frame.sessionLaps or position
+  local isOpen=t.state=='open'
+  if driverLap then isOpen=here>=opening and here<=closing end
+  -- Freeze window eligibility at pit entry. A qualifying entry still needs
+  -- a box visit and a pass-through cannot count as service.
+  if gt and (a.pit or a.inPitBox) then
+   if c.entryOnTime==nil then c.entryOnTime=isOpen and not closed and not a.teleport and started end
+  else c.entryOnTime=nil end
   -- Dépannage demandé par l'app (image précédente) ou saut de position : l'arrivée à l'emplacement dans les
   -- K.towWindow s suivantes n'est pas un arrêt (AC peut signaler l'emplacement une image après le saut).
   -- 2.0.8-test2h28 (journaux du 7 décembre : « depannee depuis ? m » à chaque diagnostic ; le dépannage est exécuté à
@@ -361,7 +429,10 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    if not a.teleport and not a.pit and not a.inPitBox then c.towFrom=a.splineValid and a.spline or nil; c.towLat=a.lineLatValid and a.lineLat or a.trackLatValid and a.trackLat or nil end
   end
   -- Beta 1.58 : composé sec roulé en piste, course lancée (règle F1 : un composé différent de ceux déjà roulés).
-  if frame.started and not a.pit and a.compoundIndex~=nil and a.dryCompounds and a.dryCompounds[a.compoundIndex] and not c.usedDry[a.compoundIndex] then c.usedDry[a.compoundIndex]=true; c.usedCount=c.usedCount+1 end
+  if not raceTyres and frame.started and not a.pit and a.compoundIndex~=nil and a.dryCompounds and a.dryCompounds[a.compoundIndex] and not c.usedDry[a.compoundIndex] and a.valid and not a.inPitBox then
+   c.usedDry[a.compoundIndex]=true; c.usedCount=c.usedCount+1
+  end
+  if raceTyres and not waived then TyreRule.inspect(t,c,a,p,frame,now) end
   -- Beta 1.58 : un passage dans la voie des stands finit à sa sortie (un nouveau service redevient possible).
   if not a.pit then c.laneVisit=nil; c.laneStopped=false end
   -- Beta 1.59 (relecture de la 1.58) : passage servi seulement une fois la voiture vraiment arrêtée à son emplacement.
@@ -423,8 +494,16 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
     -- l'ouverture de la fenêtre ; ailleurs, la fenêtre comme avant.
     local early=not underRed and position<opening and p.pitCompoundChange and t.neutralCount==true
     local counts=mandatory and position<=closing and (underRed and p.redFlagWork or not underRed and (position>=opening or early)) and not closed and not (dq and dq[i])
+    if gt and not underRed then counts=c.entryOnTime==true and not (dq and dq[i]) end
+    if gt then c.doneInWindow=counts==true end
     c.pendingCompound=nil; c.pendingUntil=nil
-    if counts and a.player and p.pitCompoundChange and a.compoundIndex~=nil then c.pendingCompound=a.compoundIndex
+    -- 2.2.0 (correction de la version de Codex) : avec la règle des deux gommes (raceTyres), src/tyrepolicy.lua ne relève
+    -- que des preuves (pneus changés, composés) ; l'arrêt compte quand il est fait, comme en 2.1.0, même gomme illisible
+    -- ou changement refusé par AC : jamais un appel à chaque tour. Joueur : compté au changement de composé (2.1.0) ;
+    -- Monaco (deux arrêts) : compté aux jeux de pneus changés (src/tyrepolicy.lua).
+    if counts and raceTyres then c.setPending=true; c.stopEvidence=false; c.nativeChange=a.changingTyres==true end
+    if counts and raceTyres and a.player and p.monacoSets then t.dirty=true
+    elseif counts and a.player and p.pitCompoundChange and a.compoundIndex~=nil then c.pendingCompound=raceTyres and c.lastCompound or a.compoundIndex
     elseif counts then c.windowStops=c.windowStops+1; t.dirty=true end
     countedNow=counts
     if counts and early and t.note and active then t.note('INFO',string.format('arret aux stands compte sous neutralisation, avant la fenetre: %s',a.name),i) end
@@ -445,7 +524,9 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
  if c.pendingCompound~=nil then
   local changed=a.compoundIndex~=nil and a.compoundIndex~=c.pendingCompound
   if changed then
-   c.windowStops=c.windowStops+1; t.dirty=true
+   -- 2.2.0 : compté dès que le composé change, comme en 2.1.0 ; deux gommes (raceTyres) : la règle est remplie, une fois.
+   if raceTyres then c.windowStops=math.max(c.windowStops,1) else c.windowStops=c.windowStops+1 end
+   t.dirty=true
    local from,to=tyreShort(a,c.pendingCompound),tyreShort(a,a.compoundIndex)
    if t.note and active then t.note('INFO',string.format('arret aux stands du joueur compte: compose change (%s -> %s, %d dans la fenetre)',from,to,c.windowStops),i) end
    notice(t,'counted',from,to,now+K.pitNoticeCounted,c.pendingCompound,a.compoundIndex)
@@ -471,31 +552,47 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
   c.mandAt=-1
   -- IA disqualifiée (garée à son stand), arrivée ou hors course : ni comptée ni appelée, aucune place d'appel retenue.
   if active and a.valid and a.control and not a.player and not a.finished and not a.safetyCar and not (dq and dq[i]) then
-   local want=false
+   local want,priority=false,false
    if mandatory then
     t.total=t.total+1
     if c.windowStops>=p.mandatoryStops then t.done=t.done+1
     -- Relecture 1.52 : appel seulement fenêtre ouverte (jamais une fois fermée) ; un seul arrêt obligatoire depuis la
     -- 1.51, placé dans la fenêtre selon la graine.
-    elseif t.state=='open' then
+    elseif isOpen then
      -- Relecture 164e (A4) : depuis l'ouverture réelle quand elle a été retardée par la décision.
      local from=math.max(opening,t.openedPos or -1)
      local span=closing-from
      -- Affinage 1.63 (course courte) : appel au plus tard t.callBy (un tour avant la fermeture effective).
-     local at=from+span*K.pitSpread*U.unit(seed,i,K.pitSalt)
+     local at=callPoint(seed,i,from,span,p.mandatoryStops,c.windowStops)
      if callBy and at>callBy then at=callBy end
-     want=position>=at
+     want=here>=at
      -- Beta 1.42 (stratégie individuelle) : arrêt obligatoire aligné sur l'arrêt prévu par le stratège s'il tombe plus
      -- tard dans la fenêtre (avancement relu de l'image précédente) ; jamais au-delà de la fin de la fenêtre (moins la
      -- marge de la stratégie).
      local planAt=cmd.stratPlanAt or -1
-     if want and not csp and not c.wanted and planAt>position and planAt<closing-span*K.strategyWindowMargin then want=false end
+     if want and not csp and not c.wanted and planAt>here and planAt<closing-span*K.strategyWindowMargin and (not callBy or planAt<=callBy) then want=false end
      -- 2.1.0 (plan pour SpotterEngineer) : point d'appel retenu (graine, ou arrêt prévu par le stratège s'il tombe plus tard).
-     c.mandAt=(not csp and planAt>at and planAt<closing-span*K.strategyWindowMargin) and planAt or at
+     c.mandAt=(not csp and planAt>at and planAt<closing-span*K.strategyWindowMargin and (not callBy or planAt<=callBy)) and planAt or at
+     if pressured and (timedDeadline or lapRace and here*frame.sessionLaps+1e-7>=lastLap) then
+      -- A queue limited to eight *outstanding* requests cannot get a full
+      -- field through a single eligible lap. Spread the radio calls early
+      -- on that lap. Never defer a request which was already made.
+      priority=true
+      if lapRace and gt and not c.wanted and a.splineValid and not a.pit then
+       local fraction=0.035+0.38*U.unit(seed,i,K.pitSalt)
+       if t.entrySpline>0.15 then fraction=math.min(fraction,math.max(0,t.entrySpline-0.18)) end
+       want=a.spline>=fraction
+      else want=true end
+     end
+     if raceTyres then
+      c.mandAt=TyreRule.call(c,p,opening,closing,callBy,U.unit(seed,i,K.pitSalt+c.windowStops*71),planAt)
+      want=position>=c.mandAt and not c.setPending
+     end
     -- 2.1.0 (plan pour SpotterEngineer) : fenêtre pas encore ouverte : même point d'appel estimé (même graine, depuis
     -- l'ouverture, ou depuis la position si l'ouverture attend la décision de la course sprint) ; publié seulement.
     elseif t.state=='pending' then
-     c.mandAt=M.mandatoryAt(seed,i,math.max(opening,t.heldOpen and position or -1),closing,callBy,cmd.stratPlanAt or -1,csp)
+     c.mandAt=raceTyres and TyreRule.call(c,p,opening,closing,callBy,U.unit(seed,i,K.pitSalt+c.windowStops*71),cmd.stratPlanAt or -1)
+      or M.mandatoryAt(seed,i,math.max(opening,t.heldOpen and position or -1),closing,callBy,cmd.stratPlanAt or -1,csp,p.mandatoryStops,c.windowStops)
     end
    end
    -- Beta 1.58 : borne propre à la demande d'arrêt obligatoire (jamais la fin de relais) : servie K.pitRequestServiceMax
@@ -514,7 +611,9 @@ function M.update(t,frame,commands,p,profile,now,seed,announce,red,dq,closed,bus
    -- Au plus quelques IA appelées en même temps hors de la voie des stands : pas de bouchon à l'entrée.
    c.deferred=false
    -- 2.0.6 g : arrêt obligatoire encore dû : limite adaptée à la fenêtre (callLimit) ; autres appels : K.pitConcurrent.
-   if want and not a.pit and not c.wanted then if requested<K.pitConcurrent or mandatory and c.windowStops<p.mandatoryStops and requested<callLimit then requested=requested+1 else want=false; c.deferred=true end end
+   -- 2.2.0 (correction) : appel prioritaire de fin de fenêtre borné lui aussi : jamais plus de K.pitConcurrentMax IA appelées
+   -- à la fois (LOCK_PIT_CALLS_SHORT_WINDOW_205, LOCK_PIT_PRIORITY_CAP_220A).
+   if want and not a.pit and not c.wanted then if priority and requested<K.pitConcurrentMax or requested<K.pitConcurrent or mandatory and c.windowStops<p.mandatoryStops and requested<callLimit then requested=requested+1 else want=false; c.deferred=true end end
    if want and not c.wanted and t.note then t.note('INFO',string.format('arret demande: %s, %s',mandatory and c.windowStops<p.mandatoryStops and 'obligatoire' or 'fin de relais',a.name),i) end
    c.wanted=want
    if not want and not served then c.requestServices=0 end
@@ -572,8 +671,39 @@ end
 -- Relecture 1.52 : clé du modèle (circuit|voiture) gardée par voiture, refaite seulement quand l'un ou l'autre change
 -- (jamais une chaîne par IA et par image).
 local function modelKey(c,frame,a)
- if c.keyTrack~=frame.track or c.keyId~=a.id then c.keyTrack=frame.track; c.keyId=a.id; c.key=frame.track..'|'..a.id end
+ local rate,layout=frame.fuelRate or 1,frame.layout or ''
+ if c.keyTrack~=frame.track or c.keyId~=a.id or c.keyLayout~=layout or c.keyRate~=rate or c.keyLength~=frame.length then
+  c.keyTrack,c.keyId,c.keyLayout,c.keyRate,c.keyLength=frame.track,a.id,layout,rate,frame.length
+  c.key=(frame.track or '')..(layout~='' and ':'..layout or '')..'|'..(a.id or '')..(rate~=1 and '@'..rate or '')
+ end
  return c.key
+end
+
+-- AC returns zero before a fuel estimate is available. Query each model
+-- at most once and keep slow INI reads away from the driving loop.
+local function estimate(t,frame,a)
+ if not frame.readConsumption or not a.id or a.id=='' or (frame.length or 0)<=0 then return 0 end
+ local entries=t.economy
+ if not entries then entries={}; t.economy=entries end
+ local km=entries[a.id]
+ if km==nil then
+  if (t.dataReads or 0)>=2 then return 0 end
+  t.dataReads=(t.dataReads or 0)+1
+  local ok,value=pcall(frame.readConsumption,a.index)
+  km=ok and U.finite(value) and value>=0.15 and value<=60 and value or 0
+  entries[a.id]=km
+ end
+ if km==0 then return 0 end
+ local liters=frame.length*0.001/km*(frame.fuelRate or 1)*1.1
+ return liters>0 and liters<(a.maxFuel or 0)*K.fuelLapShare and liters or 0
+end
+function M.consumption(t,c,frame,a,canRead)
+ if (frame.fuelRate or 1)<=0 then return 0 end
+ if c and (c.perLap or 0)>0 then return c.perLap end
+ local model=c and t and t.models and t.models[modelKey(c,frame,a)]
+ if model and model.perLap>0 and (not model.length or model.length==frame.length) then return model.perLap end
+ if (a.fuelPerLap or 0)>0 then return a.fuelPerLap end
+ return canRead and t and estimate(t,frame,a) or 0
 end
 -- Relecture 1.52 : durée du tour apprise quel que soit le réglage du carburant (fuel faux : carburant laissé à AC,
 -- consommation coupée ou inconnue) ; la consommation seulement avec fuel.
@@ -589,7 +719,7 @@ local function learn(t,c,a,frame,now,fuel)
    if fuel and c.perLap>0 and c.lapTime>0 then
     local key=modelKey(c,frame,a); local model=t.models[key]
     if not model then model={}; t.models[key]=model end
-    model.perLap=c.perLap; model.lapTime=c.lapTime
+    model.perLap=c.perLap; model.lapTime=c.lapTime; model.length=frame.length
    end
   end
   -- Relecture 1.42 : un tour neutralisé (voiture de sécurité, VSC, FCY, drapeau rouge ; t.neutral mis par strategy.lua)
@@ -639,8 +769,9 @@ function M.ignored(t,frame,commands,red)
 end
 function M.fuel(t,frame,commands,p,profile,now,red)
  local mode=p.pitFuel
- local learning=profile=='C' and not frame.online and not frame.replay
- local on=learning and mode~='ac' and frame.fuelRate>0
+ local running=(profile=='Q' or profile=='P') and p.qualiRuns and p.realisticPace
+ local learning=(profile=='C' or running) and not frame.online and not frame.replay
+ local on=learning and (running or mode~='ac') and (frame.fuelRate or 1)>0
  for i=1,frame.count do
   local a=frame.cars[i]; local c=t.cars[i]; local cmd=commands[i]
   cmd.fuelTarget=-1; cmd.fuelLaps=0; cmd.fuelSet=-1
@@ -650,11 +781,24 @@ function M.fuel(t,frame,commands,p,profile,now,red)
   -- dans strategy.lua), même carburant laissé à AC ou consommation coupée.
   if eligible and not (on and fuel) then learn(t,c,a,frame,now,false) end
   if on and fuel then
+   -- Keep fractional opening laps, pit visits and caution laps out of the model.
+   local first=c.fuelLap<0
+   local bad=p.realisticPace and (a.teleport or a.offtrack or a.lapValid==false or t.neutral)
+   if bad then c.pitLap=true end
    learn(t,c,a,frame,now,true)
+   if bad or p.realisticPace and first and (a.spline or 0)>0.08 then c.pitLap=true end
+  end
+  if on and fuel and profile=='C' then
    local model=t.models[modelKey(c,frame,a)]
-   local perLap=c.perLap>0 and c.perLap or model and model.perLap or a.fuelPerLap or 0
+   local perLap=M.consumption(t,c,frame,a,p.realisticPace and not frame.started)
    local lapTime=c.lapTime>0 and c.lapTime or model and model.lapTime or 0
    local left=lapsLeft(frame,a,lapTime)
+   -- 2.2.0 (relecture du 22 déc.) : avant le départ, la course entière. Au changement de séance, AC laisse 1 à 5 s le compteur
+   -- de tours de la séance d'avant : après des qualifications, le plein (écrit une seule fois) était calculé pour la course
+   -- moins ces tours (Spa, 17 décembre : 11 IA sur 21 parties avec 14 à 19 L, à sec après quelques tours).
+   if not frame.started then
+    left=frame.sessionLaps>0 and not frame.timedRace and frame.sessionLaps or frame.sessionMinutes>0 and lapTime>0 and math.ceil(frame.sessionMinutes*60/lapTime)+1 or -1
+   end
    if perLap>0 and left>=0 then
     local reserve=perLap*K.fuelReserveLaps
     if not frame.started then
@@ -662,6 +806,9 @@ function M.fuel(t,frame,commands,p,profile,now,red)
       local full=math.min(a.maxFuel,left*perLap*K.fuelMargin+reserve)
       if full>a.fuel+K.fuelStep then cmd.fuelSet=full end
      end
+    -- 2.2.0 (correction de la version de Codex) : pas de coupure « sans ravitaillement » (noRefuel) ici. En mode « plan »,
+    -- la cible est déjà bornée au carburant à bord : rien d'ajouté quand le plein tient jusqu'à l'arrivée, seulement le
+    -- manque sinon (réservoir trop court) ; jamais une panne sèche provoquée par l'app (LOCK_NO_REFUEL_NEVER_DRY_220A).
     elseif cmd.rulePit or cmd.weatherManaged and cmd.weatherPit then
      local laps=left
      if mode=='refuel' and not red then laps=stintLaps(p,lapTime,left) end
@@ -677,20 +824,28 @@ end
 -- Arrêts obligatoires déjà faits, conservés à travers un rechargement de l'app au cours de la même session.
 function M.serialize(t,session)
  local rows={tostring(session)}
- for i=1,K.maxCars do local c=t.cars[i]; if c.identity~='' and c.windowStops>0 and c.identity:match('^[%w_%-]+$') then rows[#rows+1]=c.identity..','..c.windowStops end end
+ for i=1,K.maxCars do
+  local c=t.cars[i]
+  if c.identity~='' and c.identity:match('^[%w_%-]+$') then
+   if c.windowStops>0 then rows[#rows+1]=c.identity..','..c.windowStops end
+   if t.tyreRule then TyreRule.append(rows,c) end
+  end
+ end
  -- Relecture 164d : décision de la course sprint (levée 0|1, km, tour retenu, dite 0|1) ; « * » : jamais pris pour une voiture.
  if t.sprint~=nil then rows[#rows+1]=string.format('*sprint,%d,%.3f,%.3f,%d',t.sprint and 1 or 0,t.sprintKm,t.sprintLap,t.sprintSaid and 1 or 0) end
  -- Relecture 164e (A2) : course encore indécise : « u » (jamais lu par le motif de la décision ni par celui des voitures).
  if t.sprint==nil then rows[#rows+1]='*sprint,u' end
+ if t.tyreShort~=nil then rows[#rows+1]='*short,'..(t.tyreShort and 1 or 0) end
  return table.concat(rows,'\n')
 end
 -- Redémarrage de la session : les arrêts mémorisés avant le rechargement ne valent plus.
-function M.forget(t) t.restored={}; t.restoredUndecided=false; t.restoredSession=-1; t.restoredSprint=nil end
+function M.forget(t) t.restored={}; t.tyreHistory=nil; t.restoredUndecided=false; t.restoredSession=-1; t.restoredSprint=nil; t.restoredShort=nil end
 function M.restore(t,text,session)
  if type(text)~='string' or #text>K.maxZoneBytes or tonumber(text:match('^(%d+)'))~=session then return end
  t.restoredSession=session
  -- Relecture 1.52 : un seul arrêt obligatoire depuis la 1.51.
- for identity,stops in text:gmatch('\n([%w_%-]+),(%d+)') do t.restored[identity]=math.min(1,tonumber(stops)) end
+ for identity,stops in text:gmatch('\n([%w_%-]+),(%d+)') do t.restored[identity]=math.min(2,tonumber(stops)) end
+ TyreRule.load(t,text)
  -- Relecture 164d : décision de la course sprint de la même session, appliquée par M.update (après M.reset).
  local lifted,km,lap,said=text:match('\n%*sprint,([01]),(%-?[%d%.]+),([%d%.]+),([01])')
  t.restoredSprint=nil
@@ -698,6 +853,7 @@ function M.restore(t,text,session)
  -- Relecture 164e (A2) : course encore indécise à la sauvegarde (même session) : la règle de l'ancienne sauvegarde
  -- (« fenêtre atteinte : maintenu ») ne vaut pas.
  t.restoredUndecided=text:find('\n*sprint,u',1,true)~=nil
+ local short=text:match('\n%*short,([01])'); t.restoredShort=nil; if short then t.restoredShort=short=='1' end
 end
 -- Relecture 164d : message de la course sprint émis dans cette image puis écarté par un plus important (engine.lua, avant
 -- Incidents.flushHeld) : redemandé, dit dès que le départ et les messages se sont tus.

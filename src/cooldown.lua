@@ -5,7 +5,8 @@
 -- K.coolRoomRange m derrière : décalage K.coolOffset vers le côté libre (jamais vers une voiture à côté), rendu ensuite.
 -- Le moteur ne pilote plus une voiture arrivée (ni toute la grille une fois la session finie) : ce module ne donne que
 -- ces deux consignes (src/applier.lua, M.cooldown) ; voie des stands et fin de session : tout est rendu à AC.
--- Le joueur n'est jamais touché.
+-- Le joueur n'est jamais touché ; sa voiture sous pilote automatique (frame.view) fait le même tour, mais n'est jamais garée d'office :
+-- il doit pouvoir reprendre le volant.
 -- 2.0.8-test2h4 (course du pilote du 6 décembre, voir K.finishParkWindow) : session finie, une IA (arrivée ou non) que le
 -- jeu pose d'un coup à son stand (retrait de CSP, « will rejoin ») y reste garée sans pilote jusqu'à la fin de la session
 -- (c.park, servi par src/applier.lua, M.cooldown) : elle ne repart plus se traîner en piste, la course est finie.
@@ -24,7 +25,7 @@ function M.new()
  for i=1,K.maxCars do t.cars[i]={on=false,cap=0,ref=0,offset=0,noted=false,identity='',park=false,teleAt=-math.huge} end
  return t
 end
-local function clear(c) c.on=false; c.cap=0; c.ref=0; c.offset=0 end
+local function clear(c) c.on=false; c.cap=0; c.ref=0; c.offset=0; c.stuck=0; c.home=false end
 -- Voiture encore en course derrière, à moins de K.coolRoomRange m : côté libre vers lequel se décaler, dans le repère
 -- interne (celui du moteur et de Perception.occupancy ; 0 : rien à faire). Le côté est celui de la piste le plus large
 -- (bords connus), jamais celui d'une voiture déjà à côté (Perception.occupancy).
@@ -64,11 +65,11 @@ function M.step(t,frame,states,bins,race,dt,note,g,ended)
    -- Relecture de la test2h8 : arrivée neutralisée (course finie pour le meneur, garde encore « ready », le moteur conduit
    -- encore) : jamais garée pendant cette fenêtre ; une IA déjà arrivée posée à son stand par le jeu y est notée, et garée
    -- dès la fin de la fenêtre si elle y est encore.
-   if race and frame.finished==true and a.finished and a.valid and a.control and not a.player and not a.safetyCar then
+   if race and frame.finished==true and a.finished and a.valid and a.control and not a.player and i~=frame.view and not a.safetyCar then
     if a.teleport then c.teleAt=t.time end
     c.parkLater=a.inPitBox and (c.parkLater or t.time-c.teleAt<=K.finishParkWindow)
    else c.teleAt=-math.huge; c.parkLater=false end
-  elseif not c.park and a.valid and a.control and not a.player and not a.safetyCar then
+  elseif not c.park and a.valid and a.control and not a.player and i~=frame.view and not a.safetyCar then
    if a.teleport then c.teleAt=t.time end
    if a.inPitBox and (t.time-c.teleAt<=K.finishParkWindow or c.parkLater) then
     c.parkLater=false
@@ -88,6 +89,10 @@ function M.step(t,frame,states,bins,race,dt,note,g,ended)
     c.on=true; c.cap=math.max(a.kmh,K.coolMinKmh); c.ref=a.kmh; c.offset=0
     if not c.noted then c.noted=true; if note then note('INFO',string.format('tour de deceleration: %s',a.name~='' and a.name or a.id),i) end end
    end
+   -- 2.2.0 (le pilote, 23 décembre : « après la ligne d'arrivée il y a eu un carambolage et ça bug complètement » ; trace : au Red Bull
+   -- Ring, dans la montée, deux voitures calent et s'arrêtent, treize s'immobilisent derrière ; vu aussi app coupée) : arrivée, arrêtée en
+   -- piste depuis K.coolStuckTime s : ramenée à son stand (src/applier.lua, M.cooldown). Jamais la voiture du joueur.
+   c.stuck=a.kmh<K.coolStuckKmh and (c.stuck or 0)+(dt or 0) or 0; c.home=c.stuck>=K.coolStuckTime and i~=frame.view
    local ref=own>0 and own or c.ref
    local target=math.max(K.coolMinKmh,K.coolPace*ref)
    local step=K.coolDecel*3.6*(dt or 0)

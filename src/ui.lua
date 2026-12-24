@@ -5,7 +5,7 @@ local Flash=require('src/flash')
 local Zones=require('src/zones')
 -- Beta 1.61 (tranche A) : genres d'une zone marquée en piste (bouton zone_kind) ; textes dans lang*.lua et tips*.lua.
 -- Beta 1.62 : tables de données regroupées dans D (limite de 200 locales de module de LuaJIT).
-local D={}
+local D={qualifying=require('src/qpanel')}
 D.zoneKinds={'nomove','caution','attack'}
 -- 2.0.6 g (relecture) : zones d'attaque écrites dans le fichier du circuit (Zones.encode : toutes celles du pilote, puis
 -- les apprises confirmées ou coupées), celles que Zones.decode compte jusqu'à K.attackMax.
@@ -61,7 +61,7 @@ local function wrapAll(source) local out={}; for key,text in pairs(source) do ou
 local function globalTips()
  local out={}
  for key,text in pairs(T.globals) do
-  local default=C.globalDefaults[key]; local bounds=C.globalBounds[key]; local value
+  local default=C.globalDefaults[key]; local bounds=key=='overlayScale' and D.scaleBounds or C.globalBounds[key]; local value
   if key=='levelMode' then for j,x in ipairs(C.globalChoices.levelMode) do if x==default then value=L.levelModeLabels[j] end end
   elseif type(default)=='boolean' then value=default and L.tipOn or L.tipOff
   elseif type(default)=='string' then value=L.choices[default] or default
@@ -86,12 +86,22 @@ local function ruleCategoryOf(v,e)
  if v.ruleEdits~=v.edits or v.ruleRevision~=e.revision or v.ruleTarget~=target then v.ruleEdits=v.edits; v.ruleRevision=e.revision; v.ruleTarget=target; v.ruleCategory=C.ruleCategory(target,e.profiles[target],C.switchKeys) end
  return v.ruleCategory,target
 end
+
+-- 2.2.0 : clé des arrêts imposés par la distance, la même que C.distanceDefault : règlement choisi (profiles.C.sport)
+-- s'il y en a un, sinon la catégorie reconnue par ses valeurs (2.1.0). Lue seulement avec C.ruleNoDistanceStop.
+-- Règlement d'une 2.1.0 reconnu par ses valeurs mais jamais choisi (sport vide) : cliquer dessus le choisit vraiment.
+function D.ruleUnsaved(e,name) return name~='base' and (e.profiles.C.sport or '')~=name end
 -- Relecture du 14 décembre (tour 2) : jeu de règles du profil Course (l'arrêt obligatoire ne joue qu'en course : son
 -- époque « sans arrêt » se lit là, quel que soit le profil affiché) ; refait seulement après une modification.
 function D.raceRuleCategory(v,e)
+ local sport=e.profiles.C.sport
+ if sport~=nil and sport~='' then return sport end
  if v.raceRuleEdits~=v.edits or v.raceRuleRevision~=e.revision then v.raceRuleEdits=v.edits; v.raceRuleRevision=e.revision; v.raceRuleCat=C.ruleCategory('C',e.profiles.C,C.switchKeys) end
  return v.raceRuleCat
 end
+
+-- Arrêt imposé par le règlement de la saison (F1 : deux gommes sèches), pas par la distance.
+function D.seasonStop(v,e) local set=C.rulePresets[D.raceRuleCategory(v,e) or '']; return set~=nil and (set.mandatoryStops or 0)>0 end
 -- Textes de la fenêtre dans la langue en cours (Beta 1.16) : infobulles, libellés des choix, des motifs et des
 -- préréglages intégrés ; refaits au changement de langue, avec les textes mémorisés du panneau de drapeaux.
 local function texts(v)
@@ -104,6 +114,7 @@ local function texts(v)
    control.defaultFor=nil; control.valueFor=nil; control.fitLang=nil
    local body=wrap(T.settings[s.key] or s.label)
    local range=s.min and string.format(L.tipRange,number(s.min),number(s.max)) or ''
+   control.hintBody=body
    for _,p in ipairs(C.profiles) do control.hint[p]=body..'\n\n'..wrap(string.format(L.tipDefault,L.profiles[p],shown(s,s.defaults[p]))..range) end
    -- Beta 1.38 : libellés courts de la maquette (L.choiceShort) dans les cases ; les infobulles gardent les longs.
    local short=L.choiceShort[s.key]
@@ -122,6 +133,7 @@ local function texts(v)
  -- Infobulles du diagnostic (Beta 1.39) : état de la calibration, zone de freinage émulée ; coupées une fois.
  v.calibrationTips={}; for phase,text in pairs(L.calibration) do v.calibrationTips[phase]=wrap(text) end
  v.brakeTip=wrap(L.brakeEmulation)
+ v.nativeHint=wrap(L.nativeHint); v.floodHint=wrap(L.floodHint); v.allHint=wrap(L.allHint); v.paceHelp=wrap(L.paceHelp)
  -- Beta 1.52 (relecture) : textes qui citent une constante (longueur d'un nom, taille de la bibliothèque, durée de
  -- l'apprentissage des appels de phares), formatés une fois par langue depuis K.
  v.invalidNameText=string.format(L.invalidPresetName,K.presetNameBytes); v.saveFailedText=string.format(L.presetSaveFailed,K.maxPresets)
@@ -147,7 +159,7 @@ function M.new(e,host,calibration,dirty)
   if s.min then control.step=W.step(s.min,s.max,C.integerKeys[s.key]) end
   controls[#controls+1]=control
  end
- v.tab='home'; v.statusLines={}; v.warnings={}; v.scrolls={}; v.contentHeights={}; v.loadedName=''; v.debugRows={}; v.customActive={}
+ v.tab='home'; v.statusLines={}; v.warnings={}; v.scrolls={}; v.contentHeights={}; v.loadedName=''; v.customActive={}
  v.splits={}; v.warningKinds={}
  v.rulesView='all'; v.ruleLists={all={},stops={},safety={},switch={}}
  for _,control in ipairs(v.controls.rules) do local list=v.ruleLists[ruleView(control.schema.key)]; list[#list+1]=control end
@@ -214,11 +226,11 @@ local function globalReset(v) if v.globalP then touch(v,v.globalP) else v.dirty(
 -- 2.1.0 (garde LuaJIT, 185 locales de module au plus) : champ de M.
 function M.baseline(v,view)
  local e=v.e; local fr=e.frame
- local marks,by,track,length=e.g.builtinMarks or '',e.g.presetBySession,fr and fr.track,fr and fr.length
+ local marks,by,track,length,layout=e.g.builtinMarks or '',e.g.presetBySession,fr and fr.track,fr and fr.length,fr and fr.layout
  v.baselines=v.baselines or {}
  local b=v.baselines[view]
- if not b or b.marks~=marks or b.by~=by or b.track~=track or b.length~=length then
-  b={marks=marks,by=by,track=track,length=length,values=C.presetBaseline(e.g,view,track,length) or false}
+ if not b or b.marks~=marks or b.by~=by or b.track~=track or b.length~=length or b.layout~=layout then
+  b={marks=marks,by=by,track=track,length=length,layout=layout,values=C.presetBaseline(e.g,view,track,length) or false}
   v.baselines[view]=b
  end
  return b.values or nil
@@ -398,8 +410,21 @@ local function toggleOpts(v,key,value)
  o.note=(key=='lightsYellow' or value==false) and L.lightNotes[key] or nil
  return o
 end
+-- 2.2.0 (décision du pilote du 22 déc.) : infobulle et repère du curseur : la valeur que rend le clic droit (préréglage de la
+-- session), pas celle d'usine ; texte refait seulement quand cette valeur change.
+D.hintOf=function(v,control,view)
+ local s=control.schema; local d=resetValue(v,view,s.key,s.defaults[view])
+ if d==s.defaults[view] or type(d)~=type(s.defaults[view]) then return control.hint[view] end
+ local own=control.ownHint; if not own then own={}; control.ownHint=own end
+ local o=own[view]; if not o then o={}; own[view]=o end
+ if o.value~=d or o.lang~=Locale.current or o.base~=control.hint[view] then
+  o.value=d; o.lang=Locale.current; o.base=control.hint[view]
+  o.text=control.hintBody..'\n\n'..wrap(string.format(L.tipDefault,L.profiles[view],shown(s,d))..(s.min and string.format(L.tipRange,number(s.min),number(s.max)) or ''))
+ end
+ return o.text
+end
 local function settingControl(v,control,view,p,x,y,w,locked)
- local c=W.colors(); local s=control.schema; local tip=control.hint[view]
+ local c=W.colors(); local s=control.schema; local tip=D.hintOf(v,control,view)
  local value,changed,reset=p[s.key],false,false
  local mod=modified(s,value,view,v)
  if s.min then
@@ -429,7 +454,7 @@ local function settingControl(v,control,view,p,x,y,w,locked)
    W.right(vt,x+w,y+6,11,inert and c.label or mod and c.cyan or c.text,'mono')
    W.help(tip,x,y,w,20,4)
    local step=control.step
-   local result,right=W.slider(control.id,x+26,y+24,w-52,value,s.min,s.max,step,tip,s.defaults[view])
+   local result,right=W.slider(control.id,x+26,y+24,w-52,value,s.min,s.max,step,tip,resetValue(v,view,s.key,s.defaults[view]))
    if result then value=result; changed=true end
    reset=right
    local minus=W.pm(control.idMinus,'−',x,y+23,tip)
@@ -498,6 +523,8 @@ local function hiddenNote(view,key,shown)
  if key=='floodRangeKm' and not C.hidden(view,'spawnMode') then return 'flood' end
  -- Beta 1.51 : tours lancés (essais et qualifications), refroidissements des IA (qualifications).
  if key=='qualiTraffic' then return 'quali' end
+
+ if key=='qualiFormat' then return view~='Q' and 'qualiQ' or nil end
  -- Relecture 1.59 : vrais passages en piste, note seulement quand le profil affiché n'est pas un profil d'essais.
  if key=='qualiRuns' then return not shown.quali and 'quali' or nil end
  -- Beta 1.56 : vos sorties en essais et qualifications, masquées en course.
@@ -595,7 +622,45 @@ end
 -- rules_reset) : mêmes identifiants qu'avant pour la catégorie ; une nouvelle saison = un jeu de C.rulePresets ajouté
 -- à sets et son année à years. Époques F1 (14 déc.) : libellé = première année de l'époque, nom complet dans la carte ;
 -- default : jeu appliqué au premier clic sur la catégorie (F1 2015-2025, le jeu F1 d'avant les époques).
-D.ruleFamilies={{id='base',sets={'base'}},{id='F1',sets={'F1_1950','F1_1993','F1_2007','F1_2010','F1','F1_2026','F1_2027'},years={'1950','1993','2007','2010','2015','2026','2027'},default='F1'},{id='GT',sets={'GT'}},{id='Endurance',sets={'Endurance'}}}
+D.ruleFamilies=C.ruleFamilies
+-- Keep every season accessible without cycling through a long list.
+function D.seasonRows(v,fi,w,home)
+ local family=D.ruleFamilies[fi]
+ local key=home and 'homeSeasonLayout' or 'rulesSeasonLayout'
+ local memo=v[key]
+ if memo and memo.width==w and memo.family==fi and memo.lang==Locale.current then return memo end
+ local rows={width=w,family=fi,lang=Locale.current}
+ local n=#family.sets
+ local cols=n
+ if not W.segmentFits(family.years,w) then
+  cols=math.max(1,math.min(7,math.floor(w/44)))
+  cols=math.ceil(n/math.ceil(n/cols))
+ end
+ for i=1,n,cols do
+  local row={labels={},ids={},tips={},offset=i-1,name=(home and 'homeseason' or 'rules_season')..i}
+  for j=i,math.min(n,i+cols-1) do
+   row.labels[#row.labels+1]=family.years[j]
+   row.ids[#row.ids+1]=(home and v.homeSeasonIds or v.ruleSeasonIds)[fi][j]
+   row.tips[#row.tips+1]=v.ruleSeasonTips[fi][j]
+  end
+  rows[#rows+1]=row
+ end
+ v[key]=rows
+ return rows
+end
+function D.seasonSelector(rows,family,current,x,y,w,h,step)
+ local at=0
+ for k,set in ipairs(family.sets) do if set==current then at=k;break end end
+ local name
+ for k,row in ipairs(rows) do
+  local top=y+(k-1)*step
+  if W.visible(top,h) then
+   local picked=W.segment(row.name,row.labels,x,top,w,h,at-row.offset,nil,row.ids,row.tips)
+   if picked then name=family.sets[picked+row.offset] end
+  end
+ end
+ return name
+end
 function D.ruleFamilyIndex(name)
  for i,family in ipairs(D.ruleFamilies) do for _,set in ipairs(family.sets) do if set==name then return i end end end
  return nil
@@ -611,7 +676,7 @@ function D.ruleFamilyTexts(v,w)
   ids[i]=idOf('rules_',family.id); v.homeRuleIds[i]=idOf('homerule_',family.id); tips[i]=family.years and v.tips.ui.ruleFamilySeasons or v.tips.rules[family.sets[1]]
   local sids,hids,stips={},{},{}
   for k,set in ipairs(family.sets) do
-   local tag=family.id..'_'..(family.years and family.years[k] or set)
+   local tag=family.id..'_'..(family.years and family.years[k]:gsub(' ','') or set)
    sids[k]=idOf('rules_',tag); hids[k]=idOf('homerule_',tag); stips[k]=v.tips.rules[set]
   end
   v.ruleSeasonIds[i]=sids; v.homeSeasonIds[i]=hids; v.ruleSeasonTips[i]=stips
@@ -635,6 +700,7 @@ local function ruleBlock(v,e,x,y,w)
  local seasons=family.years~=nil and #family.sets>1
  local iw=w-20
  D.ruleFamilyTexts(v,iw)
+ local rows=seasons and D.seasonRows(v,fi,iw,false)
  local top=y
  local note=C.solo(v.view) and L.ruleJ or L.rulePresets
  local nh=#W.lines(note,iw,12)*W.lineHeight(12)
@@ -642,7 +708,7 @@ local function ruleBlock(v,e,x,y,w)
  local dh=#W.lines(desc,iw-20,12)*W.lineHeight(12)
  local cardH=50+dh+10
  local tail=#W.lines(L.ruleRaceOnly,iw,12)*W.lineHeight(12)
- local height=8+24+6+nh+10+16+38+(seasons and 54 or 0)+cardH+8+tail+8+28+10
+ local height=8+24+6+nh+10+16+38+(seasons and 16+38*#rows or 0)+cardH+8+tail+8+28+10
  W.panel(x,y,w,height)
  y=y+8
  if W.visible(y,24) then W.heading(L.ruleSetsHeading,x+10,y,w-20) end
@@ -656,26 +722,16 @@ local function ruleBlock(v,e,x,y,w)
   local picked=W.segment('rules_family',v.ruleFamilyLabels,x+10,y,iw,28,category and fi or 0,nil,v.ruleFamilyIds,v.ruleFamilyTips)
   local pick=picked and D.ruleFamilies[picked]
   local name=pick and (v.ruleSeasonPick[pick.id] or pick.default or pick.sets[1])
-  if name and name~=category then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
+  if name and (name~=category or D.ruleUnsaved(e,name)) then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
  end
  y=y+38
  -- 2. Saison du règlement (catégorie à plusieurs saisons) : segment, ou bouton à défilement s'il y en a trop.
  if seasons then
   if W.visible(y,16) then W.label(L.ruleSeasonLabel,x+10,y) end
   y=y+16
-  if W.visible(y,28) then
-   local at=0; for k,set in ipairs(family.sets) do if set==category then at=k end end
-   local picked
-   if W.segmentFits(family.years,iw) then
-    picked=W.segment('rules_season',family.years,x+10,y,iw,28,at,nil,v.ruleSeasonIds[fi],v.ruleSeasonTips[fi])
-   else
-    local k=0; for j,set in ipairs(family.sets) do if set==shown then k=j end end
-    if W.cycle('rules_season',family.years[k] or '',x+10,y,iw,28,v.tips.ui.ruleFamilySeasons) then picked=k%#family.sets+1 end
-   end
-   local name=picked and family.sets[picked]
-   if name and name~=category then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
-  end
-  y=y+38
+  local name=D.seasonSelector(rows,family,category,x+10,y,iw,28,38)
+  if name and (name~=category or D.ruleUnsaved(e,name)) then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
+  y=y+38*#rows
  end
  -- 3. Carte du jeu de règles appliqué : nom, caractéristiques, détail.
  if W.visible(y,cardH) then
@@ -861,7 +917,7 @@ local function patternBlock(v,p,x,y,w)
  if v.patternSource~=p.classPatterns or v.patternProfile~=v.view then
   local rows=C.patterns(p.classPatterns)
   for i=1,K.maxPatterns do local r=v.patternRows[i]; r.pattern=rows[i] and rows[i].pattern or ''; r.class=rows[i] and rows[i].class or 1 end
-  v.patternSource=p.classPatterns; v.patternProfile=v.view; v.patternAdded=nil
+  v.patternSource=p.classPatterns; v.patternProfile=v.view; v.patternAdded=nil; v.patternInvalid=false
  end
  local used=0; for i=1,K.maxPatterns do if v.patternRows[i].pattern~='' then used=used+1 end end
  if v.patternCountFor~=used then v.patternCountFor=used; v.patternCountText=string.format(L.patternCount,used,K.maxPatterns) end
@@ -935,7 +991,8 @@ local function globalChoice(id,labels,x,y,w,at,tip)
 end
 -- Réglage global à curseur (options globales, overlay) : libellé, valeur, curseur avec repère du défaut.
 local function globalSlider(v,g,id,key,label,valueLabel,x,y,w,step,tip)
- local c=W.colors(); local bounds=C.globalBounds[key]
+ -- 2.2.0 (méthode v5) : taille de l'overlay réglée de 0,5 à 1,5 (une valeur plus grande enregistrée avant reste lue, dessinée à 1,5).
+ local c=W.colors(); local bounds=key=='overlayScale' and D.scaleBounds or C.globalBounds[key]
  if W.visible(y,44) then
   local mod=math.abs((g[key] or 0)-(C.globalDefaults[key] or 0))>K.uiEpsilon
   local lx=x; if mod then W.marker(lx,y+9); lx=lx+12 end
@@ -1047,7 +1104,7 @@ local function statusLines(v,e,group,view,p,out)
   local pits=e.pits
   if e.g.mandatoryManual==true then out[#out+1]=L.mandatoryManualNote
   -- Relecture du 14 déc. : époque F1 sans arrêt obligatoire (C.ruleNoDistanceStop) : jamais selon la distance.
-  elseif C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] then out[#out+1]=L.mandatoryEraNote
+  elseif C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] then out[#out+1]=D.seasonStop(v,e) and L.mandatorySeasonNote or e.profiles.C.sport=='GT_Endurance' and L.mandatoryGtNote or L.mandatoryEraNote
   elseif pits.sprint~=nil and pits.sprintKm>=0 then out[#out+1]=string.format(pits.sprint and L.mandatoryAutoOff or L.mandatoryAutoOn,pits.sprintKm,C.K.sprintMaxKm)
   else out[#out+1]=string.format(L.mandatoryAuto,C.K.sprintMaxKm) end
  end
@@ -1128,7 +1185,7 @@ local function overlayBlock(v,e,x,y,w)
  -- Taille et fond.
  if W.visible(yl,24) then W.heading(L.subgroups.overlaySize[1],x,yl,cw,L.subgroups.overlaySize[2]) end
  yl=yl+30
- if v.scaleFor~=g.overlayScale then v.scaleFor=g.overlayScale; v.scaleText=number(g.overlayScale)..'×' end
+ if v.scaleFor~=g.overlayScale then v.scaleFor=g.overlayScale; v.scaleText=number(D.hudScale(g))..'×' end
  yl=yl+globalSlider(v,g,'overlay_scale','overlayScale',L.overlayScale,v.scaleText,x,yl,cw,K.overlayScaleStep,tips.overlayScale)
  if W.visible(yl,46) then
   choiceHead(L.overlayBackground,v.backgroundDefault,x,yl,cw); W.help(tips.overlayBackground,x,yl,cw,20,4)
@@ -1165,6 +1222,39 @@ local function overlayBlock(v,e,x,y,w)
  yl=yl+globalSlider(v,g,'window_scale','windowScale',L.windowScale,v.windowScaleText,x,yl,cw,K.windowScaleStep,tips.windowScale)
  if W.visible(yl,28) then globalSwitch(v,g,'app_sounds','appSounds',L.appSounds,x,yl,cw,tips.appSounds) end
  yl=yl+28
+ yl=yl+6
+ if W.visible(yl,28) and W.button('native_restore',L.nativeReset,x,yl,cw,24,false,v.nativeHint) then
+  Cspgui.requestNative(g); e.restoreNative=true; e.nativeRestored=nil; mark(v)
+ end
+ yl=yl+28
+ if g.cspHideMessages or g.cspHideFlags or g.overlayBlockMessages or g.overlayNativeBox then e.nativeRestored=nil end
+ if e.restoreNative or e.nativeRestored~=nil then
+  yl=yl+W.message(e.restoreNative and L.restoreQueued or e.nativeRestored and L.restoreDone or L.restoreFailed,x,yl,cw,e.nativeRestored==false and 'wn' or 'mut')+4
+ end
+ if (g.floodBackup or '')~='' then
+  if e.trafficRestored then e.trafficRestored=nil end
+  if W.visible(yl,28) and W.button('traffic_restore',L.floodReset,x,yl,cw,24,false,v.floodHint) then
+   e.profiles.J.spawnMode='native'; C.retouch(g,'J','spawnMode'); e.restoreTraffic=true; e.trafficRestored=nil; mark(v)
+  end
+  yl=yl+28
+ end
+ if e.restoreTraffic or e.trafficRestored~=nil then
+  yl=yl+W.message(e.restoreTraffic and L.restoreQueued or e.trafficRestored and L.restoreDone or L.restoreFailed,x,yl,cw,e.trafficRestored==false and 'wn' or 'mut')+4
+ end
+ -- 2.2.0 (décision du pilote du 21 déc. 2026) : « Tout rendre à AC » avant une désinstallation : l'app est coupée (chemin
+ -- de l'interrupteur général : options de CSP, AI flood, commandes des IA rendus) et l'affichage d'origine redemandé.
+ if W.visible(yl,28) and W.button('all_restore',L.allReset,x,yl,cw,24,false,v.allHint) then
+  -- Nouvel essai app déjà coupée : l'AI flood est redemandé aussi (avant : seul l'interrupteur le demandait, une fois).
+  if not g.enabled and (g.floodBackup or '')~='' then e.restoreTraffic=true end
+  g.enabled=false; Cspgui.requestNative(g); e.restoreNative=true; e.nativeRestored=nil; e.allRestored=true; mark(v)
+ end
+ yl=yl+28
+ if e.allRestored and g.enabled then e.allRestored=nil end
+ if e.allRestored then
+  -- Succès seulement si plus rien n'est dû (AI flood rendu, options de CSP rendues), sinon la vérité.
+  local waiting=e.restoreNative==true; local done=g.floodBackup=='' and e.nativeRestored~=false
+  yl=yl+W.message(waiting and L.restoreQueued or done and L.allResetDone or L.allResetFailed,x,yl,cw,(waiting or done) and 'mut' or 'wn')+4
+ end
  -- Contenu, affichages d'AC, comportement (seconde colonne).
  local rx=two and x+cw+18 or x
  if not two then yr=yl+8 end
@@ -1280,7 +1370,7 @@ local function activeFor(v,e,x,y,w)
    local target=e.profiles[profile]
    local on=C.on(target,'lights')
    local id=idOf('lights_on_',profile)
-   if W.hit(id,lx,y+1,cw,17) then target.section_lights=not on; on=not on; touch(v,target) end
+   if W.hit(id,lx,y+1,cw,17) then target.section_lights=not on; on=not on; C.retouch(e.g,profile,'section_lights'); touch(v,target) end
    W.frame().active[id]=on
    -- Cochée : puce cyan pleine (maquette).
    W.chip(L.shortProfiles[profile],lx,y+1,on and 'C' or 'n'); W.help(v.tips.sections.lights,lx,y+1,cw,17,5)
@@ -1451,7 +1541,7 @@ function D.driverKey(e,d,p,k,i)
  if k==2 then return m and 1 or 0 end
  local s,cmd=e.states[i],e.commands[i]
  local live=s and cmd and cmd.active
- if k==3 then return m and m.lv or live and cmd.level*100/K.levelLift or p.levelPct end
+ if k==3 then return m and m.lv or live and cmd.level*100/C.levelFactor(e.run) or p.levelPct end
  if k==4 then
   if m then return m.ag end
   if not live then return p.aggressionPct end
@@ -1602,8 +1692,8 @@ local function driversBlock(v,e,p,x,y,w,compact)
       -- niveau aussi sur l'échelle du réglage (sans le relèvement K.levelLift), agressivité 100-105 % = 0,95-1,00 natif.
       local an=cmd.aggression
       local agp=an<=K.maxAggression and an/K.maxAggression*100 or 100+(an-K.maxAggression)/math.max(1e-6,K.aggrCeil-K.maxAggression)*5
-      lv,ag,ca=math.floor(cmd.level*100/K.levelLift+0.5),math.floor(agp+0.5),math.floor(cmd.caution*10+0.5)
-      local hs=v.host and v.host.cars[i]; la=hs and hs.owned and hs.level and math.floor(hs.level*100/K.levelLift+0.5) or lv
+      lv,ag,ca=math.floor(cmd.level*100/C.levelFactor(e.run)+0.5),math.floor(agp+0.5),math.floor(cmd.caution*10+0.5)
+      local hs=v.host and v.host.cars[i]; la=hs and hs.owned and hs.level and math.floor(hs.level*100/C.levelFactor(e.run)+0.5) or lv
      end
      if hover and not a.player then
       if live then
@@ -1632,8 +1722,9 @@ local function driversBlock(v,e,p,x,y,w,compact)
       local toggled,right=W.switch(ids.mode,x+mc.x,y+3,manual,T.tipMode)
       if right and manual then Drivers.auto(d,name); v.driverMessage=''; v.dirty()
       elseif toggled then
+       v.driverMessage=''
        if manual then Drivers.auto(d,name) elseif not Drivers.manual(d,name,p) then v.driverMessage=string.format(T.full,K.driverMax) end
-       v.driverMessage=''; v.dirty()
+       v.dirty()
       end
       if mc.w>44 then W.text(manual and T.manual or T.auto,x+mc.x+40,y+4,11,manual and c.cyanText or c.label,'cond') end
       for k,f in ipairs(driverFields) do
@@ -1691,12 +1782,30 @@ local function driversBlock(v,e,p,x,y,w,compact)
  if aiRows==0 then y=y+W.message(T.none,x,y+4,w,'ok')+8 end
  return y
 end
+function D.difficulty(v,e,p,view,x,y,w)
+ if not C.difficulty[view] then return y end
+ local labels=view=='P' and L.pacePractice or L.paceTiers
+ local index=C.difficultyIndex(view,p)
+ if W.visible(y,28) then
+  local choice=W.segment('pace_choice',labels,x,y,w,26,index,v.paceHelp)
+  if choice and choice~=index and C.setDifficulty(view,p,e.g,choice) then touch(v,p) end
+ end
+ y=y+32
+ if p.section_general and p.levelPct>100 and p.realisticPace then
+  local caps=v.host.caps
+  local note=(e.g.levelMode=='none' or e.g.levelMode=='grip' or not caps.level.available) and L.paceNoControl
+   or caps.clampProven and L.paceLimited or not caps.probeDone and L.paceUnknown
+  if note then y=y+W.message(note,x,y,w,'wn')+4 end
+ end
+ return y
+end
 local function sectionContent(v,e,group,view,p,x,top,w,listKey,controls)
  local y=top
  local status=statusLines(v,e,group,view,p,v.statusLines)
  for i=#status,1,-1 do y=y+W.message(status[i],x,y,w,'ok')+4; status[i]=nil end
  if #v.statusLines==0 and y>top then y=y+4 end
  if group=='overlay' then return overlayBlock(v,e,x,y,w)-top end
+ if group=='general' then y=D.difficulty(v,e,p,view,x,y,w) end
  -- Beta 1.38 (maquette) : section décochée pour ce profil : contenu montré grisé (voile du fond, 42 %), toujours
  -- réglable ; son message est en tête du volet.
  local from=y
@@ -2240,6 +2349,7 @@ local function homeTab(v,e,host)
  yy=yy+hh+6
  if viewNote then W.paragraph(viewNote,x+12,yy,w-24,12,c.cyanText); yy=yy+vh end
  y=y+math.max(sh,yy-y+6)+GAP
+ y=y+D.qualifying.draw(e,x,y,w)
  -- Préréglages intégrés : tuiles (Endurance sur toute la largeur), ligne d'état et restauration.
  local tileW=(w-24-6)/2
  local rows=math.ceil((#v.builtinList-1)/2)+1
@@ -2295,7 +2405,8 @@ local function homeTab(v,e,host)
  local hseasons=not locked and hfam~=nil and hfam.years~=nil and #hfam.sets>1
  local ruleLine=locked and L.homeRulesLocked or L.homeRulesNote
  local rlh=#W.lines(ruleLine,w-24,12)*W.lineHeight(12)
- local rph=8+24+8+(locked and 0 or 28)+(hseasons and 28 or 0)+rlh+12
+ local seasonRows=hseasons and D.seasonRows(v,hfi,w-24,true)
+ local rph=8+24+8+(locked and 0 or 28)+(hseasons and 28*#seasonRows or 0)+rlh+12
  W.panel(x,y,w,rph)
  if W.visible(y+8,24) then W.heading(L.homeRulesHeading,x+12,y+8,w-24,ruleNow and L.ruleNames[ruleNow] or L.ruleCustomShort) end
  local ry=y+40
@@ -2304,20 +2415,13 @@ local function homeTab(v,e,host)
    local picked=W.segment('homerules',v.ruleFamilyLabels,x+12,ry,w-24,22,hfi,nil,v.homeRuleIds,v.ruleFamilyTips)
    local pick=picked and D.ruleFamilies[picked]
    local name=pick and (v.ruleSeasonPick[pick.id] or pick.default or pick.sets[1])
-   if name and name~=ruleNow then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
+   if name and (name~=ruleNow or D.ruleUnsaved(e,name)) then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
   end
   ry=ry+28
   if hseasons then
-   if W.visible(ry,22) then
-    local at=0; for k,set in ipairs(hfam.sets) do if set==ruleNow then at=k end end
-    local picked
-    if W.segmentFits(hfam.years,w-24) then
-     picked=W.segment('homeseason',hfam.years,x+12,ry,w-24,22,at,nil,v.homeSeasonIds[hfi],v.ruleSeasonTips[hfi])
-    elseif W.cycle('homeseason',hfam.years[at] or '',x+12,ry,w-24,22,v.tips.ui.ruleFamilySeasons) then picked=at%#hfam.sets+1 end
-    local name=picked and hfam.sets[picked]
-    if name and name~=ruleNow then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
-   end
-   ry=ry+28
+   local name=D.seasonSelector(seasonRows,hfam,ruleNow,x+12,ry,w-24,22,28)
+   if name and (name~=ruleNow or D.ruleUnsaved(e,name)) then C.applyRules(name,e.profiles,e.g); v.presetMessage=string.format(L.ruleApplied,L.ruleNames[name]); mark(v) end
+   ry=ry+28*#seasonRows
   end
  end
  if W.visible(ry,rlh) then W.paragraph(ruleLine,x+12,ry,w-24,12,locked and c.warn or c.label) end
@@ -2360,6 +2464,9 @@ local function homeTab(v,e,host)
  if host.raceFlagsHidden==false then addWarning(v,flagsNext(host) and L.nativeFlagsNext or L.nativeFlagsShown) end
  if p.configured and not C.on(p,'accidents') and not C.on(p,'rules') then addWarning(v,L.newTabsOff,'tabs') end
  if host.oldSettings then addWarning(v,L.oldSettings) end
+ -- 2.2.0 : bords de la ligne des IA du circuit (src/snapshot.lua, M.sideCheck).
+ local sideCheck=e.frame and e.frame.sideCheck or ''
+ if sideCheck=='default' then addWarning(v,L.aiSidesDefault) elseif sideCheck=='wide' then addWarning(v,L.aiSidesWide) end
  -- Beta 1.56 : vos limites de piste gérées par l'app, pénalités d'AC encore actives (double sanction possible).
  if e.acPenaltyWarned then addWarning(v,L.acPenaltiesOn,'acpenalties') end
  -- Beta 2.0.4 : demandes d'arrêt ignorées par le jeu (src/pits.lua, M.ignored).
@@ -2373,6 +2480,8 @@ local function homeTab(v,e,host)
   addWarning(v,fmt(v,'upgraded','%s%s',L.upgraded,v.upgradedList))
  end
  if host.trackLights==true and C.on(e.p,'lights') and e.p.lightsRed~=false and host.raceFlagsHidden==false then addWarning(v,flagsNext(host) and L.lightsRedNext or L.lightsRedWarning,'lights') end
+
+ if e.measureQuiet then addWarning(v,L.measureWarning) end
  -- Beta 1.52 : SpotterEnginer signale sa propre mise à jour (jamais installée d'ici) : lien vers sa fenêtre. Texte refait
  -- seulement quand l'état relu change (une table neuve toutes les K.companionUpdatePeriod s au plus).
  local cu=host.companionUpdate
@@ -2605,9 +2714,10 @@ local function sectionPane(v,e,group,view,p,opts)
  if v.tab=='settings' and v.resetGroup==group and v.presetMessage~='' and v.presetMessage==v.resetText then y=y+W.message(v.presetMessage,ix,y,iw,'ok')+6 end
  -- Overlay en jeu : verrou et replacement en tête.
  if group=='overlay' then
-  local g=e.g; local bw=(iw-6)/2
+  local g=e.g; local bw=(iw-12)/3
   if W.button('overlay_lock',g.overlayLocked and L.overlayUnlock or L.overlayLock,ix,y,bw,28,not g.overlayLocked,v.globalTips.overlayLocked,g.overlayLocked and 'primary' or nil) then g.overlayLocked=not g.overlayLocked; v.dirty() end
   if W.button('overlay_recenter',L.overlayRecenter,ix+bw+6,y,bw,28,false,v.tips.ui.overlayRecenter) then D.recenter(g,D.desk.current(Adapter.desktop())); v.dirty() end
+  if W.button('overlay_mirror',L.overlayMirror,ix+2*(bw+6),y,bw,28,false,v.tips.ui.overlayMirror) then D.belowMirror(g,D.desk.current(Adapter.desktop())); v.dirty() end
   y=y+34
   if not g.overlayLocked then y=y+W.message(L.overlayHint,ix,y,iw,'ok')+6 end
  end
@@ -2734,7 +2844,7 @@ local function rulesTab(v,e)
   -- 2.1.0 : clic droit : arrêt obligatoire rendu à la règle automatique (selon la distance de la course).
   if toggled then C.weekendSwitch(e.profiles,'mandatoryStops',not stops); e.g.mandatoryManual=true; mark(v)
   -- Tour 2 de la relecture : dans une époque sans arrêt obligatoire, la règle automatique est « aucun arrêt » : valeur remise.
-  elseif right then e.g.mandatoryManual=false; if C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] then C.weekendSwitch(e.profiles,'mandatoryStops',false) end; mark(v)
+  elseif right then e.g.mandatoryManual=false; if C.ruleNoDistanceStop[D.raceRuleCategory(v,e) or ''] then C.weekendSwitch(e.profiles,'mandatoryStops',D.seasonStop(v,e)) end; mark(v)
   elseif shown then v.rulesView='stops' end
  end
  local safety=not solo and race.safetyCarEscalation==true
@@ -3037,7 +3147,6 @@ local function diagnosticTab(v,e,host)
  W.clip(); v.contentHeights.diagLog=y+logOffset-logTop+6
 end
 -- Taille compacte de la fenêtre de réglages (Beta 1.14), pour l'applicateur.
-function M.compactSize() return vec2(K.compactWidth,K.compactHeight) end
 -- 2.0.2 j : taille de la fenêtre pour la taille de texte choisie (taille compacte x échelle).
 function M.scaledSize(s) return vec2(K.compactWidth*s,K.compactHeight*s) end
 -- Textes et mesures de la fenêtre qui dépendent de la langue (refaits au changement de langue), couleurs des panneaux
@@ -3080,7 +3189,7 @@ local function windowSetup(v)
  -- Noms courts des capacités (maquette, Beta 1.38) ; les états longs restent dans l'infobulle.
  v.capLabels={}; v.capLong={}; v.capTips={}
  for _,name in ipairs(Caps.names) do v.capLong[name]=L[name..'Label'] or L[name] or name; v.capLabels[name]=L.capNames[name] or v.capLong[name]; v.capTips[name]={} end
- v.versionChip=nil; v.pillFor=nil; v.sessionFor=nil; v.guardFor=nil; v.navFor=nil; v.rulesResetFor=nil; v.capsFor=nil; v.apiFor=nil; v.carsFor=nil
+ v.versionChip=nil; v.pillFor=nil; v.sessionFor=nil; v.guardFor=nil; v.navFor=nil; v.rulesResetFor=nil; v.capsFor=nil; v.apiFor=nil
  v.sectionsFor=nil; v.warnCountFor=nil; v.customCountFor=nil; v.bytesFor=nil; v.noteFor=nil; v.patternCountFor=nil; v.modFor=nil
  v.updateVersions=nil; v.updateHeaderFor=nil; v.updateAlertFor=nil; v.updateReportFor=nil; v.rollbackFor=nil; v.flashFor=nil; v.cspFor=nil; v.journalFor=nil; v.perfFor=nil
  v.scaleFor=nil; v.opacityFor=nil; v.contentFor=nil; v.infoFor=nil; v.seedFor=nil; v.gripFor=nil; v.guardKind=nil
@@ -3100,11 +3209,6 @@ D.hasNextSession=function(group)
   D.nextSessionGroups[group]=known
  end
  return known
-end
-D.compactRow=function(label,value,x,y,w,col)
- W.label(label,x,y+2)
- W.cell(value,x+150,y,w-160,13,col,'cond')
- return y+24
 end
 D.compactView=function(v,e)
  local c=W.colors(); local fw,fh=W.frame().w,W.frame().h
@@ -3233,15 +3337,20 @@ local function panelPalette(alpha)
    blueSide={0.122,0.373,0.878,1},underLabel={0.624,0.851,0.722,1},overLabel={1,0.706,0.678,1}}
   local out={}
   for key,c in pairs(values) do local ok,color=pcall(rgbm,c[1],c[2],c[3],c[4]*alpha); if not ok then return false end; out[key]=color end
+  -- 2.2.0 (photos en jeu, demande du pilote du 22 déc.) : creux du clignotement : la couleur du drapeau atténuée ; avant, le fond
+  -- du bandeau (drapeau bleu, départ ou numéro de tour noirs sur noir une fois sur deux).
+  for _,key in ipairs({'red','yellow','blue','green','pit','orange','over'}) do local c=values[key]; out[key..'Low']=rgbm(c[1]*K.hudBlinkLow,c[2]*K.hudBlinkLow,c[3]*K.hudBlinkLow,c[4]*alpha) end
   if pcall(vec2,0,0) and callable(ui.drawRectFilled) and callable(ui.windowSize) and callable(ui.getCursor)
    and (callable(ui.dwriteDrawTextClipped) or callable(ui.drawText)) then
    -- Teintes neutres communes aux fenêtres (une seule palette) ; seules les couleurs des drapeaux sont propres au panneau.
    local w=W.colors(); out.text=faded(w.text,alpha); out.dim=faded(w.muted,alpha); out.label=faded(w.label,alpha); out.pillBack=faded(w.control,alpha); out.drsBack=faded(w.panel,alpha)
-   out.accent=faded(w.cyan,alpha); panelColors=out
+   out.accent=faded(w.cyan,alpha); local a=out.accent; out.accentLow=rgbm(a.r*K.hudBlinkLow,a.g*K.hudBlinkLow,a.b*K.hudBlinkLow,a.mult or a.m or alpha); panelColors=out
   end
  end
  return panelColors
 end
+-- Drapeaux suivis de « PISTE LIBRE » quelques secondes.
+D.clearAfter={yellow=true,zone=true,zone1=true,slowWarn=true,native=true,blue=true,green=true,slippery=true,sc=true,scIn=true,fcy=true,vsc=true,vscEnd=true,restart=true,resumeGo=true,red=true}
 D.flagColors={countdown='yellow',resumeGo='green',lap='pit',red='red',sc='yellow',scIn='yellow',fcy='yellow',vsc='yellow',vscEnd='yellow',restart='green',yellow='yellow',zone='yellow',zone1='yellow',slowWarn='yellow',native='yellow',blue='blue',green='green',pit='pit',slippery='yellow',black='ink',penalty='ink',checkered='ink',white='pit',
  slow='pit',warning='ink',meatball='orange',update='accent',rolling='yellow',standing='yellow',lights='yellow',go='green',jump='red',start='green',finish='pit'}
 -- Sigle inscrit dans le drapeau (rouge, bleu et vert parlent d'eux-mêmes) ; double jaune : « !! ».
@@ -3296,9 +3405,15 @@ local function textWidth(text,size)
  return width
 end
 -- Plus grande taille (au plus size) qui fait tenir le texte sur une ligne de la largeur donnée.
+-- 2.2.0 (méthode v5, overlay très petit) : la taille réduite tient dans sa case, par tailles entières vers le bas ; jamais
+-- plus grande que la taille demandée (avant : plancher de 10 px, texte coupé dans un overlay réduit à 0,5).
 local function fitSize(text,size,width)
+ size=math.floor(size+0.5)
  local w=textWidth(text,size)
- return w>width and math.max(10,math.floor(size*width/w)) or size
+ if w<=width then return size end
+ local fit=math.max(1,math.min(size-1,math.floor(size*width/w)))
+ while fit>1 and textWidth(text,fit)>width do fit=fit-1 end
+ return fit
 end
 -- Disposition du bandeau (pure, testée) : une bande à hauteur de fenêtre (drapeau, titre et consigne courte sur une
 -- ligne, delta à droite), la version en petit dans le coin haut droit ; la ligne des pastilles n'est réservée que si
@@ -3306,7 +3421,7 @@ end
 -- edge : haut de l'overlay (bande d'accent tout en haut, au-dessus de la ligne de session) ; thick : son épaisseur.
 -- Rectangle {x1,y1,x2,y2} réécrit dans sa table (créée une seule fois).
 local function rect4(t,a,b,c,d) t=t or {}; t[1]=a; t[2]=b; t[3]=c; t[4]=d; return t end
-function M.flagLayout(w,h,top,delta,pills,edge,thick,out)
+D.layoutAt=function(w,h,top,delta,pills,edge,thick,out)
  local pad,gap,bar=6,10,4
  -- Beta 1.36 : out, table gardée d'une image à l'autre (overlay) ; ses rectangles sont réécrits, jamais recréés.
  local l=out or {}
@@ -3339,6 +3454,21 @@ function M.flagLayout(w,h,top,delta,pills,edge,thick,out)
  local detailH=U.clamp(bandH*0.32,11,22)
  if bandBottom-l.title[4]>=detailH*0.8 then l.detailBox=rect4(l.detailBox,textX,l.title[4],right,math.min(bandBottom,l.title[4]+detailH)); l.detail=l.detailBox; l.fontDetail=U.clamp(detailH*0.82,10,17) end
  l.fontPill=math.max(K.pillFontMin,pillH*0.62)
+ return l
+end
+-- 2.2.0 (méthode v5, défaut signalé par le pilote le 21 décembre : en tirant la poignée, rien ne grandissait dans
+-- l'overlay) : à l'échelle u, la disposition est celle de la taille 1 (marges, bornes et tailles de police en unités
+-- virtuelles) multipliée par u ; avant, marges et bornes en pixels (titre plafonné à 33 px, consigne à 17 px). Sans u
+-- (ou u = 1) : la disposition d'avant, inchangée.
+D.scaleRect=function(r,u) if r then r[1]=r[1]*u; r[2]=r[2]*u; r[3]=r[3]*u; r[4]=r[4]*u end end
+function M.flagLayout(w,h,top,delta,pills,edge,thick,out,u)
+ if not u or u==1 then return D.layoutAt(w,h,top,delta,pills,edge,thick,out) end
+ local l=D.layoutAt(w/u,h/u,top/u,delta,pills,edge and edge/u,thick and thick/u,out)
+ local scale=D.scaleRect
+ scale(l.accent,u); scale(l.version,u); scale(l.flag,u); scale(l.title,u)
+ scale(l.delta,u); scale(l.detail,u); scale(l.pills,u)
+ l.fontTitle=l.fontTitle*u; l.fontPill=l.fontPill*u
+ if l.detail then l.fontDetail=l.fontDetail*u end
  return l
 end
 -- Quadrilatère plein (pastilles, coin coupé) ; sans la fonction, rectangle englobant.
@@ -3436,41 +3566,49 @@ end
 -- Écart de la voiture qui prend un tour (drapeau bleu, Beta 1.39, maquette) : case en parallélogramme à droite du titre,
 -- centrée dans la place du delta.
 local function blueBox(colors,r,text,u)
- local h=math.min(30*u,r[4]-r[2]); local size=15*u
- font('cond',true)
- local bw=math.min(r[3]-r[1],textWidth(text,size)+size*1.6)
- local y1=r[2]+(r[4]-r[2]-h)*0.5; local x2=r[3]; local x1=x2-bw; local slant=h*0.27
- quad(x1+slant,y1,x2,y1,x2-slant,y1+h,x1,y1+h,colors.blueSide)
- write(text,size,box(R1,x1,y1,x2,y1+h),colors.text,CENTER)
- font('cond',false)
+ -- 2.2.0 (pilote, 22 déc. : « le texte des secondes restantes n'est pas visible complètement ») : libellé au-dessus, écart en grand,
+ -- comme la case du delta ; avant, tout sur une ligne, coupé des deux côtés.
+ local h=r[4]-r[2]; local wide=(r[3]-r[1])*0.92
+ ui.drawRectFilled(pv(r[1],r[2]),pv(r[3],r[4]),colors.blueSide,0)
+ font('label',true); write(L.blueBehind,fitSize(L.blueBehind,h*0.18,wide),box(R1,r[1],r[2]+2*u,r[3],r[2]+h*0.3),colors.text,CENTER); font('label',false)
+ font('mono',true); write(text,math.min(h*0.46,fitSize(text,h*0.46,wide)),box(R2,r[1],r[2]+h*0.24,r[3],r[4]-2*u),colors.text,CENTER); font('mono',false)
 end
 -- Pastilles d'état, de gauche à droite (la plus urgente d'abord) : texte réduit pour qu'elles tiennent sur la ligne,
 -- jamais sous une taille lisible ; à défaut, les moins urgentes cèdent leur place.
 -- Largeur totale des n premières pastilles (fonction du module : aucune fermeture créée à chaque image).
-local function pillsWidth(list,n,size) local sum=0; for k=1,n do sum=sum+textWidth(list[k].text,size)+size*1.6+6 end; return sum end
+local function pillsWidth(list,n,size,gap) local sum=0; for k=1,n do sum=sum+textWidth(list[k].text,size)+size*1.6+gap end; return sum end
+
+-- 2.2.0 (méthode v5) : plancher de police et écarts à l'échelle de l'overlay (u), comme le reste du contenu.
 -- blink : moitié des alternances ; une pastille urgente y prend le fond du bandeau (clignotement).
-local function pillRow(row,size,list,count,blink,back)
- local width=row[3]-row[1]
+local function pillRow(row,size,list,count,blink,back,u)
+ u=u or 1
+ local width=row[3]-row[1]; local gap=6*u
  font('cond',true)
- local need=pillsWidth(list,count,size)
- if need>width then size=math.max(K.pillFontMin,size*width/need) end
- while count>1 and pillsWidth(list,count,size)>width do count=count-1 end
+ local need=pillsWidth(list,count,size,gap)
+ local least=math.floor(K.pillFontMin*u+0.5)
+ if need>width then
+  -- Taille entière qui tient, vers le bas (la taille arrondie au plus près pouvait déborder et retirer une pastille).
+  size=math.floor(math.max(least,size*width/need)+0.5)
+  while size>least and pillsWidth(list,count,size,gap)>width do size=size-1 end
+ end
+ while count>1 and pillsWidth(list,count,size,gap)>width do count=count-1 end
  local x=row[1]; local h=row[4]-row[2]; local slant=h*0.27
  for k=1,count do
   local item=list[k]; local w=math.min(textWidth(item.text,size)+size*1.6,row[3]-x)
   if w<size*2 then break end
-  local fill=item.blink and not blink and back or item.fill
+  -- 2.2.0 (photo en jeu) : texte sombre : creux du clignotement dans la couleur atténuée (avant : sombre sur sombre, illisible).
+  local fill=item.blink and not blink and (item.low or back) or item.fill
   if fill then quad(x+slant,row[2],x+w,row[2],x+w-slant,row[4],x,row[4],fill) end
   if item.edge then quad(x+slant,row[2],x+w,row[2],x+w-slant*0.92,row[2]+1.5,x+slant*0.92,row[2]+1.5,item.edge); quad(x+slant*0.08,row[4]-1.5,x+w-slant*1.08,row[4]-1.5,x+w-slant,row[4],x,row[4],item.edge) end
   write(item.text,size,box(R1,x,row[2],x+w,row[4]),item.color,CENTER)
-  x=x+w+6
+  x=x+w+gap
  end
  font('cond',false)
 end
-local function pill(v,count,text,color,fill,edge,blinking)
+local function pill(v,count,text,color,fill,edge,blinking,low)
  count=count+1; local item=v.pillItems[count]
  if not item then item={}; v.pillItems[count]=item end
- item.text=W.upper(text); item.color=color; item.fill=fill; item.edge=edge; item.blink=blinking==true
+ item.text=W.upper(text); item.color=color; item.fill=fill; item.edge=edge; item.blink=blinking==true; item.low=low
  return count
 end
 -- Textes des pastilles qui changent (secondes restantes, écart) : refaits seulement quand la valeur affichée change.
@@ -3480,7 +3618,7 @@ local function giveBackText(v,name,seconds)
 end
 local function blueText(v,gap)
  local tenths=math.floor(gap*10+0.5)
- if tenths~=v.blueTenths then v.blueTenths=tenths; v.blueText=string.format(L.blueGap,(string.format('%.1f',tenths/10):gsub('%.',L.decimalMark))) end
+ if tenths~=v.blueTenths then v.blueTenths=tenths; v.blueShort=string.format('%.1f s',tenths/10):gsub('%.',L.decimalMark); v.blueText=string.format(L.blueGap,(string.format('%.1f',tenths/10):gsub('%.',L.decimalMark))) end
  return v.blueText
 end
 -- Textes de l'étape B (feux, place à rejoindre), refaits seulement quand ils changent.
@@ -3537,15 +3675,26 @@ function M.overlayParts(v,force)
  parts.aiStrip=ai and not parts.ai or false
  parts.message=g.overlayMessages and hud~=nil and (now<hud.msgUntil or ai)
  parts.strip=g.overlaySession and hud~=nil and hud.stripCount>0 or parts.message
- parts.band=not idle or parts.ai or g.panelShow=='always' or force==true
+ -- 2.2.0 (décision du pilote du 22 déc. : « on l'affiche et après hop il se cache ») : « PISTE LIBRE » K.clearShow s après la fin
+ -- d'un drapeau (« En permanence » : après chaque information aussi, et quand le joueur choisit ce réglage), puis plus de panneau.
+ if v.clearMode~=g.panelShow then v.clearMode=g.panelShow; v.clearFrom=g.panelShow=='always' and now or nil end
+ if not idle or parts.ai then
+  local short=panel.kind=='native' and (panel.cautionTime or K.nativeYellowMin)<K.nativeYellowMin -- jaune éclair d'AC : rien derrière
+  v.clearFrom=not short and (D.clearAfter[panel.kind] or g.panelShow=='always') and now or nil
+ end
+ -- 2.2.0 (relecture de la nuit du 23 déc.) : information masquée par sa durée mais encore vraie (piste glissante) : jamais « PISTE
+ -- LIBRE » ; et une pénalité s'affiche toujours, même sans drapeau.
+ parts.band=not idle or parts.ai or force==true or now<panel.noticeUntil or panel.kind=='none' and v.clearFrom~=nil and now>=v.clearFrom and now-v.clearFrom<K.clearShow
  if not parts.band and not parts.strip then return nil end
  parts.recap=parts.band and not idle and not parts.ai and panel.finish and g.overlayRecap and hud~=nil and #hud.recap>1
  parts.lines=parts.recap and #hud.recap-1 or parts.band and not idle and not parts.ai and g.overlayExplain and panel.explain~='' and 2 or 0
  parts.notice=now<panel.noticeUntil
- parts.giveBack=e.penalties.giveBack>0 and e.frame and e.frame.cars[e.penalties.giveBack] or nil
+ -- 2.2.0 (relecture du 22 déc.) : moteur arrêté (course finie, app coupée) : ces trois informations ne valent plus.
+ local running=live(e)
+ parts.giveBack=running and e.penalties.giveBack>0 and e.frame and e.frame.cars[e.penalties.giveBack] or nil
  parts.pitCall=not idle and panel.kind=='red' and panel.redPit==false
  parts.blueGap=not idle and panel.kind=='blue' and panel.blueGap or nil
- parts.closed=e.incidents.pitsClosed and panel.kind~='red'
+ parts.closed=running and e.incidents.pitsClosed and panel.kind~='red'
  -- Beta 1.38 (maquette) : compteur d'infractions sous l'avertissement, rappel des stands sous la voiture endommagée
  -- et, depuis la Beta 1.39, sous l'arrêt obligatoire.
  parts.infraction=not idle and panel.decided=='warning' and (panel.infractions or 0)>0
@@ -3581,7 +3730,7 @@ local function sessionStrip(v,colors,e,p,y,w,u)
   local text=p.ai and not recent and hud.aiLabel or p.aiStrip and not recent and hud.aiFallback or hud.msgText
   local color=p.ai and not recent and colors.yellow or (not recent and p.aiStrip or not hud.msgIllegal) and colors.amber or colors.over
   font('body',true)
-  local mw=math.min(textWidth(text,size),(limit-x)*0.6)
+  text,size=D.fitText(v,text,size,K.hudLineMin*u,(limit-x)*K.hudLineShare,text==hud.msgText and hud.msgTitle or nil); local mw=math.min(textWidth(text,size)+2*u,(limit-x)*K.hudLineShare+2*u)
   write(text,size,box(R1,limit-mw,y,limit,y+h),color,FINISH)
   font('body',false)
   limit=limit-mw-14*u
@@ -3611,6 +3760,31 @@ local function sessionStrip(v,colors,e,p,y,w,u)
  end
  font('mono',false)
 end
+-- Texte montré au joueur sans le niveau que CSP colle au nom d'une IA (« Nom (103%, 45%) »).
+function D.plain(text) return (tostring(text or ''):gsub(' ?%(%d+%%[%d%%, ]*%)','')) end
+-- Texte ramené à width : réduit jusqu'à least, puis coupé après un caractère entier et fini par « … ». Refait seulement quand
+-- le texte ou la place change. 2.2.0 (image du 22 décembre : « Course suspendue : retour aux stands au temps delta, dépassem… » ;
+-- consigne du pilote : textes complets, jamais coupés) : title : titre du message, écrit seul et entier quand le tout ne tient pas.
+function D.fitText(v,text,size,least,width,title)
+ local c=v.fitCache; if not c then c={}; v.fitCache=c end
+ if c.text==text and c.size==size and c.width==width then return c.out,c.outSize end
+ c.text=text; c.size=size; c.width=width
+ local out=D.plain(text); local fit=math.max(least,math.min(size,fitSize(out,size,width)))
+ if textWidth(out,fit)>width and title and title~='' and #title<#text and text:sub(1,#title)==title then
+  local alone=D.plain(title); local big=math.max(least,math.min(size,fitSize(alone,size,width)))
+  if textWidth(alone,big)<=width then out=alone; fit=big end
+ end
+ if textWidth(out,fit)>width then
+  local n=#out
+  while n>0 do
+   n=n-1; while n>0 and out:byte(n+1)>=128 and out:byte(n+1)<192 do n=n-1 end
+   local short=out:sub(1,n):gsub('[%s,:·]+$','')..'…'
+   if textWidth(short,fit)<=width then out=short; break end
+  end
+ end
+ c.out=out; c.outSize=fit
+ return out,fit
+end
 -- Contenu de l'overlay (Beta 1.25, refonte Racing 26) : fond à coin coupé à l'opacité réglée (opaque, atténué ou
 -- transparent), bande d'accent, ligne de session, bandeau du drapeau (drapeau, titre, consigne, delta ou place),
 -- explication de ce qui se passe ou récapitulatif de course, pastilles ; tout à l'échelle de la largeur. Renvoie la
@@ -3626,6 +3800,9 @@ local function flags(v,force)
  v.pillItems=v.pillItems or {}
  local size=ui.windowSize(); local start=ui.getCursor()
  local w=size.x; local u=w/K.hudWidth; local top=math.max(0,start.y)
+ -- 2.2.0 : dans l'overlay, échelle donnée par sa taille (poignée, réglage), jamais relue sur la fenêtre de CSP : le contenu
+ -- suit la poignée même si CSP rend encore l'ancienne taille de la fenêtre.
+ if v.hudScale then u=v.hudScale; w=K.hudWidth*u end
  local idle=p.idle and not p.ai; local kind=p.ai and 'ai' or idle and 'clear' or panel.kind
  local hud=e.hud
  local delta=not p.ai and e.delta.value or nil
@@ -3649,19 +3826,21 @@ local function flags(v,force)
  if not p.band then v.drawnHeight=height; return height end
  local bandTop=y
  -- Beta 1.48 : case « REPRISE » (place de l'ordre figé au drapeau rouge) aux stands.
- local restartBox=not idle and not (kind=='standing' and panel.slotText~=nil) and panel.restartBox or nil
+ local restartBox=not idle and live(e) and not (kind=='standing' and panel.slotText~=nil) and panel.restartBox or nil
  local place=not idle and (kind=='standing' and panel.slotText~=nil or restartBox~=nil)
  local blueSide=not idle and kind=='blue' and panel.blueGap or nil
  local boxed=delta~=nil or place or blueSide~=nil
  v.flagBoxes=v.flagBoxes or {}
- local l=M.flagLayout(w,y+K.hudBandH*u,y,boxed,false,top,3*u,v.flagBoxes)
+ local l=M.flagLayout(w,y+K.hudBandH*u,y,boxed,false,top,3*u,v.flagBoxes,u)
  -- Clignotement à K.hudBlinkHz Hz : rouge et bleu tout le temps, tout nouveau drapeau quelques secondes.
  local blink=(now*K.hudBlinkHz)%1<0.5
- local flashing=not idle and (kind=='red' or kind=='blue' or kind=='jump' or now-(kind=='ai' and hud.aiAt or panel.changedAt)<K.flagBlinkTime)
+ local flashing=not idle and kind~='drs' and (kind=='red' or kind=='blue' or kind=='jump' or now-(kind=='ai' and hud.aiAt or panel.changedAt)<K.flagBlinkTime)
  local flagColor=kind=='drs' and colors.text or kind=='clear' and colors.dim or colors[D.flagColors[kind] or 'yellow']
- local shown=flashing and not blink and back or flagColor
+ local low=colors[(D.flagColors[kind] or 'yellow')..'Low'] or back
+ local shown=flashing and not blink and low or flagColor
  local dark=kind=='black' or kind=='penalty' or kind=='checkered' or kind=='warning' or kind=='ai' and hud.aiBlack
- local accent=dark and (flashing and not blink and back or colors.text) or shown
+ -- 2.2.0 : drapeau noir, pénalité, avertissement : bord atténué au creux du clignotement (avant : noir sur noir, drapeau invisible).
+ local accent=dark and (flashing and not blink and colors.dim or colors.text) or shown
  -- Bande d'accent (3 px à l'échelle, couleur du drapeau) tout en haut de l'overlay, jusqu'au coin coupé, sous les textes.
  -- Affinage 1.64 u2 : panneau des drapeaux masqué ou placé ailleurs sur ce bureau : géométrie gardée (explication et
  -- pastilles s'alignent dessus), rien dessiné.
@@ -3672,7 +3851,7 @@ local function flags(v,force)
  local code=D.badgeCodes[kind] or kind=='lights' and lightsCode(v,panel.lit or 0) or kind=='ai' and not hud.aiBlack and hud.aiCode or nil
  if kind=='clear' then if callable(ui.drawRect) then ui.drawRect(pv(f[1],f[2]),pv(f[3],f[4]),colors.dim,0,nil,2) end
  elseif kind=='drs' then drsBadge(colors,f)
- elseif code then badge(colors,f,code,flashing and not blink and colors.off or colors.yellow)
+ elseif code then badge(colors,f,code,flashing and not blink and colors.yellowLow or colors.yellow)
  elseif kind=='slippery' then stripes(colors,f)
  elseif kind=='checkered' then checker(colors,f)
  elseif kind=='penalty' or kind=='warning' then diagonal(colors,f)
@@ -3689,9 +3868,14 @@ local function flags(v,force)
  if place and l.delta and restartBox then placeBox(colors,l.delta,L.restart.box,restartBox)
  elseif place and l.delta then local label,value=placeText(v,panel.slotText,panel.slotDistance,panel.slotPlaced,panel.slotPassed); placeBox(colors,l.delta,label,value)
  elseif delta and l.delta then deltaBox(v,colors,l.delta,delta,blink) elseif delta then deltaText(v,delta)
- elseif blueSide and l.delta then blueBox(colors,l.delta,W.upper(blueText(v,blueSide)),u) end
- local title=kind=='ai' and hud.aiTitle or idle and L.flagTitles.clear or panel.title
- local short=kind=='ai' and hud.aiShort or idle and L.flagShort.clear or panel.short
+ elseif blueSide and l.delta then blueText(v,blueSide); blueBox(colors,l.delta,v.blueShort,u) end
+ -- Pénalité seule, sans drapeau : jamais « PISTE LIBRE » au-dessus d'elle.
+ local alone=idle and kind~='ai' and p.notice
+ local title=kind=='ai' and hud.aiTitle or alone and L.flagTitles.penalty or idle and L.flagTitles.clear or panel.title
+ if v.titleRaw~=title then v.titleRaw=title; v.titlePlain=D.plain(title) end; title=v.titlePlain
+ local short=kind=='ai' and hud.aiShort or alone and L.flagShort.penalty or idle and L.flagShort.clear or panel.short
+ -- 2.2.0 (image du 22 décembre : « Sortez : P13 derrière Simone Calì (101%, 75%) ») : nom d'une IA sans son niveau.
+ if v.shortRaw~=short then v.shortRaw=short; v.shortPlain=D.plain(short) end; short=v.shortPlain
  font('display',true); write(title,fitSize(title,l.fontTitle,l.title[3]-l.title[1]),l.title,idle and colors.dim or colors.text,START); font('display',false)
  -- Feux de départ (étape B) : à droite du titre, à la place du delta.
  if not idle and (kind=='lights' or kind=='go' or kind=='jump') and not l.delta then
@@ -3707,7 +3891,7 @@ local function flags(v,force)
   if p.recap then
    local hud=e.hud
    font('body',true)
-   for k=2,#hud.recap do write(hud.recap[k],12*u,box(R1,x1,y,right,y+lineH),k==2 and colors.text or colors.dim,START); y=y+lineH end
+   for k=2,#hud.recap do write(D.plain(hud.recap[k]),12*u,box(R1,x1,y,right,y+lineH),k==2 and colors.text or colors.dim,START); y=y+lineH end
    font('body',false)
   else
    font('body',true); write(panel.explain,11.5*u,box(R1,x1,y,right,y+2*lineH),colors.dim,START,true); font('body',false); y=y+2*lineH
@@ -3728,18 +3912,18 @@ local function flags(v,force)
   local count=0
   if p.notice then count=pill(v,count,panel.notice,colors.text,colors.overBack,colors.over,true) end
   local giveBack=p.giveBack
-  if giveBack then count=pill(v,count,giveBackText(v,giveBack.name~='' and giveBack.name or giveBack.id,math.max(0,math.ceil(e.penalties.giveBackUntil-now))),colors.amber,colors.amberBack,colors.amber,true) end
+  if giveBack then count=pill(v,count,giveBackText(v,giveBack.baseName or giveBack.name~='' and giveBack.name or giveBack.id,math.max(0,math.ceil(e.penalties.giveBackUntil-now))),colors.amber,colors.amberBack,colors.amber,true) end
   if delta and not l.delta then
    local late=math.floor(delta*100+0.5)<0
    count=pill(v,count,v.deltaPill,late and colors.over or colors.under,late and colors.overBack or colors.underBack,nil,late)
   end
-  if p.pitCall then count=pill(v,count,L.pitPill,colors.ink,colors.pit,nil,true) end
+  if p.pitCall then count=pill(v,count,L.pitPill,colors.ink,colors.pit,nil,true,colors.pitLow) end
   if p.blueGap and delta then count=pill(v,count,blueText(v,p.blueGap),colors.text,colors.blue,nil,false) end
   if p.closed then count=pill(v,count,L.pitClosedPill,colors.ink,colors.amber,nil,false) end
   if p.infraction then count=pill(v,count,infractionText(v,panel.infractions,panel.infractionMax),colors.ink,colors.amber,nil,false) end
   if p.repair then count=pill(v,count,L.pitPill,colors.ink,colors.pit,nil,false) end
   if panel.noPass and not idle then
-   if panel.passed then count=pill(v,count,panel.passBad,colors.ink,colors.over,nil,true)
+   if panel.passed then count=pill(v,count,panel.passBad,colors.ink,colors.over,nil,true,colors.overLow)
    else count=pill(v,count,panel.passOk,colors.under,colors.underBack,nil,false) end
   end
   -- Beta 1.48 : place de la reprise tenue (verte) ou à reprendre (ambre, dépassement permis).
@@ -3748,7 +3932,7 @@ local function flags(v,force)
    else count=pill(v,count,panel.restartPill,colors.under,colors.underBack,nil,false) end
   end
   if panel.drsBlocked and not idle then count=pill(v,count,panel.drsText,colors.over,colors.overBack,nil,false) end
-  pillRow(row,math.max(K.pillFontMin,K.hudPillH*u*0.58),v.pillItems,count,blink,back)
+  pillRow(row,math.max(K.pillFontMin*u,K.hudPillH*u*0.58),v.pillItems,count,blink,back,u)
   y=y+K.hudPillH*u+4*u
  end
  v.drawnHeight=height
@@ -3803,6 +3987,35 @@ D.heights=function(p,want,ghost)
  local pills=want.pills and (p.pills or ghost and p.band) and K.hudPillH+4 or 0
  return line,band,info,pills
 end
+
+-- CSP exposes visibility but no frame rectangle for the virtual mirror.
+-- 2.2.0 : place sous le rétroviseur (cinquième haut de l'écran) seulement par le bouton « Sous le rétroviseur » ; la
+-- place par défaut reste celle de la 2.1.0, une place choisie n'est jamais déplacée.
+D.mirrorY=0.21
+-- 2.2.0 (méthode v5, sections 2 et 3) : taille de l'overlay de 0,5 à 1,5 par pas de 0,05 (K.overlayScaleStep), la même
+-- pour la fenêtre, son contenu, sa poignée et ses parties à part.
+D.scaleMin,D.scaleMax=0.5,1.5
+D.scaleBounds={D.scaleMin,D.scaleMax}
+D.snapScale=function(x)
+ local step=K.overlayScaleStep
+ local n=math.floor(U.clamp(tonumber(x) or C.globalDefaults.overlayScale,D.scaleMin,D.scaleMax)/step+0.5)
+ return U.clamp(n*step,D.scaleMin,D.scaleMax)
+end
+D.hudScale=function(g)
+ local raw=g.overlayScale
+ if D.scaleRaw~=raw then D.scaleRaw=raw; D.scaleSnapped=D.snapScale(raw) end
+ return D.scaleSnapped
+end
+D.belowMirror=function(g,desk)
+ local screen=screenSize()
+ local x=math.floor(math.max(0,screen.x-K.hudWidth*D.hudScale(g))*0.5+0.5)
+ local y=math.floor(screen.y*D.mirrorY+0.5)
+ if desk~=nil then
+  D.desk.setLayout(g,desk,x,y)
+  D.desk.setPlace(g,desk,'info',nil,nil)
+  D.desk.setPlace(g,desk,'pills',nil,nil)
+ else g.overlayX=x; g.overlayY=y end
+end
 -- Recentrer sur ce bureau seulement : les autres bureaux qui suivaient la position globale d'avant la gardent.
 D.recenter=function(g,desk)
  if desk~=nil and (g.overlayX>=0 or g.overlayY>=0) then
@@ -3812,7 +4025,7 @@ D.recenter=function(g,desk)
   end
  end
  if desk~=nil then D.desk.setLayout(g,desk,nil); D.desk.resetParts(g,desk) end
- g.overlayX=-1; g.overlayY=-1; g.overlayScale=1
+ g.overlayX=-1; g.overlayY=-1; g.overlayScale=C.globalDefaults.overlayScale -- 2.2.0 (décision du pilote du 22 déc.) : 1,00 avant
 end
 -- Affinage 1.64 u2 : fenêtres des éléments détachés (nom de fenêtre et contenu).
 D.apartIds={line='AdvancedIA_overlay_line',info='AdvancedIA_overlay_info',pills='AdvancedIA_overlay_pills'}
@@ -3822,12 +4035,13 @@ D.apartWant={line={line=true},info={info=true},pills={pills=true}}
 -- déverrouiller. Attachée, sur un bureau connu, la ligne de session se détache en la glissant.
 local function hudContent(v,win)
  local g=v.e.g
- v.hudOnly=win.only; v.hudGhost=not g.overlayLocked and win.desk~=nil
+ v.hudOnly=win.only; v.hudGhost=not g.overlayLocked and win.desk~=nil; v.hudScale=win.scale
  M.flags(v,not g.overlayLocked)
- v.hudOnly=nil; v.hudGhost=nil
+ v.hudOnly=nil; v.hudGhost=nil; v.hudScale=nil
  local w,h=win.w,win.h
+ local s=win.scale or D.hudScale(g)
  if not g.overlayLocked then
-  local hw=K.hudHandle*g.overlayScale
+  local hw=K.hudHandle*s
   local sizable=win.key=='main'
   local top=0
   local detach=sizable and win.desk~=nil and win.lineH~=nil and win.lineH>0 and win.lineH<h-hw
@@ -3882,13 +4096,20 @@ local function hudContent(v,win)
     else D.desk.setLayout(g,win.desk,nx,ny,l.sx,l.sy) end
    end
    if sizing then
-    local k=math.abs(d.x)>=math.abs(d.y) and d.x/w or d.y/h
-    local bounds=C.globalBounds.overlayScale
-    g.overlayScale=U.clamp(g.overlayScale*(1+k),bounds[1],bounds[2])
-    if win.desk==nil then g.overlayX=win.x; g.overlayY=win.y else D.desk.setLayout(g,win.desk,win.x,win.y,l.sx,l.sy) end
+    -- 2.2.0 (méthode v5) : geste suivi depuis son début (souris cumulée, coin qui suit la main), taille par pas de 0,05
+    -- de 0,5 à 1,5. Place : celle choisie reste telle quelle (jamais réécrite par le recadrage dans l'écran) ; sans place
+    -- choisie, la place affichée est gardée pour que l'overlay grandisse depuis son coin haut gauche.
+    local r=v.hudSizing
+    if not r then r={start=s,dx=0,dy=0,w=w,h=h}; v.hudSizing=r end
+    r.dx=r.dx+d.x; r.dy=r.dy+d.y
+    local k=math.abs(r.dx)>=math.abs(r.dy) and r.dx/r.w or r.dy/r.h
+    g.overlayScale=D.snapScale(r.start*(1+k))
+    if win.desk==nil then if g.overlayX<0 or g.overlayY<0 then g.overlayX=win.x; g.overlayY=win.y end
+    elseif l.x<0 or l.y<0 then D.desk.setLayout(g,win.desk,win.x,win.y,l.sx,l.sy) end
    end
    v.hudMoved=true; v.hudMovedFrame=true
   end
+  if sizable and not sizing then v.hudSizing=nil end
   if lock then g.overlayLocked=true; v.dirty() end
   -- Décor déverrouillé : cadre et poignée de taille cyan, consigne en capitales.
   local c=W.colors()
@@ -3897,23 +4118,23 @@ local function hudContent(v,win)
   if sizable and win.zones and callable(ui.drawLine) then for k=1,win.zoneCount do ui.drawLine(vec2(0,win.zones[k].y0),vec2(w,win.zones[k].y0),c.cyan,1) end end
   if sizable then
    if callable(ui.drawTriangleFilled) then ui.drawTriangleFilled(vec2(w,h-hw),vec2(w,h),vec2(w-hw,h),c.cyan) end
-   font('cond',true); write(L.hudUnlocked,10*g.overlayScale,box(R1,0,h-hw,math.max(1,w-hw-4),h),c.cyan,FINISH); font('cond',false)
+   font('cond',true); write(L.hudUnlocked,10*s,box(R1,0,h-hw,math.max(1,w-hw-4),h),c.cyan,FINISH); font('cond',false)
   end
  elseif callable(ui.windowHovered) and ui.windowHovered() and ui.mouseClicked(1) then g.overlayLocked=false; v.dirty() end
 end
 -- Une fenêtre transparente de l'overlay (état gardé d'une image à l'autre : aucun point créé à chaque image).
-local function hudWindow(v,key,id,only,x,y,w,h,desk,lineH,zones,zoneCount)
+local function hudWindow(v,key,id,only,x,y,w,h,desk,lineH,zones,zoneCount,scale)
  local g=v.e.g; local screen=screenSize()
  x=U.clamp(x,0,math.max(0,screen.x-w)); y=U.clamp(y,0,math.max(0,screen.y-h))
  v.hudWins=v.hudWins or {}
  local win=v.hudWins[key]
  if not win then
   win={key=key,pos=vec2(x,y),size=vec2(w,h),zoneCount=0}
-  win.draw=function() local ok,err=pcall(hudContent,v,win); v.hudOnly=nil; v.hudGhost=nil; fontRelease(); if not ok then error(err,0) end end
+  win.draw=function() local ok,err=pcall(hudContent,v,win); v.hudOnly=nil; v.hudGhost=nil; v.hudScale=nil; fontRelease(); if not ok then error(err,0) end end
   v.hudWins[key]=win
  end
  win.only=only; win.x=x; win.y=y; win.w=w; win.h=h; win.desk=desk; win.lineH=lineH
- win.zones=zones; win.zoneCount=zones and zoneCount or 0
+ win.zones=zones; win.zoneCount=zones and zoneCount or 0; win.scale=scale
  win.pos.x=x; win.pos.y=y; win.size.x=w; win.size.y=h
  if key=='main' then v.hudX=x; v.hudY=y; v.hudW=w; v.hudH=h end
  ui.transparentWindow(id,win.pos,win.size,true,not g.overlayLocked or not g.overlayClickThrough,win.draw)
@@ -3936,15 +4157,22 @@ function M.hud(v)
     or not D.desk.visible(g,desk)
     -- Beta 2.0.4 (décision du pilote) : applications d’AC masquées (Ctrl+H) : overlay masqué avec elles.
     or Adapter.appsHidden()==true
+ -- 2.2.0 : bureau sans la ligne des messages : messages d'AC jamais bloqués en direct (HUMANAI__HUD) ; gui.ini n'est
+ -- jamais réécrit pour un changement de bureau (plafond K.cspWritesMax épuisé dans la version de Codex).
+ v.messageDeskHidden=not D.desk.visible(g,desk) or not D.desk.shown(g,desk,'line')
+ v.messagesVisible=not hidden and not v.messageDeskHidden and not frame.online
  local unlocked=not g.overlayLocked
  local p=not hidden and M.overlayParts(v,unlocked) or nil
- nativeBox(v,not hidden and g.overlayEnabled~=false and g.overlayNativeBox and g.overlaySession and D.desk.shown(g,desk,'line'))
+ -- 2.2.0 (exigence du pilote du 21 décembre) : app coupée par son interrupteur : case de session d'AC rendue aussitôt.
+ nativeBox(v,g.enabled==true and not hidden and g.overlayEnabled~=false and g.overlayNativeBox and g.overlaySession and D.desk.shown(g,desk,'line'))
  v.hudMovedFrame=false
  if not p then return end
- local s=g.overlayScale; local w=K.hudWidth*s
+ local s=D.hudScale(g); local w=K.hudWidth*s
  local screen=screenSize()
  local l=D.desk.layout(g,desk)
  local x=l.x>=0 and l.x or g.overlayX>=0 and g.overlayX or (screen.x-w)*0.5
+ -- 2.2.0 : place par défaut de la 2.1.0 (la version de Codex la descendait sous le rétroviseur virtuel à chaque F11 ;
+ -- « Sous le rétroviseur » reste un bouton).
  local y=l.y>=0 and l.y or g.overlayY>=0 and g.overlayY or screen.y*K.hudTop
  -- Affinage 1.64 u2 : chaque élément affiché ou masqué et placé par bureau ; la fenêtre principale porte le panneau et
  -- les éléments attachés, chaque élément détaché a sa fenêtre (rien dessiné deux fois). Bureau inconnu : tout, comme avant.
@@ -3976,12 +4204,12 @@ function M.hud(v)
    if infoU>0 then n=n+1; local z=zones[n]; z.key='info'; z.y0=yz; z.y1=yz+infoU*s; yz=z.y1 end
    if pillsU>0 then n=n+1; local z=zones[n]; z.key='pills'; z.y0=yz; z.y1=yz+pillsU*s end
   end
-  hudWindow(v,'main','AdvancedIA_overlay',main,x,y,w,h,desk,lineH,zones,n)
+  hudWindow(v,'main','AdvancedIA_overlay',main,x,y,w,h,desk,lineH,zones,n,s)
  end
  -- Éléments détachés sur ce bureau : chacun dans sa fenêtre, à sa place.
  for _,el in ipairs(D.desk.elements) do
   local a=apart[el]
-  if a.on and a.h>0 then hudWindow(v,el,D.apartIds[el],D.apartWant[el],a.x,a.y,w,(K.hudPad+a.h)*s,desk,nil) end
+  if a.on and a.h>0 then hudWindow(v,el,D.apartIds[el],D.apartWant[el],a.x,a.y,w,(K.hudPad+a.h)*s,desk,nil,nil,nil,s) end
  end
  -- Glisser fini (aucune fenêtre déplacée à cette image) : réglages validés et enregistrés une fois.
  if v.hudMoved and not v.hudMovedFrame then v.hudMoved=false; C.validateGlobals(g,g); v.dirty() end

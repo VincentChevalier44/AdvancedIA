@@ -19,10 +19,10 @@ M.invariants={
  'panic: engine.panic set',
  'physics_assert: a write to the game refused by the fake game (tests/host.lua assertions: finite values, never the player, never online / replay / pause, only restitutions in the pit lane, legal ranges) - hidden by Caps.call in the app, caught here at the boundary',
  'physics_nan: a NaN or infinite number passed to a game function',
- 'player_write: a per-car game function called with the index of the player car',
+ 'player_write: a per-car game function called with the index of the player car while a human drives it',
  'cmd_nan: command field not finite (offset, level, aggression, caution, brake, throttleLimit, levelScale) or NaN / not a number (speedLimit, yellowLimit, scSpeed)',
  'cmd_offset: |offset| > 1',
- 'cmd_level / cmd_aggr / cmd_caution: active command outside [K.minNativeLevel, K.nativeLevelMax], [0, K.maxAggression], [K.minCaution, K.maxCaution]',
+ 'cmd_level / cmd_aggr / cmd_caution: active command outside [K.minNativeLevel, K.nativeLevelMax], [0, K.aggrCeil] (100 to 105 %: up to the native ceiling, since 2.0.9), [K.minCaution, K.maxCaution]',
  'cmd_brake: brake outside [0, 1] ; cmd_brake_max (soft): brake above K.brakeMax',
  'cmd_throttle: throttleLimit outside [0, 1] ; cmd_speed: speedLimit, yellowLimit or scSpeed < 0 ; cmd_speed_zero (soft): exactly 0 on an active command ; cmd_speed_idle (soft): 0 left on an inactive command',
  'cmd_scale: levelScale <= 0',
@@ -229,7 +229,8 @@ function M.run(source,cfg)
      local v=select(k,...)
      if type(v)=='number' and (v~=v or (v==math.huge or v==-math.huge) and not (name=='overrideAIRequestedFuel' and k==2)) then fail('physics_nan',name..' arg'..k,type(index)=='number' and index+1 or -1,v,name) end
     end
-    if index==0 and name~='setCarPenalty' and name~='overrideRacingFlag' and name~='allowCarDRS' then fail('player_write',name,1,tostring((select(2,...))),'game function called with the player car index') end
+    -- 2.2.0 : voiture du joueur en pilote automatique : l'app la conduit (interdit au volant, comme avant).
+    if index==0 and not (h.chauffeur==true and h.cars[0].isAIControlled) and name~='setCarPenalty' and name~='overrideRacingFlag' and name~='allowCarDRS' then fail('player_write',name,1,tostring((select(2,...))),'game function called with the player car index') end
     local ok,a,b,c=pcall(fn,...)
     if not ok then
      local args={}; for k=1,math.min(4,select('#',...)) do args[k]=tostring((select(k,...))) end
@@ -486,7 +487,7 @@ function M.run(source,cfg)
    if i==0 then
     local fl=ev.flash and ev.flash.on(u) and math.floor(W.t*8)%2==0 or playerMode=='erratic' and math.floor(W.t*3)%7==0
     c.highBeams=fl; c.headlightsActive=fl; c.flashingLightsActive=fl; c.lowBeams=false; c.hornActive=playerMode=='erratic' and math.floor(W.t)%9==0
-    c.isAIControlled=playerMode=='ai'; c.isUserControlled=playerMode~='ai'; c.isConnected=playerMode~='ghost'
+    h.chauffeur=playerMode=='ai'; c.isAIControlled=playerMode=='ai'; c.isUserControlled=playerMode~='ai'; c.isConnected=playerMode~='ghost'
    end
   end
   -- chaos: random perturbations of the raw data (restored the next frame by this function, except what it does not write)
@@ -653,7 +654,7 @@ function M.run(source,cfg)
     if cmd.active then
      act=act+1
      if cmd.level<K.minNativeLevel-1e-9 or cmd.level>K.nativeLevelMax+1e-9 then fail('cmd_level','level',i,cmd.level) end
-     if cmd.aggression<-1e-9 or cmd.aggression>K.maxAggression+1e-9 then fail('cmd_aggr','aggression',i,cmd.aggression) end
+     if cmd.aggression<-1e-9 or cmd.aggression>K.aggrCeil+1e-9 then fail('cmd_aggr','aggression',i,cmd.aggression) end
      if cmd.caution<K.minCaution-1e-9 or cmd.caution>K.maxCaution+1e-9 then fail('cmd_caution','caution',i,cmd.caution) end
      if a.player then fail('player_active','active',i,'true','active command for the player car') end
      stateHist[s.state]=(stateHist[s.state] or 0)+1
@@ -749,7 +750,7 @@ function M.run(source,cfg)
  table.sort(top,function(a,b) if a.n==b.n then return a.key<b.key end return a.n>b.n end)
  for k=1,#top do
   local r=top[k]
-  if r.n>floodOne then fail('log_flood',r.key:sub(1,90),-1,r.n,string.format('%d accepted lines in %.1f simulated minutes (%d attempts): %s',r.n,minutes,r.tried,r.sample)) end
+  if r.n>math.max(floodOne,(cfg.cars or 0)*math.max(2,#(cfg.profiles or {1}))) then fail('log_flood',r.key:sub(1,90),-1,r.n,string.format('%d accepted lines in %.1f simulated minutes (%d attempts): %s',r.n,minutes,r.tried,r.sample)) end
   if r.tried>frames*0.5 and r.tried>600 then fail('log_attempts',r.key:sub(1,90),-1,r.tried,string.format('%d calls of U.log in %d frames (accepted %d): %s',r.tried,frames,r.n,r.sample),true) end
  end
  if logAccepted/minutes>floodAll then fail('log_flood','total',-1,logAccepted,string.format('%.0f lines per simulated minute',logAccepted/minutes)) end

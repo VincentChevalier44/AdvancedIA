@@ -1,4 +1,5 @@
 local U=require('src/util')
+local Progress=require('src/raceprogress')
 local C=require('src/config')
 local Director=require('src/director')
 local Perception=require('src/perception')
@@ -52,7 +53,7 @@ local Runs=require('src/runs')
 -- Beta 1.56 : annonce des pénalités d'AC actives (vos limites de piste gérées par l'app).
 local L=require('src/lang')
 local K=C.K
-local M={}
+local M={power=require('src/f1timing'),crews=require('src/crews'),craft=require('src/racecraft'),surface=require('src/surface'),signals=require('src/signals')}
 -- Beta 1.59 : plan d'arrêt du joueur publié par SpotterEnginer (contrat v1 convenu avec sa session :
 -- « v=1;lap=N;compound=-;state=planned|boxnow|done|none;window=a-b;boxcalls=0|1;stamp=s »). Lecture seule, champs inconnus
 -- ignorés ; nil si absent, trop long, d'une autre version ou illisible.
@@ -65,6 +66,42 @@ function M.parsePitPlan(text)
  if not sePlanStates[fields.state] or not stamp or stamp~=stamp or stamp<0 then return nil end
  if fields.state~='none' and not (lap and lap==math.floor(lap) and lap>=1 and lap<=K.sePlanLapMax) then return nil end
  return {state=fields.state,lap=lap or 0,stamp=stamp}
+end
+
+-- Mode mesure demandé par WHK Auto Diag (2.2.0, décision du pilote du 21 déc. 2026 ; interrupteur éteint par défaut
+-- côté Auto Diag). Clé lue une fois par seconde : v=1;state=…;quiet=<0|1>;…;stamp=<s>, 160 octets au plus, clés
+-- inconnues ignorées. La demande tient tant que quiet=1 et que stamp a avancé depuis moins de 6 s ; sinon retour
+-- immédiat à la normale. Effet (e.run.measureQuiet) : aucune nouvelle erreur de pilotage, perte de concentration ni
+-- panne ; les réglages enregistrés ne changent jamais ; ce qui est en cours va à son terme.
+function M.parseMeasure(text)
+ if type(text)~='string' or #text>K.measureBytes or text:sub(1,4)~='v=1;' then return nil end
+ local fields={}
+ for key,value in text:gmatch('(%w+)=([^;]*)') do fields[key]=value end
+ local stamp=tonumber(fields.stamp)
+ if (fields.quiet~='0' and fields.quiet~='1') or not stamp or stamp~=stamp or stamp<0 then return nil end
+ return {quiet=fields.quiet=='1',stamp=stamp}
+end
+-- clock : horloge de l'app (s depuis son chargement) ; allowed : app active, solo hors ligne, pas de relecture.
+-- Renvoie le texte de l'accusé à écrire (AdvancedIA.measure) ou nil ; quiet=0 écrit une fois quand la demande tombe.
+function M.measureStep(e,text,clock,allowed)
+ local s=e.measure; if not s then s={stampAt=-math.huge,acked=false,clock=0}; e.measure=s end
+ s.clock=math.max(s.clock,clock or 0)
+ local d=M.parseMeasure(text)
+ if d and d.stamp~=s.stamp then s.stamp=d.stamp; s.stampAt=s.clock end
+ local quiet=allowed==true and d~=nil and d.quiet and s.clock-s.stampAt<K.measureStale
+ local was=e.measureQuiet==true
+ e.measureQuiet=quiet
+ if quiet~=was then U.log(e.log,e.time or 0,'INFO',quiet and 'mode mesure de WHK Auto Diag: debut (erreurs volontaires, pertes de concentration et pannes suspendues)' or 'mode mesure de WHK Auto Diag: fin',-1) end
+ if quiet or s.acked then s.acked=quiet; return string.format('v=1;quiet=%d;stamp=%.1f',quiet and 1 or 0,s.clock) end
+ return nil
+end
+-- Au déchargement de l'app : accusé quiet=0 si un accusé quiet=1 avait été écrit.
+function M.measureRelease(e)
+ local s=e.measure
+ if not (s and s.acked) then return nil end
+ if e.measureQuiet then U.log(e.log,e.time or 0,'INFO','mode mesure de WHK Auto Diag: fin',-1) end
+ s.acked=false; e.measureQuiet=false; s.clock=s.clock+0.1
+ return string.format('v=1;quiet=0;stamp=%.1f',s.clock)
 end
 -- Mode du rappel d'arrêt du joueur d'après ce plan : nil (rappels de l'app), 'quiet' (le plan est suivi : rien avant son
 -- tour) ou 'box' (son tour : rappel autorisé). Nos règles restent la référence : plan absent, figé, sans plan, arrêt
@@ -217,6 +254,9 @@ function M.contactOffsets(e,frame,i,j,now)
  local oa,ob=e.commands[i].offset or 0,e.commands[j].offset or 0
  if a.player or b.player or math.abs(oa)<K.offsetWhyMin and math.abs(ob)<K.offsetWhyMin then return end
  U.log(e.log,now,'INFO',string.format('contact, decalages: %s %+.2f (%s) ; %s %+.2f (%s)',a.name,oa,(Director.offsetNote(e.states[i],now)),b.name,ob,(Director.offsetNote(e.states[j],now))),i)
+ -- 2.2.0 : ligne alternative suivie par chacune au moment du choc (src/lineuse.lua), seulement si l'une des deux en suit une.
+ local la,lb=e.states[i].lineKind,e.states[j].lineKind
+ if la or lb then U.log(e.log,now,'INFO',string.format('contact, lignes: %s %s ; %s %s',a.name,la or 'circuit',b.name,lb or 'circuit'),i) end
 end
 local function contacts(e,frame,now)
  local second=math.floor(now)
@@ -231,6 +271,7 @@ local function contacts(e,frame,now)
    Blame.contact(e.blame,e,frame,i,j,now)
    -- Beta 1.47 : dernier contact de chaque voiture (limites de piste : pas d'avertissement pour une voiture poussée).
    if e.lastContactAt then e.lastContactAt[i]=now; e.lastContactAt[j]=now end
+   local hit=math.abs(a.kmh-b.kmh); local si,sj=e.states[i],e.states[j]; if si and (si.top or 0)>0 then si.topHit=math.max(si.topHit or 0,hit) end; if sj and (sj.top or 0)>0 then sj.topHit=math.max(sj.topHit or 0,hit) end -- 2.2.0 : src/director.lua, M.topTrust
    -- Beta 1.41 : chaque contact compté sur la minute (une fois par paire et par K.contactLogPeriod s), même au-delà du
    -- budget de lignes du journal ; avant, le résumé comptait les reprises au calme, pas les contacts.
    local seen=e.contactSeen[key]
@@ -310,6 +351,16 @@ end
 function M.changed(e) e.revision=(e.revision+1)%K.counterMax end
 function M.select(e,profile)
  if e.profiles[profile] then e.profile=profile; e.p=e.profiles[profile]; e.g.manualProfile=profile; e.g.autoProfile=false; M.changed(e) end
+end
+function M.sessionStarted(e)
+ -- AC reuses the race index on restart, including a restart before the finish.
+ if e.session>=0 and e.wasStarted then
+  e.callbackSession=e.session
+  e.callbackType=e.sessionType
+ end
+ e.loggedSession=nil
+ M.reset(e,e.time,true)
+ e.session=-1
 end
 function M.reset(e,now,keepOffset)
  for i=1,K.maxCars do Director.reset(e.states[i],now,keepOffset,true); e.commands[i].active=false end
@@ -420,7 +471,7 @@ end
 M.settingsLog=settingsLog -- aussi par M (limite des 60 upvalues de la boucle de pilotage)
 function M.configure(e)
  e.p=e.profiles[e.profile]
- C.effective(e.profile,e.p,e.run); C.distanceDefault(e.profile,e.p,e.g,e.run); C.effectiveGlobals(e.g,e.p,e.runtimeG)
+ C.effective(e.profile,e.p,e.run); C.distanceDefault(e.profile,e.p,e.g,e.run,e.frame); C.effectiveGlobals(e.g,e.p,e.runtimeG)
  for i=1,K.maxCars do
   Director.configure(e.states[i],e.runtimeG,e.profile,e.run,e.time); e.states[i].nextPerception=e.time+(i%10)*K.perceptionPeriod/10
   local car=e.frame and e.frame.cars[i]
@@ -438,7 +489,7 @@ local carAt=0
 -- DRS du joueur : bip au moment où il devient disponible (écriture sonore par l'applicateur) ; jamais sous drapeau.
 local function drsBeep(e,frame,flagged,assist,volume)
  local driver=frame.player>0 and frame.cars[frame.player] or nil
- local available=assist and driver and driver.valid and driver.drsPresent and driver.drsAvailable and not flagged or false
+ local available=assist and driver and driver.valid and driver.drsPresent and driver.drsAvailable and Panel.drsCall(e.profile,frame,driver) and not flagged or false
  if available and not e.drs.was then e.drs.beepId=e.drs.beepId%K.counterMax+1; e.drs.volume=volume/100 end
  e.drs.was=available
 end
@@ -655,8 +706,11 @@ function M.dangerFill(e,frame,now,measure)
  end
 end
 local function drive(e,first,last,dt,now)
+ carAt=first
  if e.staggerFrame~=e.frames then
   e.staggerFrame=e.frames; e.staggerStride=staggerStride(e,e.frame,now); e.staggerSkipped=0
+
+  Perception.index(e.perception,e.frame.cars,e.frame.count)
   -- 2.0.7 : avancement de chaque voiture gardé pour l'écart en temps (course seulement, src/perception.lua M.track).
   if K.raceTimeClose and e.profile=='C' then Perception.track(e.perception,e.frame.cars,e.frame.count,now,e.frame.length) end
  end
@@ -668,7 +722,9 @@ local function drive(e,first,last,dt,now)
   -- aucune recherche ; sinon recherche seulement quand le nom ou la table change.
   local d=e.drivers
   if not d or d.count==0 or not e.p.section_general then s.manual=nil; s.manualFor=nil
-  elseif s.manualFor~=Drivers.nameOf(e.frame.cars[i]) or s.manualStamp~=d.stamp then s.manualFor=Drivers.nameOf(e.frame.cars[i]); s.manualStamp=d.stamp; s.manual=Drivers.find(d,e.frame.cars[i],e.p) end
+  -- 2.2.0 (course du 23 décembre à 16 h 24, voiture du pilote réglée à 110 % : 13 km/h de moins que les autres) : cherché aussi quand la
+  -- voiture du joueur passe au pilote automatique ou en revient (avant : jamais appliqué, le premier passage la trouvait « au joueur »).
+  elseif s.manualFor~=Drivers.nameOf(e.frame.cars[i]) or s.manualStamp~=d.stamp or s.manualPlayer~=e.frame.cars[i].player then s.manualFor=Drivers.nameOf(e.frame.cars[i]); s.manualStamp=d.stamp; s.manualPlayer=e.frame.cars[i].player; s.manual=Drivers.find(d,e.frame.cars[i],e.p) end
    -- 2.1.0 : réglage pilote par pilote noté à chaque changement (journaux complets, règle du pilote du 10 décembre).
    -- 2.0.9 (relecture) : texte fait seulement quand la ligne ou la table change (avant : à chaque image).
    local m=s.manual
@@ -691,6 +747,7 @@ local function drive(e,first,last,dt,now)
     if (s.dirThrottle or 1)<1 then cmd.throttleLimit=math.min(cmd.throttleLimit or 1,s.dirThrottle) end
    else
     local t0=cmd.throttleLimit or 1
+    if e.profile=='J' or s.crawling then M.craft.crawl(e,e.frame,e.frame.cars[i],s,e.perception.rows[i],dt+(s.lagDt or 0)) end
     Director.step(e,i,dt+(s.lagDt or 0),now)
     Director.clockState=nil -- 2.1.0 : place latérale stable seulement pendant l'image de la voiture (src/director.lua M.boundHeld)
     s.lagDt=0
@@ -732,11 +789,8 @@ end
 -- compteur de tours de chaque voiture au début du premier tour de course (une voiture encore avant la ligne, dans la
 -- seconde moitié du tour, la franchira juste après : +1). Lu par src/director.lua (poussée de l'aspiration, prudence
 -- du défenseur au freinage) : « jamais au premier tour » vaut alors pour le premier tour de course.
-function M.raceLapBase(e,frame)
- local base={}
- for i=1,frame.count do local a=frame.cars[i]; base[i]=(a.lapValid and a.lap or 0)+((a.splineValid and a.spline>0.5) and 1 or 0) end
- e.lapBase=base
-end
+M.raceLapBase=Progress.begin
+M.raceProgress=Progress.update
 -- 2.0.8 (relecture t2) : image sans relevé des vrais dépassements (garde dt, pause, replay, app coupée...) : voiture
 -- suivie oubliée, et tentative d'une voiture déplacée d'un coup sur cette image jamais créditée ensuite (le drapeau
 -- a.teleport ne vit qu'une image : ni ce relevé ni le directeur ne le verraient).
@@ -801,7 +855,7 @@ end
 -- AI flood de CSP (Beta 1.26) : état lu au lancement (CSP le charge alors), puis réglage géré en journée circuit.
 function M.floodInit(e,user,system,writable)
  local f=e.flood
- f.user=type(user)=='string' and user or ''; f.system=system; f.writable=writable==true; f.at=0
+ f.user=type(user)=='string' and user or ''; f.system=system; f.writable=writable==true; f.at=0; f.decision=nil; f.range=nil
  f.loaded,f.minLength=Flood.state(f.user,system)
  U.log(e.log,0,'INFO',string.format('AI flood de CSP au lancement: %s (circuits d au moins %.1f km)%s',f.loaded and 'actif' or 'inactif',f.minLength/1000,f.writable and '' or ', reglage non modifiable par l app'),-1)
 end
@@ -829,6 +883,42 @@ local function geometry(e,a,state,now)
   U.log(e.log,now,'INFO',string.format('geometrie: %s, essieux inconnus, duel au virage a la regle du nez',model),-1)
  end
 end
+
+local function writeFlood(e,now,decision,count,force)
+ local f=e.flood
+ if decision=='restore' and e.g.floodBackup=='' then return end
+ if not force and f.decision==decision and f.range==e.run.floodRangeKm then return end
+ if e.floodRead then
+  local current,_,writable=e.floodRead()
+  if not writable or type(current)~='string' then
+   f.writable=false; U.log(e.log,now,'WARN','AI flood de CSP: lecture impossible, fichier intact',-1); return
+  end
+  f.user=current
+ end
+ local values
+ if decision~='restore' then values=Flood.values(decision=='on',e.run.floodRangeKm) end
+ local text,backup,written,foreign=Flood.prepare(f.user,e.g,values)
+ if foreign then U.log(e.log,now,'INFO','AI flood de CSP: reglage change hors de l app, garde comme valeur d origine',-1) end
+ f.decision=decision; f.range=e.run.floodRangeKm
+ if text==f.user then
+  if decision=='restore' then e.g.floodBackup=''; e.g.floodWritten=''; e.settingsChanged=true end
+  return
+ end
+ if not (text and e.floodWrite and e.floodWrite(text,f.user,backup,written)) then
+  f.writable=false
+  U.log(e.log,now,'WARN','AI flood de CSP: ecriture du reglage impossible (cfg/extension/new_behaviour.ini)',-1)
+  return
+ end
+ f.user=text
+ e.g.floodBackup=backup; e.g.floodWritten=written
+ e.settingsChanged=true
+ U.log(e.log,now,'INFO',string.format('AI flood de CSP: %s (%d IA, seuil %d, portee %.1f km), effet au prochain lancement',decision=='off' and 'desactive' or decision=='on' and 'active' or 'reglage d origine rendu',count,e.run.spawnMinCars or 0,e.run.floodRangeKm or 1),-1)
+ HudInfo.flood(e.hud,decision,count,e.run.floodRangeKm or 1,now)
+end
+function M.restoreFlood(e)
+ if e.g.floodBackup~='' then writeFlood(e,e.time or 0,'restore',0,true) end
+ return e.g.floodBackup==''
+end
 -- Journée circuit : réglage écrit selon la répartition choisie et le nombre d'IA (Flood.decide). CSP le lit au
 -- lancement : la session en cours garde l'état chargé (e.flood.loaded) ; chaque écriture est annoncée sur l'overlay
 -- et au journal. Réglage d'origine sauvegardé avant la première écriture (g.floodBackup), rendu en mode natif.
@@ -838,26 +928,8 @@ local function flood(e,frame,now)
  f.at=now+K.floodPeriod
  local count=0
  for i=1,frame.count do local a=frame.cars[i]; if a.valid and a.control and not a.player and not a.safetyCar then count=count+1 end end
- if count==0 then return end
  local decision=Flood.decide(e.run,count)
- if decision=='restore' and e.g.floodBackup=='' then return end
- local values=decision=='restore' and Flood.restore(e.g.floodBackup) or Flood.values(decision=='on',e.run.floodRangeKm)
- local text=Flood.edit(f.user,Flood.section,values)
- if text==f.user then
-  if decision=='restore' then e.g.floodBackup=''; e.settingsChanged=true end
-  return
- end
- local backup=e.g.floodBackup=='' and decision~='restore' and Flood.backup(f.user) or nil
- if not (e.floodWrite and e.floodWrite(text)) then
-  f.writable=false
-  U.log(e.log,now,'WARN','AI flood de CSP: ecriture du reglage impossible (cfg/extension/new_behaviour.ini)',-1)
-  return
- end
- f.user=text
- if backup then e.g.floodBackup=backup elseif decision=='restore' then e.g.floodBackup='' end
- e.settingsChanged=true
- U.log(e.log,now,'INFO',string.format('AI flood de CSP: %s (%d IA, seuil %d, portee %.1f km), effet au prochain lancement',decision=='off' and 'desactive' or decision=='on' and 'active' or 'reglage d origine rendu',count,e.run.spawnMinCars or 0,e.run.floodRangeKm or 1),-1)
- HudInfo.flood(e.hud,decision,count,e.run.floodRangeKm or 1,now)
+ if count>0 or decision=='restore' then writeFlood(e,now,decision,count) end
 end
 -- IA anormalement lente (Beta 1.28, diagnostic) : en piste, hors stands et zone jaune, en conduite, en cession ou en
 -- dépassement (jamais en évitement ni au calme après un incident), plus lente que K.slowRatio fois l'allure de sa
@@ -944,7 +1016,9 @@ local function slowCars(e,frame,now,dt)
      -- lente, rangée au bord et appelée aux stands ; décision du pilote du 27 novembre) : aucun temps compté tant qu'elle
      -- accélère de plus de K.slowAccelMin m/s² (le temps déjà compté reste : une voiture lente qui accélère un instant
      -- reprend son décompte).
-     if not judged or cmd.speedLimit<K.unlimitedSpeed then slowReset(s) else if (s.slowAccel or 0)<=K.slowAccelMin then s.abnormalFor=(s.abnormalFor or 0)+dt end; s.abnormalCalm=0 end
+     -- 2.2.0 (relecture du 22 déc.) : plafond d'un point difficile (s.dangerSaved : limite d'avant) mis à part : une IA lente
+     -- rangée au bord y était oubliée, revenait sur la trajectoire et n'était plus évitée, là où doubler est interdit.
+     if not judged or (s.dangerLowered and not s.coldInside and s.dangerSaved or cmd.speedLimit)<K.unlimitedSpeed then slowReset(s) else if (s.slowAccel or 0)<=K.slowAccelMin then s.abnormalFor=(s.abnormalFor or 0)+dt end; s.abnormalCalm=0 end
      -- 2.0.7 (K.dropFast, décision du pilote du 3 décembre : moteur cassé en pleine ligne droite, roue libre 4 s avant
      -- d'être percutée, prise en charge seulement à son tête-à-queue) : IA qui roule d'elle-même, sous K.dropRatio fois son
      -- allure ici, décélérant d'au moins K.dropDecel m/s² sans freiner, sans limite de l'app ni arrêt aux stands demandé :
@@ -1209,6 +1283,25 @@ function M.waterProbe(e,frame,now)
   if not e.waterUnreadable then e.waterUnreadable=true; U.log(e.log,now,'INFO','meteo: eau sous les roues des IA illisible (CSP ne la donne pas)',-1) end
  else U.log(e.log,now,'INFO',string.format('meteo: eau sous les roues des IA de %.2f a %.2f mm (%d voitures), humidite %.2f',lo*1000,hi*1000,n,frame.wet or 0),-1) end
 end
+-- 2.2.0 (essais du 22 décembre : voiture du joueur conduite par le pilote automatique, déclarée « Retired » par AC à son stand
+-- pendant un drapeau rouge, jamais repartie ; neuf commandes essayées en jeu, seule la remise au stand la réveille, en une
+-- seconde ; deuxième essai : une demande d'arrêt de l'app restée ouverte bloquait le dépannage ordinaire) : cette voiture
+-- seulement (frame.view), arrêtée à son emplacement K.viewReplaceAfter s sans retenue, réparation ni demande d'arrêt d'AC :
+-- remise à son stand, deux fois au plus par passage.
+function M.viewWake(e,frame,a,cmd,i,now)
+ local v=e.viewBox; if not v then v={}; e.viewBox=v end
+ if not (a.pit or a.inPitBox) then v.freeAt=nil; v.tries=nil; if v.guard then v.guard=nil; cmd.noRetire=false end; return end
+ -- AC met en abandon une voiture conduite par son IA qui reste à l'arrêt, sauf si on l'en empêche sans arrêt (SDK) : c'est ce qui
+ -- la bloquait au drapeau rouge. Protégée pendant tout son passage aux stands, en course.
+ if a.autopilot and not a.player and a.valid and a.control and frame.started and not a.finished and C.realRace(e,frame) then cmd.noRetire=true; v.guard=true elseif v.guard then v.guard=nil; cmd.noRetire=false end
+ if not v.freeAt or not a.inPitBox or (a.kmh or 0)>=K.towStillKmh or cmd.rulePit or cmd.pitHold or cmd.stopHold or cmd.mergeHold or (cmd.startDelay or -1)>0
+  or a.repairingNative or a.servingNative or a.requestingPit or e.incidents.red or Incidents.rescuing(e.incidents,i) then v.freeAt=now end
+ local st=e.states[i]; local out=st and (st.retired or st.retirePending) or e.penalties.ai.dq[i] or cmd.scPark -- garée par l'app : elle le reste
+ if out then if v.guard then v.guard=nil; cmd.noRetire=false end return end
+ if (v.tries or 0)>=2 or a.player or not a.autopilot or not a.valid or not a.control or a.finished or not frame.started or e.teleportCap~=true or not C.realRace(e,frame) or now-v.freeAt<K.viewReplaceAfter*(1+(v.tries or 0)) then return end
+ v.tries=(v.tries or 0)+1; v.freeAt=now; cmd.towReplace=true
+ U.log(e.log,now,'INFO',string.format('voiture conduite par l app: arretee a son stand %.0f s sans retenue, remise en route, %s',K.viewReplaceAfter,a.name),i)
+end
 function M.towBack(e,frame,now)
  -- 2.1.0 (journal) : profil Course hors d'une vraie course : une ligne par séance (gestes de course coupés, C.realRace).
  if e.profile=='C' and not C.realRace(e,frame) and e.realRaceNoted~=e.session then
@@ -1220,6 +1313,7 @@ function M.towBack(e,frame,now)
  for i=1,frame.count do
   local a=frame.cars[i]; local c=e.pits.cars[i]
   a.towWatch=false; e.commands[i].towWake=false; e.commands[i].towReplace=false
+  if (frame.view or 0)==0 then e.viewBox=nil elseif i==frame.view then M.viewWake(e,frame,a,e.commands[i],i,now) end
   if c and c.backAt then
    local cmd=e.commands[i]; local st=e.states[i]
    if not (a.valid and a.control) or a.player or a.safetyCar or a.finished or st.retired or st.retirePending or dq[i] or cmd.scPark then c.backAt=nil
@@ -1248,7 +1342,15 @@ function M.towBack(e,frame,now)
     -- réveil, replacement ni abandon de ce chemin pendant ce temps).
     local rescued=Incidents.rescuing(e.incidents,i)
     if rescued then c.backFree=now end
-    local held=cmd.rulePit or a.requestingPit or a.repairingNative or (w and (w.pitRequest==true or w.stop==true)) or e.incidents.red or rescued
+    -- 2.2.0 (course du 22 déc. à Spa ; même cas le 16 déc.) : IA renvoyée à son emplacement par AC avec une demande d'arrêt
+    -- encore ouverte, jamais servie ni éteinte : ni réveillée, ni replacée, ni abandonnée, arrêtée toute la course. Arrêtée
+    -- à son emplacement K.pitAskStale s sans réparation d'AC : demande périmée, le secours ci-dessous reprend.
+    if not (a.requestingPit and a.inPitBox) or a.repairingNative or (a.kmh or 0)>=K.towStillKmh or c.askFor~=c.backAt then c.askAt=now; c.askFor=c.backAt; c.askNoted=false end
+    local asking=a.requestingPit and now-c.askAt<K.pitAskStale
+    if a.requestingPit and not asking and not c.askNoted then
+     c.askNoted=true; U.log(e.log,now,'INFO',string.format('demande d arret d AC jamais servie: ignoree apres %.0f s a son emplacement, %s',now-c.askAt,a.name),i)
+    end
+    local held=cmd.rulePit or asking or a.repairingNative or (w and (w.pitRequest==true or w.stop==true)) or e.incidents.red or rescued
     local moving=(a.kmh or 0)>=K.towStillKmh
     -- 2.0.8-test2g (course du pilote du 6 décembre à Spa, test2e : quatre IA dépannées restées à leur emplacement jusqu'à la
     -- fin malgré les réveils ; décision du pilote du 6 décembre, questionnaire 4) : K.towReplaceBox : arrêtée à son
@@ -1265,7 +1367,7 @@ function M.towBack(e,frame,now)
     elseif K.towReplace and c.replacedAt and C.realRace(e,frame) and now-math.max(c.replacedAt,c.stillAt,c.backFree)>=K.towReplaceRetire then
      st.retirePending='toujours bloquee'
     end
-    if K.towWake and C.realRace(e,frame) and a.inPitBox and not c.replacedAt and not cmd.rulePit and not a.requestingPit and not a.repairingNative and not (w and (w.pitRequest==true or w.stop==true))
+    if K.towWake and C.realRace(e,frame) and a.inPitBox and not c.replacedAt and not cmd.rulePit and not asking and not a.repairingNative and not (w and (w.pitRequest==true or w.stop==true))
      and now-c.backFree>=K.towWakeAfter and now>=(c.wakeAt or -math.huge) then
      c.wakeAt=now+K.scKickPeriod; c.wakeKicks=(c.wakeKicks or 0)+1; cmd.towWake=true
      if c.wakeKicks==1 then U.log(e.log,now,'INFO',string.format('IA reveillee a son stand %.0f s apres %s (%.0f s sans retenue de l app, reveil toutes les %.0f s), %s',now-c.backAt,c.backTow and 'son depannage' or 'son retour a l emplacement',now-c.backFree,K.scKickPeriod,a.name),i) end
@@ -1309,11 +1411,14 @@ function M.towBack(e,frame,now)
 end
 -- 2.0.8.1 : anti-glissade des IA (src/slide.lua) ; champs de M (M.step est à la limite de 60 upvalues de LuaJIT).
 function M.slideReset(e) Slide.reset(e.slide) end
-function M.slideStep(e,frame,now,dt) Slide.step(e.slide,frame,e.commands,now,dt,e.runtimeG.useSlideAssist~=false,e.log) end
+function M.slideStep(e,frame,now,dt)
+ Slide.step(e.slide,frame,e.commands,now,dt,e.runtimeG.useSlideAssist~=false,e.log,e.lastContactAt)
+ if e.run.realisticPace then M.surface.resolve(e,frame,now,dt) end
+end
 -- 2.1.0 (règles F1 2026) : mode ligne droite simulé d'une IA (appelé par M.step : champ de M, limite des upvalues).
 function M.aeroStep(e,frame,a,cmd,s,i,now)
  local air=false
- if e.run.overtakeMode and frame.started and not a.player and a.valid and a.control and not a.pit and a.drsPresent and not cmd.drsBlock
+ if not e.run.realisticPace and e.run.overtakeMode and frame.started and not a.player and a.valid and a.control and not a.pit and a.drsPresent and not cmd.drsBlock
   and not e.weather.wet and not e.incidents.neutral and not e.incidents.red and not (s and s.yellow) then
   local straight=(a.cornerYaw or a.corner or 1)>=K.drsAiCorner and a.kmh>=K.drsAiKmh and a.brake<K.drsAiBrake and not a.drsActive and not a.drsAvailable
   if s.airOn then air=straight and a.gas>=K.aeroLift
@@ -1379,6 +1484,7 @@ function M.bumpStep(e,frame,a,cmd,s,i,now,dt)
  local vy=s.bumpY and (a.y-s.bumpY)/dt or nil
  local ay=(vy and s.bumpVy) and math.abs(vy-s.bumpVy)/dt or 0
  s.bumpY=a.y; s.bumpVy=vy
+ if e.run and e.run.realisticPace then M.surface.observe(e,frame,a,s,ay,now,dt) end
  if ay<K.bumpAy or (a.kmh or 0)<K.bumpKmh or now-(s.bumpAt or -math.huge)<K.bumpGap then return end
  s.bumpAt=now
  local row=e.perception and e.perception.rows and e.perception.rows[i]
@@ -1392,6 +1498,15 @@ end
 function M.step(e,frame,dt)
  e.frame=frame
  e.rebaseDelta=0
+ if frame.count==0 then
+  -- Keep the previous session intact through loading gaps. Never invent a driver.
+  e.activeCount=0; e.guard=frame.online and 'online' or 'spline'; e.guardKind=frame.onlineKind
+  for i=1,K.maxCars do e.commands[i].active=false; e.commands[i].signal=0; e.states[i].frontWas=0 end
+  if not e.waitingForCars then U.log(e.log,e.time,'WARN','attente de telemetrie: '..(frame.readError and frame.readError~='' and frame.readError or 'aucune voiture'),-1) end
+  e.waitingForCars=true
+  return false
+ end
+ if e.waitingForCars then e.waitingForCars=false; U.log(e.log,e.time,'INFO','telemetrie retablie',-1) end
  if not U.finite(dt) or dt<=0 or dt>K.dtMax then
   e.guard='dt'; for i=1,K.maxCars do local s=e.states[i]; s.velocity=0; s.filtered=s.offset; e.commands[i].active=false; e.commands[i].signal=0 end
   M.skipPasses(e,frame,dt) -- 2.0.8 (relecture t2)
@@ -1410,6 +1525,11 @@ function M.step(e,frame,dt)
  -- Beta 1.63 (Random776, Overtake : « course finie » au retour d'un replay) : jamais de changement de session lu pendant
  -- un replay (valeurs du moment rejoué) ; la session réelle est relue au retour.
  if (e.session~=frame.session or e.sessionType~=frame.type) and not frame.replay then
+
+  -- Retain the timing sheet only for the race following this qualifying.
+  local last=e.lastQualifying
+  if last and (frame.type~=3 or e.profile~='Q' and e.sessionType~=3 or frame.track~=last.track or frame.layout~=last.layout) then e.lastQualifying=nil end
+  Classes.session(e.classes,frame,e.states,e.profile)
   -- Beta 1.61 (tranche B) : mémoire du circuit fusionnée avant l'oubli de l'allure apprise (réglage trackMemory).
   Pacemap.sessionEnd(e.pacemap,e,now)
   e.session=frame.session; e.sessionType=frame.type
@@ -1440,7 +1560,7 @@ function M.step(e,frame,dt)
   for i=1,K.maxCars do local s=e.states[i]; s.flOn=false; s.flW=0; s.flCare=0; s.flApproach=false end
   for i=1,K.maxCars do local s=e.states[i]; s.flQ=false; s.flQW=0 end -- 2.0.6 (passe 32) : apprentissage seul
   for i=1,K.maxCars do
-   local s=e.states[i]; s.topKmh=0; s.stint=0; s.stintStart=now; s.class=2; s.classified=false; s.classCandidate=0; s.classCycles=0
+   local s=e.states[i]; s.topKmh=0; s.stint=0; s.stintStart=now; s.crew=nil; s.crewGrade=nil; s.driverName=nil; s.driverKey=nil; s.class=2; s.classified=false; s.classCandidate=0; s.classCycles=0
    s.paceCount=0; s.paceMean=0; s.paceRatio=0; s.paceRatioCount=0; s.freePace=0; s.longRatio=1; s.longRatioTime=0; s.lastContact=now
    s.excluded=false; s.disqualified=false; s.retired=false; s.retirePending=nil; s.retiredId=nil; s.errorUntil=0; s.errorCount=0; s.pitBefore=false; s.pitExitUntil=0; s.pitCautionUntil=0; s.pitGuardUntil=0; s.obstacleSlow=0
    -- Relecture de la Beta 1.41 : état « anormalement lente » et demande d'arrêt oubliés avec la session.
@@ -1488,10 +1608,11 @@ function M.step(e,frame,dt)
  -- A -> B -> A dans la même session ne réapplique rien (retouches gardées) ; bornée à K.presetSessionKeyMax octets (nom du
  -- circuit tronqué) ; base refaite seulement quand le circuit ou l'indice change, jamais une chaîne par image. App
  -- coupée : rien (appliqué à son retour).
- if e.presetTrack~=frame.track or e.presetIndex~=frame.session then
-  e.presetTrack=frame.track; e.presetIndex=frame.session
+ if e.presetTrack~=frame.track or e.presetIndex~=frame.session or e.presetLayout~=frame.layout then
+  e.presetTrack=frame.track; e.presetIndex=frame.session; e.presetLayout=frame.layout
   local index='#'..tostring(frame.session)
-  e.presetBase=tostring(frame.track):sub(1,K.presetSessionKeyMax-#index-K.presetSessionProfilesMax-1)..index
+  local course=frame.trackKey and frame.trackKey~='' and frame.trackKey or tostring(frame.track)
+  e.presetBase=course:sub(1,K.presetSessionKeyMax-#index-K.presetSessionProfilesMax-1)..index
  end
  -- Profils servis relus seulement quand la clé ou la base change (clé rechargée par AdvancedIA.lua comprise).
  if e.presetParsed~=e.presetSession or e.presetParsedBase~=e.presetBase then
@@ -1505,7 +1626,7 @@ function M.step(e,frame,dt)
   local served=e.presetServed or ''
   if not served:find(e.profile,1,true) and #served<K.presetSessionProfilesMax then
    e.presetSession=e.presetBase..'#'..served..e.profile; e.presetSessionDirty=true
-   local name=C.sessionPreset(e.g,e.profile,frame.track,frame.length)
+   local name=C.sessionPreset(e.g,e.profile,frame.track,frame.length,frame.layout)
    if name then
     -- 2.1.0 (décision du pilote du 10 décembre) : retouches du pilote dans ce profil gardées par-dessus le préréglage.
     local p=e.profiles[e.profile]; local keep,keys={},{}
@@ -1525,14 +1646,14 @@ function M.step(e,frame,dt)
  -- préréglage par session coché (relecture, en ligne, app coupée compris), ni en relecture ou en ligne.
  elseif not bySession and not frame.replay and not frame.online and e.g.presetsUsed and selected and not selected.configured and not C.anySection(selected) and C.recommended[e.profile] then
   -- Profil jamais réglé : son préréglage intégré recommandé, une seule fois. Un profil déjà réglé n'est jamais modifié.
-  local name=e.profile=='J' and C.trackDayPreset(frame.track,frame.length) or C.recommended[e.profile]
+  local name=e.profile=='J' and C.trackDayPreset(frame.track,frame.length,frame.layout) or C.recommended[e.profile]
   -- Beta 1.29 : règles de championnat du week-end gardées (copiées par le préréglage d'une autre session).
   local rules=e.keptWeekendRules or {}; e.keptWeekendRules=rules
   local weekend=not C.solo(e.profile)
-  if weekend then for _,s in ipairs(C.ruleSchema) do rules[s.key]=selected[s.key] end end
+  rules.raceStart=nil; if weekend then C.keepWeekend(e.g,e.profile,selected,rules) end
   -- Beta 1.29 (demande du pilote) : appliqué tout seul, il n'est pas noté comme chargé par le pilote.
   C.preset(name,e.profile,selected)
-  if weekend then for _,s in ipairs(C.ruleSchema) do selected[s.key]=rules[s.key] end; C.validate(e.profile,selected,selected) end
+  if weekend then for _,s in ipairs(C.ruleSchema) do selected[s.key]=rules[s.key] end; if rules.raceStart then selected.raceStart=rules.raceStart end; C.validate(e.profile,selected,selected) end
   e.settingsChanged=true; M.changed(e); U.log(e.log,now,'INFO','preset_auto:'..name,-1)
  end
  -- Réglages réels de la session dans le journal : onglets cochés du profil et jeu de règles.
@@ -1556,25 +1677,26 @@ function M.step(e,frame,dt)
    if rules~=e.rulesLogged then e.rulesLogged=rules; U.log(e.log,now,'INFO','regles de course: '..rules..' (changement)',-1) end
   end
  end
- C.effective(e.profile,e.p,e.run); C.distanceDefault(e.profile,e.p,e.g,e.run); C.effectiveGlobals(e.g,e.p,e.runtimeG)
+ C.effective(e.profile,e.p,e.run); C.distanceDefault(e.profile,e.p,e.g,e.run,e.frame); C.effectiveGlobals(e.g,e.p,e.runtimeG)
+ e.run.measureQuiet=e.measureQuiet==true
  if e.returning then
   local settled=true
   for i=1,frame.count do if math.abs(e.states[i].offset-e.states[i].base)>K.offsetEpsilon then settled=false; break end end
   e.returning=not settled
  end
- if frame.started and not e.wasStarted then
+ if frame.started and not e.wasStarted and not frame.replay then
   -- 2.0.6 (passe 28) : e.launchStanding, lancement d'un départ arrêté (feu vert d'AC, extinction des feux de la grille) ;
   -- tour de formation : non, ni le départ lancé qui le suit (lu par src/director.lua, premier freinage du peloton).
   e.startedAt=now; e.launchAt=nil; e.launchStanding=false
-  e.lapBase=nil -- 2.0.8 (relecture B) : feu vert d'AC, tours comptés depuis 0
-  -- Beta 1.47 (banc des départs) : l'arrêt sur la grille ne compte pas comme un arrêt en piste : sans cela, une voiture
-  -- encore lente une seconde après le feu vert était un obstacle à contourner (évitements dans le peloton au départ).
-  -- Beta 1.60 (tranche E) : tour de formation (réglage raceStart) : le journal du départ et le premier tour attentif
-  -- attendent le vrai départ (extinction des feux de la grille, ou drapeau vert du départ lancé).
-  if Formation.begin(e.formation,e,frame,now) then for i=1,frame.count do e.states[i].obstacleSlow=0; frame.cars[i].stopped=0 end else
+  e.lapBase=nil
   for i=1,frame.count do e.states[i].obstacleSlow=0; frame.cars[i].stopped=0 end
-  if e.profile=='C' then startReport(e,frame,now); FirstLap.arm(e,frame,now,'depart',K.startT1Care==true and e.run.section_start~=false) end
-  e.launchStanding=true
+  -- With a formation lap, the race only starts at the subsequent green signal.
+  if not Formation.begin(e.formation,e,frame,now) then
+   if e.profile=='C' then
+    startReport(e,frame,now)
+    FirstLap.arm(e,frame,now,'depart',K.startT1Care==true and e.run.section_start~=false)
+   end
+   e.launchStanding=true
   end
  end
  -- Mesure du départ (Beta 1.25) : vitesse moyenne du peloton à la fin de l'attente de départ et freinages du radar
@@ -1595,7 +1717,7 @@ function M.step(e,frame,dt)
   local word=style=='aggressive' and 'agressif' or style=='soft' and 'doux' or 'normal'
   local text=string.format('depart: bilan apres %.0f s, %d deboitement(s) (%d fini(s), %d abandonne(s), %d sans place), pied garde %.1f s (cote libre), depart %s',
    K.sdMax,e.stats.startDodge or 0,e.stats.startDodgeEnd or 0,e.stats.startDodgeAbort or 0,e.stats.startDodgeNone or 0,e.stats.rushKeep or 0,word)
-  if style=='aggressive' then text=text..string.format(', niveau du peloton %.0f %%',(e.rushTopMax or 0)*100/K.levelLift) end
+  if style=='aggressive' then text=text..string.format(', niveau du peloton %.0f %%',(e.rushTopMax or 0)*100/C.levelFactor(e.run)) end
   U.log(e.log,now,'INFO',text,-1)
  end
  -- Beta 1.59 : même session relancée par AC (départ retombé, même indice) : récapitulatif et place de départ de
@@ -1603,25 +1725,40 @@ function M.step(e,frame,dt)
  -- 2.0.6 y (passe 23) : aussi quand l'horloge de la session repart, course finie (clockRestart) ; l'horloge d'avant et
  -- celle d'après au journal.
  local back=clockRestart(e,frame,now)
- if (e.wasStarted and not frame.started or back) and not frame.replay then e.bestLap={cars={},field=0,fieldName='',fieldText=''} end -- 2.0.6 (passe 34) : course relancée
- if (e.wasStarted and not frame.started or back) and not frame.replay then e.lapBase=nil; e.raceGen=(e.raceGen or 0)+1; HudInfo.restart(e.hud); raceRules(e,frame); U.log(e.log,now,'INFO','course relancee: recapitulatif et place de depart remis a zero'..(back and string.format(' (horloge de session revenue de %.0f s a %.0f s)',back,frame.time) or ''),-1) end
- e.wasStarted=frame.started
+ if not frame.replay then
+  local callback=e.callbackSession==frame.session and e.callbackType==frame.type
+  e.callbackSession=nil; e.callbackType=nil
+  if e.wasStarted and not frame.started or back or callback then
+   e.bestLap={cars={},field=0,fieldName='',fieldText=''}
+   e.lapBase=nil; e.raceGen=((e.raceGen or 0)+1)%K.counterMax
+   HudInfo.restart(e.hud); raceRules(e,frame)
+   U.log(e.log,now,'INFO','course relancee: recapitulatif et place de depart remis a zero'..(back and string.format(' (horloge de session revenue de %.0f s a %.0f s)',back,frame.time) or ''),-1)
+  end
+  e.wasStarted=frame.started
+ end
+ M.raceProgress(e,frame)
  M.playerPlaces(e,frame,now)
  -- Maintien de ligne au départ : écart à la trajectoire lu dans l'instantané suivant, pendant le départ seulement.
  -- 2.1.0s : aussi pour le déboîtement au départ (src/director.lua startDodge), pendant K.sdMax s.
  -- 2.0.9 (relecture) : déboîtement en départ arrêté seulement (lecture inutile après un départ lancé).
- frame.laneWanted=e.profile=='C' and (frame.started and e.launchStanding==true and now-math.max(e.startedAt,e.launchAt or -math.huge)<K.sdMax or e.run.startLaneHold==true and (not frame.started or now-math.max(e.startedAt,e.launchAt or -math.huge)<e.run.startDelay+math.min(e.run.startRelax,K.startWindowMax))
-  or K.startFiles and e.run.firstLapCare==true and (not frame.started or now-math.max(e.startedAt,e.launchAt or -math.huge)<K.startFilesMax)
-  -- 2.0.4 : files relevées de nouveau au départ donné par l'app (src/director.lua relatchLanes) : écart lu pendant l'appel du
-  -- départ lancé et sur la grille de l'app après le tour de formation.
-  or K.startRelatch and (e.run.startLaneHold==true or K.startFiles and e.run.firstLapCare==true) and (e.incidents.rollCall==true or e.formation~=nil and e.formation.phase=='grid'))
+ -- Relever la place de grille, puis la voie de lancement. En rejoignant
+ -- une course déjà en marche, aucune file n'a été armée par l'application.
+ local launchAge=now-math.max(e.startedAt,e.launchAt or -math.huge)
+ local latch=e.run.startLaneHold or K.startFiles and e.run.firstLapCare
+ frame.laneWanted=e.profile=='C' and (
+  frame.started and e.launchStanding==true and launchAge<K.sdMax
+  or latch and (not frame.started or K.startRelatch and (e.incidents.rollCall or e.formation and e.formation.phase=='grid')
+   or (e.launchStanding or e.launchAt~=nil) and (
+    e.run.startLaneHold and launchAge<e.run.startDelay+math.min(e.run.startRelax,K.startWindowMax)
+    or K.startFiles and (e.run.firstLapCare or e.run.realisticPace and e.run.startLaneHold and e.fl.forced and e.fl.kind=='depart lance') and launchAge<K.startFilesMax))) or false
  -- Beta 1.60 : jugement des collisions en service : écart latéral à la piste lu pour toutes les voitures (src/snapshot.lua).
  frame.blameWanted=Blame.active(e)
  -- Informations de l'overlay (Beta 1.25) : à chaque image, même app à l'arrêt ou session finie ; récapitulatif de
  -- course noté une fois au journal.
- HudInfo.update(e.hud,frame,e,now)
+ local driver=frame.player; if driver==0 and (frame.view or 0)>0 then frame.player=frame.view end; HudInfo.update(e.hud,frame,e,now); frame.player=driver
  -- 2.0.8-test2h24 : bilan chiffré écrit dès la fin de la session (le reste du pas ne tourne plus une fois la course finie).
- if frame.finished and e.raceStats.started and not e.raceStats.done then M.statsFlush(e,'arrivee') end
+ if frame.finished and not frame.online and not frame.replay and e.profile=='Q' then Runs.finish(e.runs,e,frame,now) end
+ if frame.finished and not frame.online and not frame.replay and e.raceStats.started and not e.raceStats.done then M.statsFlush(e,'arrivee') end
  if e.hud.recapNew then
   e.hud.recapNew=false
   U.log(e.log,now,'INFO','fin de course: '..table.concat(e.hud.recap,' | '),frame.player)
@@ -1945,6 +2082,7 @@ function M.step(e,frame,dt)
  -- Tranche E : 'roll' au drapeau vert du départ lancé (ou grille annulée) : protections du départ rejouées, journal
  -- du départ, premier virage attentif imposé.
  if Formation.step(e.formation,e,frame,now,dt)=='roll' then e.launchAt=now; Director.relatchLanes(e,frame,now); startReport(e,frame,now); FirstLap.arm(e,frame,now,'depart lance',true); M.raceLapBase(e,frame) end
+ M.crews.update(e,frame,now,dt)
  Mood.update(e.mood,e,frame,now,dt)
  Rear.update(e.rear,e,frame,now,dt)
  -- Beta 1.61 : avant le pilotage. Météo en direct (s.wxWet), tirages du départ et file du tour de formation
@@ -1960,7 +2098,7 @@ function M.step(e,frame,dt)
   local ok,err=pcall(drive,e,first,last,dt,now)
   if ok then first=last+1
   else
-   local i=carAt; first=i+1
+   local i=carAt; first=i+1; Director.clockState=nil
    local s=e.states[i]
    e.errors=math.min(K.counterMax,e.errors+1); s.errorCount=math.min(K.carErrorMax,s.errorCount+1); s.errorUntil=now+K.carErrorTime; s.excluded=s.errorCount>=K.carErrorMax
    if Director.passStates[s.state] then s.lastPassEndAt=now end -- 2.0.8 (relecture) : tentative coupée, fin datée
@@ -1969,13 +2107,13 @@ function M.step(e,frame,dt)
    local reset=(s.offset>0 and not row.left) or (s.offset<0 and not row.right) or s.offset==0
    if reset then s.offset=0; s.filtered=0 end
    local cmd=e.commands[i]; local car=frame.cars[i]
-   cmd.active=true; cmd.offset=s.offset; cmd.level=car.baseLevel or car.aiLevel; cmd.aggression=car.baseAggression or car.aiAggression; cmd.caution=K.defaultCaution; cmd.brake=0; cmd.speedLimit=K.unlimitedSpeed; cmd.yellowLimit=K.unlimitedSpeed
+   cmd.active=true; cmd.offset=s.offset; cmd.level=car.baseLevel or car.aiLevel; cmd.aggression=car.baseAggression or car.aiAggression; cmd.caution=K.defaultCaution; cmd.brake=0; cmd.brakeHard=nil; cmd.brakeLead=nil; cmd.brakeGive=nil; cmd.speedLimit=K.unlimitedSpeed; cmd.yellowLimit=K.unlimitedSpeed
    cmd.towPush=0 -- 2.0.8 (relecture) : jamais de poussée de l'aspiration sur une voiture en erreur
    U.log(e.log,now,'ERROR',tostring(err):sub(1,256),i)
   end
  end
  for i=frame.count+1,K.maxCars do e.commands[i].active=false; e.states[i].state='IDLE' end
- for i=1,K.maxCars do local c=e.incidents.cars[i]; e.commands[i].stopHold=i<=frame.count and c.holding; e.commands[i].crawlKmh=i<=frame.count and c.crawl and K.slowRejoinCrawlKmh or K.unlimitedSpeed end
+ for i=1,K.maxCars do local c=e.incidents.cars[i]; e.commands[i].stopHold=i<=frame.count and c.holding; e.commands[i].crawlKmh=i<=frame.count and c.crawl and K.slowRejoinCrawlKmh or K.unlimitedSpeed; e.commands[i].edgeOffset=i<=frame.count and c.edge and c.edgeSide*K.edgeShare or nil end
  M.bestLaps(e,frame,now,dt) -- 2.0.6 (passe 34) : meilleurs tours réels des IA, après le pilotage de l'image (par M : limite des 60 upvalues de LuaJIT)
  -- Erreurs de pilotage des IA (blocage des roues, patinage) : décision, journal ; écriture par l'applicateur.
  local slips=Mistakes.update(e.mistakes,e,frame,e.run,e.profile,now)
@@ -2030,12 +2168,13 @@ function M.step(e,frame,dt)
  dr.leader=leader
  local laps=e.profile=='C' and math.max(0,math.ceil(e.run.rulesDrsLaps-leader-1e-9)) or 0
  local drsReason=not rules and '' or e.weather.wet and 'wet' or (e.incidents.neutral or e.incidents.red) and 'flag' or laps>0 and 'laps' or ''
+ local timing=M.power.update(e,frame,now,restart)
  for i=1,frame.count do
   local a=frame.cars[i]
   -- Drapeau jaune de la voiture : zone de l'app, ou drapeau jaune natif d'AC montré au joueur.
   local own=rules and (a.player and (e.incidents.playerZone or frame.flag==K.flagCaution and not frame.flagOwned) or not a.player and e.states[i].yellow)
   local cmd=e.commands[i]
-  cmd.drsBlock=rules and a.valid and a.drsPresent and (drsReason~='' or own) or false
+  cmd.drsBlock=rules and a.valid and a.drsPresent and (drsReason~='' or own or timing and timing.cars[i].block) or false
   -- DRS des IA : ouvert quand il est disponible (coupé par les règles, il ne l'est jamais), en ligne droite et hors
   -- freinage ; refermé au freinage. Ouvertures comptées (toutes, et celles demandées par l'app).
   local s=e.states[i]; local want=nil
@@ -2050,6 +2189,8 @@ function M.step(e,frame,dt)
    if not a.drsAvailable then s.drsAsked=false end
   end
   cmd.drsWant=want
+
+  if e.run.series=='F1' and e.run.overtakeMode then M.power.deploy(e,a,s,cmd,timing and timing.cars[i],drsReason~='' or own) end
   -- 2.1.0 (règles F1 2026, décision du pilote du 16 décembre : « IA seulement ») : aéro active pour tous, à chaque tour,
   -- dans toutes les lignes droites. Voiture à DRS classique (zones du circuit, RSS 2026) : hors de la zone où AC le rend
   -- disponible, mode ligne droite simulé par la densité de l'air (moins de traînée et d'appui, src/applier.lua) après
@@ -2065,7 +2206,9 @@ function M.step(e,frame,dt)
   U.log(e.log,now,'INFO',string.format('DRS autorise: %.2f tour(s) mesure(s) du leader (compteur du jeu : %d)',leader,frame.leaderLaps),-1)
  end
  dr.reason=drsReason
- if player and player.drsPresent and e.run.drsAssist and rules and e.profile=='C' and drsReason~=dr.announced then
+ if player and player.drsPresent and e.run.drsAssist and rules and e.profile=='C' and drsReason~=dr.announced and not Panel.drsLap(e.profile,frame,player) then
+  if drsReason=='laps' or drsReason=='flag' then dr.announced=drsReason end -- 2.2.0 (consigne du pilote) : ni message de DRS sur la grille ni au premier tour ; retenu, pour l'annonce d'ouverture
+ elseif player and player.drsPresent and e.run.drsAssist and rules and e.profile=='C' and drsReason~=dr.announced then
   local kind=drsReason=='laps' and 'drsLaps' or drsReason=='wet' and 'drsWet' or drsReason=='' and dr.announced~=nil and 'drsOn' or nil
   if kind then Incidents.message(e.incidents,kind,laps) end
   -- Annonce retenue seulement si le message a été affiché (un drapeau vert de la même image l'emporte) ; sinon retentée.
@@ -2199,8 +2342,19 @@ function M.step(e,frame,dt)
     or string.format('appel de phares du joueur: aucune IA visee devant a moins de %.0f m',e.run.flashRange),frame.player)
   end
  end
- if e.run.multiClass then
-  Classes.update(e.classes,frame.cars,e.states,frame.count,e.run,now)
+ -- 2.2.0 : bords de la ligne des IA du circuit (src/snapshot.lua, M.sideCheck), une ligne par circuit et par constat.
+ local sideCheck=frame.sideCheck or ''
+ if sideCheck~='' then
+  if e.sideLogged~=sideCheck or e.sideTrack~=frame.track or e.sideLayout~=frame.layout then -- aucun texte refait à chaque image
+   e.sideLogged=sideCheck; e.sideTrack=frame.track; e.sideLayout=frame.layout
+   U.log(e.log,now,'WARN',sideCheck=='default' and string.format('ligne des IA du circuit: bords a %.1f m de chaque cote sur %.0f %% du tour (fichier sans bords), decalages des IA tres limites',K.sideDefaultWidth,100*(frame.sideShare or 0))
+    or string.format('ligne des IA du circuit: bords tres larges (%.0f m de bord a bord en mediane), les IA peuvent se decaler hors de la piste',frame.sideTotal or 0),-1)
+  end
+ end
+ -- Classes recognised after the drive step, as in 2.1.0 (the director reads the previous frame's classes).
+ -- 2.2.0 (cas Tastakrad) : meilleur tour utilisé pour classer hors course seulement (src/classes.lua).
+ e.classes.lapLength=frame.length; e.classes.lapUse=e.profile~='C'
+ if e.run.multiClass and Classes.update(e.classes,frame.cars,e.states,frame.count,e.run,now,frame.roster) then
   -- 2.0.4 : une ligne à chaque changement de la carte des classes reconnues (motifs ou allure).
   local sig,text=Classes.summary(frame.cars,e.states,frame.count)
   if sig and sig~=e.classes.logged then e.classes.logged=sig; U.log(e.log,now,'INFO','classes reconnues: '..text,-1) end
@@ -2234,6 +2388,8 @@ function M.step(e,frame,dt)
  local red=e.incidents.red
  -- Course devenue mouillée : la règle des deux composés secs (F1) ne s'applique plus.
  if e.weather.wet and e.profile=='C' and frame.started then e.pits.wetRace=true end
+
+ e.pits.neutral=e.incidents.neutral==true or e.incidents.red==true or e.incidents.formation==true
  -- Beta 1.63 (règle réelle de la F1, demande du pilote) : neutralisation en course (VSC, FCY, voiture de sécurité, tour de
  -- relance), jamais le tour de formation : un arrêt y compte comme arrêt obligatoire même avant l'ouverture de la fenêtre.
  e.pits.neutralCount=e.incidents.neutral==true and not e.incidents.red and not e.incidents.formation and not e.incidents.formationAborted and frame.started==true
@@ -2262,7 +2418,12 @@ function M.step(e,frame,dt)
  -- src/pits.lua, M.effective ; 2.0.5 c (relecture) : commentaire corrigé).
  -- Relecture 1.52 : un seul arrêt obligatoire (0 ou 1 depuis la 1.51) : dû ou non ; l'entier 0/1 reste publié au pont.
  local pc=player and e.pits.cars[frame.player] or nil
+ local ripe=e.pits.csp==true or (e.pits.open or 0)>0 or (e.pits.position or 0)>=K.stopEarliest
  local due=pc~=nil and e.pits.state=='open' and pc.windowStops<e.run.mandatoryStops
+  -- 2.2.0 (relecture du 21 déc., soir) : rappel seulement à partir de K.stopEarliest quand la règle court sur toute la
+  -- course (comme la fenêtre de la 2.1.0), et plus du tout une fois les deux gommes utilisées.
+  and ripe
+  and not (e.pits.tyreRule and not e.run.monacoSets and not Pits.compoundDue(e,pc))
  e.incidents.playerPitDue=due and 1 or 0
  e.incidents.playerPitRemind=due and (now-e.pits.openedAt<K.pitRemindTime or e.pits.position>=e.pits.close-(e.pits.close-e.pits.open)*K.pitRemindLate)
  -- Beta 1.59 (demande du pilote : « Arrêt obligatoire » répété sans cesse) : l'overlay ne montre plus le rappel en
@@ -2272,10 +2433,10 @@ function M.step(e,frame,dt)
  local sePlanMode=M.pitPlanMode(e,frame,player,due,now)
  local p0=e.pits
  local lap=player and player.lap or 0
- local f1Remind=e.profile=='C' and e.run.pitCompoundChange==true and not e.pits.waived and e.run.mandatoryStops>0
+ local f1Remind=Pits.compoundDue(e,pc)
  -- Beta 1.59 (relecture) : entrée des stands connue : juste avant elle (K.pitHintTime + K.pitHintShow s) ; sinon dernier tiers.
- local entryD=p0.entrySpline>=0 and frame.length>0 and player.splineValid and U.spline(p0.entrySpline-player.spline)*frame.length or -1
- local remindHere=entryD>=0 and entryD/math.max(player.speed or 0,K.pitHintMinSpeed)<=K.pitHintTime+K.pitHintShow or entryD<0 and player.splineValid and player.spline>=K.pitHintSector
+ local entryD=player and p0.entrySpline>=0 and frame.length>0 and player.splineValid and U.spline(p0.entrySpline-player.spline)*frame.length or -1
+ local remindHere=entryD>=0 and entryD/math.max(player.speed or 0,K.pitHintMinSpeed)<=K.pitHintTime+K.pitHintShow or entryD<0 and player and player.splineValid and player.spline>=K.pitHintSector
  if due and sePlanMode~='quiet' and not f1Remind and remindHere and p0.remindLap~=lap then p0.remindLap=lap; p0.remindAt=now end
  if not due then p0.remindLap=nil end
  e.incidents.playerPitShowRemind=due and (now-e.pits.openedAt<K.pitRemindTime or p0.remindLap==lap and now-(p0.remindAt or -math.huge)<K.pitHintShow)
@@ -2286,13 +2447,13 @@ function M.step(e,frame,dt)
  -- du délai) ; oubliée si la voiture du joueur change ou si l'arrêt obligatoire est levé (course mouillée).
  -- Beta 2.0.4 (décision du pilote) : fenêtre fermée pendant que les stands sont fermés (neutralisation) : le joueur ne
  -- pouvait plus s’arrêter, aucune pénalité (ligne au journal).
- if e.pits.justClosed and pc and pc.windowStops<e.run.mandatoryStops then
+ if e.pits.justClosed and not e.pits.tyreRule and pc and pc.windowStops<e.run.mandatoryStops then
   if e.incidents.pitsClosed and pc.pendingCompound==nil then U.log(e.log,now,'INFO','arret obligatoire non effectue: stands fermes a la fermeture de la fenetre, pas de penalite',frame.player)
-  elseif pc.pendingCompound~=nil then e.pits.stopAwait=pc.identity else e.penalties.stopPending=true end
+  elseif pc.pendingCompound~=nil or pc.entryOnTime then e.pits.stopAwait=pc.identity else e.penalties.stopPending=true end
  end
  if e.pits.stopAwait then
   if not pc or pc.identity~=e.pits.stopAwait or e.pits.waived then e.pits.stopAwait=false
-  elseif pc.pendingCompound==nil then
+  elseif pc.pendingCompound==nil and not pc.entryOnTime then
    e.pits.stopAwait=false
    if pc.windowStops<e.run.mandatoryStops then e.penalties.stopPending=true end
   end
@@ -2301,7 +2462,7 @@ function M.step(e,frame,dt)
  -- (src/pitplan.lua, lecture fournie par l'hôte) ; rappel « changez de composé » avant l'entrée des stands (environ
  -- K.pitHintTime s, entrée relevée sur les autres voitures, sinon dernier tiers du tour), dans la voie et à
  -- l'emplacement ; avis du joueur après l'arrêt (src/pits.lua). Rien ne change pour les IA.
- local f1=e.profile=='C' and e.run.pitCompoundChange==true and not e.pits.waived and e.run.mandatoryStops>0
+ local f1=Pits.compoundDue(e,pc)
  local owed=f1 and pc~=nil and pc.windowStops<e.run.mandatoryStops and (e.pits.state=='pending' or e.pits.state=='open')
  e.incidents.playerPitCompound=f1
  if e.pitSpinners then Pitplan.update(e.pitplan,frame,now,owed,f1,frame.started and e.incidents.standing~='grid' and e.incidents.standing~='lights',e.pitSpinners,e.note) end
@@ -2313,7 +2474,7 @@ function M.step(e,frame,dt)
  -- Beta 1.59 : au plus une fois par tour (p0.hintLap), jamais avant le tour du plan de SpotterEnginer ; dans la voie et
  -- à l'emplacement, toujours (consigne du composé). Sans entrée connue : K.pitHintShow s dans le dernier tiers du tour.
  local allowHint=sePlanMode~='quiet'
- if owed and e.pits.state=='open' and player.valid then
+ if owed and ripe and e.pits.state=='open' and player.valid then
   if player.pit or player.inPitBox then hint=true; p0.hintLatch=true
   elseif player.splineValid then
    local entry=e.pits.entrySpline
@@ -2331,10 +2492,13 @@ function M.step(e,frame,dt)
    end
   end
  else p0.hintLatch=false end
- if owed and player.compoundIndex~=e.pits.hintFor then
+ if owed and (player.compoundIndex~=e.pits.hintFor or e.pits.hintChoices~=player.raceChoices) then
+  p0.hintChoices=player.raceChoices
   p0.hintFor=player.compoundIndex; p0.hintTyre=player.compoundIndex~=nil and player.tyreNames and player.tyreNames[player.compoundIndex] or ''
   local others={}
-  for _,index in ipairs(player.dryList or {}) do if index~=player.compoundIndex and player.tyreNames and player.tyreNames[index] then others[#others+1]=player.tyreNames[index] end end
+  local options=e.pits.tyreRule and player.raceChoices
+  local current=options and Pits.tyreSpec(player,player.compoundIndex) or player.compoundIndex
+  for _,index in ipairs(options or player.dryList or {}) do if index~=current and player.tyreNames and player.tyreNames[index] then others[#others+1]=player.tyreNames[index] end end
   p0.hintOthers=others
  end
  -- Annonces du pont (SpotterEnginer) : au début du rappel d'avant l'entrée (une fois par approche) et de l'avis de
@@ -2358,7 +2522,10 @@ function M.step(e,frame,dt)
  -- Beta 1.59 : panneau de l'app coupé par le pilote lui-même (pas seulement par des onglets décochés).
  -- Overlay coupé alors que CSP masque encore les drapeaux d'AC : le bandeau les reprend seuls (src/ui.lua).
  e.panel.ownOnly=e.p.flagPanel==false or e.g.overlayEnabled==false and e.cspHidingFlags==true
+ -- 2.2.0 : voiture du joueur conduite par l'app (frame.view) : son panneau reste affiché.
+ local driver=frame.player; if driver==0 and (frame.view or 0)>0 then frame.player=frame.view end
  Panel.update(e.panel,e.incidents,frame,e.run,e.profile,now,l,e)
+ frame.player=driver
  -- Drapeau rouge : toutes les IA rentrent aux stands et y restent. Dépannage d'une IA immobile en piste jusqu'à son
  -- stand : sous drapeau rouge, sous neutralisation, ou bloquée longtemps (commissaires), jamais le joueur.
  local neutral=e.incidents.neutral
@@ -2665,7 +2832,7 @@ function M.step(e,frame,dt)
  Blame.settle(e.blame,e,frame,now)
  Rear.govern(e.rear,e,frame,now,dt)
  -- Beta 1.64 : clignotants des IA (src/signals.lua), une fois les décalages de l'image connus.
- require('src/signals').decide(e,frame)
+ M.signals.decide(e,frame)
  return true
 end
 return M

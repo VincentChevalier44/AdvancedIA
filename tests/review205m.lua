@@ -80,10 +80,13 @@ tests.K_README_RULESETS_STOP_205=function()
  local bad={}
  local function want(ok,what) if not ok then bad[#bad+1]=what end end
  want(cells[2] and cells[2]:find('^follows the race distance %(see below%)'),'base: '..tostring(cells[2]))
- want(cells[3] and cells[3]:find('^on for races over 100 km %(see below%)'),'F1 2025: '..tostring(cells[3]))
+ -- 2.2.0 (règles F1 de la FIA, B6.3.8, décision du pilote du 21 déc. 2026 « Adapter les tests ») : en F1, deux gommes
+ -- sèches sur toute course sèche, quelle que soit la distance ; base et GT gardent la distance ; WEC : aucun arrêt imposé (décision du pilote du
+ -- 21 déc. au soir, règles alignées sur les textes officiels).
+ want(cells[3] and cells[3]:find('^in every dry race, whatever the distance %(FIA Sporting Regulations%)'),'F1 2025: '..tostring(cells[3]))
  want(cells[4]=='same','F1 2026: '..tostring(cells[4]))
  want(cells[5] and cells[5]:find('^on for races over 100 km %(see below%)'),'GT: '..tostring(cells[5]))
- want(cells[6] and cells[6]:find('^follows the race distance %(see below%)'),'Endurance: '..tostring(cells[6]))
+ want(cells[6] and cells[6]:find('^none imposed'),'Endurance: '..tostring(cells[6]))
  assert(#bad==0,'README rule-set row says the mandatory stop does not follow the race distance: '..table.concat(bad,' ; '))
 end
 

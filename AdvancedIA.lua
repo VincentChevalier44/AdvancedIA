@@ -96,11 +96,13 @@ local TyresKey=require('src/tyreskey')
 local Plan=require('src/plan')
 local Ails=require('src/ails')
 local K=Config.K
+-- 2.2.0 (relecture du 22 déc.) : 64 Mo au lieu de 16 : à 21 IA, le cache se remplissait et repartait de zéro toutes les 30 s
+-- environ au banc (images de 18 à 20 ms, contre 7 au plus) ; plus aucun vidage. Jusqu'à 48 Mo de mémoire en plus.
 -- Cache des traces du compilateur JIT agrandi (machine virtuelle de l'app) : avec les 1 000 traces et 512 Ko de code
 -- machine par défaut, le moteur vide et recompile tout son code toutes les une à deux minutes (pics d'image). Sans
 -- effet sur les décisions ; ignoré si la bibliothèque jit n'est pas exposée.
 local jitlib=rawget(_G,'jit')
-local jitTuned=type(jitlib)=='table' and type(jitlib.opt)=='table' and type(jitlib.opt.start)=='function' and pcall(jitlib.opt.start,'maxtrace=8000','maxmcode=16384')==true
+local jitTuned=type(jitlib)=='table' and type(jitlib.opt)=='table' and type(jitlib.opt.start)=='function' and pcall(jitlib.opt.start,'maxtrace=20000','maxmcode=65536')==true
 -- Beta 1.60 (lot 5, coût par image) : le pas du directeur est une très longue fonction ; avec les limites par défaut
 -- (100 traces latérales par trace, 15 déroulages de boucle, 4 000 instructions enregistrées), le compilateur abandonne
 -- la plupart de ses traces et met en liste noire jusqu'aux petites fonctions utilitaires (U.clamp : 1 163 abandons sur
@@ -185,6 +187,9 @@ local function announce()
  if quiet then engine.ownTitle=m[1]; engine.ownText=quiet; engine.ownAi=false; return end
  if m then
   local text=t.messageText~='' and string.format(m[2],t.messageText) or string.format(m[2],t.messageValue,t.messageExtra)
+
+  if t.messageKind=='yellow' and (t.messageValue or 0)<K.yellowHere then text=Lang.messages.yellowHere[2] end -- jamais « Incident à 0 m »
+  if t.messageKind=='fcy' and engine.run.fcyLimit then text=string.format(Lang.fcyLimit,engine.run.fcyLimit) end
   -- Beta 1.41 : annonce de l'app, revenue par ac.onMessage : jamais prise pour un bandeau de pénalité d'AC.
   engine.ownTitle=m[1]; engine.ownText=text
   -- Beta 1.43 : annonce de sanction d'une IA (panneau dédié de l'overlay, jamais reprise en double).
@@ -225,16 +230,37 @@ cspLog()
 -- confirmation (une relance de l'app par CSP à la relecture de gui.ini compterait comme un démarrage manqué).
 local bootWatched=false
 if port.ready and type(port.boot)=='function' then local okBoot,version=pcall(port.boot); bootWatched=okBoot and version~=nil end
+-- 2.2.0 (exigence du pilote du 21 décembre : app coupée par son interrupteur = tout rendu à AC) : réglage d'AI flood
+-- d'origine rendu aussi (new_behaviour.ini, g.floodBackup), une fois par coupure, et au lancement app coupée (reste d'un
+-- plantage) ; l'app rallumée le gère de nouveau (journée circuit).
+local floodOffAsked,floodOffDue=false,false
 local function cspStep(dt)
  if U.finite(dt) and dt>0 then cspClock=cspClock+math.min(dt,1) end
- -- Beta 1.47 : décision dans src/cspgui.lua (Cspgui.want) ; nil pendant la panique : rien ne change.
- Cspgui.step(csp,cspPort,Cspgui.want(globals,engine.p,engine.panic,cspWant),cspClock)
+ if floodOffDue then floodOffDue=false; Engine.restoreFlood(engine) end
+ if engine.restoreTraffic then
+  engine.restoreTraffic=false; engine.trafficRestored=Engine.restoreFlood(engine)
+ end
+ -- Bouton « rendre l'affichage d'origine » : options rendues même plafonnées ou figées par une erreur d'écriture.
+ -- 2.2.0 : panique passagère : rien ne change (Beta 1.47, comme la 2.1.0) ; options jamais réécrites à chaque
+ -- changement de bureau (la version de Codex épuisait les K.cspWritesMax écritures de la partie) : seul le blocage en
+ -- direct des messages d'AC suit le bureau (HUMANAI__HUD).
+ if engine.restoreNative then
+  engine.restoreNative=false
+  Cspgui.release(csp,cspPort,cspClock,true)
+  engine.nativeRestored=not next(csp.owned) -- rien de tenu : rien à rendre, même sur un CSP sans ces options
+ else
+  Cspgui.step(csp,cspPort,Cspgui.want(globals,engine.p,engine.panic,cspWant),cspClock)
+ end
  -- Beta 1.59 (relecture) : drapeaux d'AC encore masqués par CSP (gui.ini pas relu, plafond, lecture seule).
  engine.cspHidingFlags=Cspgui.applied(csp,'HIDE_RACE_FLAGS')
  cspLog()
 end
 -- AI flood de CSP (Beta 1.26) : état chargé par CSP au lancement ; le moteur écrit ensuite le réglage voulu.
-do local user,system,writable=Applier.floodRead(); Engine.floodInit(engine,user,system,writable); engine.floodWrite=Applier.floodWrite end
+do local user,system,writable=Applier.floodRead(); Engine.floodInit(engine,user,system,writable); engine.floodRead=Applier.floodRead
+ engine.floodWrite=function(text,before,backup,written)
+  return Applier.floodCommit(host,text,before,backup,written)
+ end
+end
 -- Beta 1.49 : stratégie des stands du joueur (menu Quick Pitstop), lecture seule (src/pitplan.lua).
 engine.pitSpinners=Applier.pitSpinners
 if Applier.floodLeftover() then U.log(engine.log,0,'INFO','nettoyage: new_behaviour.ini.bak efface (reste d une version d avant la Beta 1.38)',-1) end
@@ -242,7 +268,7 @@ if oldTidied then U.log(engine.log,0,'INFO','nettoyage: cfg/extension/state/ACAd
 host.oldSettings=Applier.oldSettings()
 if host.oldSettings then U.log(engine.log,0,'WARN','reglages d ACAdvancedIA non repris (state/lua/app/ACAdvancedIA.ini present, AdvancedIA.ini absent) : voir A verifier',-1) end
 if host.storageErrors>0 then U.log(engine.log,0,'WARN','invalid_storage:'..host.storageErrors,-1) end
-U.log(engine.log,0,'INFO',jitTuned and 'compilateur JIT: cache agrandi (8000 traces, 16 Mo), voitures pilotees en un seul appel protege' or 'compilateur JIT: options indisponibles, voitures pilotees une par une',-1)
+U.log(engine.log,0,'INFO',jitTuned and 'compilateur JIT: cache agrandi (20000 traces, 64 Mo), voitures pilotees en un seul appel protege' or 'compilateur JIT: options indisponibles, voitures pilotees une par une',-1)
 if jitTuned then U.log(engine.log,0,'INFO',jitWide and 'compilateur JIT: limites de trace relevees' or 'compilateur JIT: limites de trace par defaut (options refusees)',-1) end
 U.log(engine.log,0,'INFO',string.format('compilateur JIT: etat %s, suivi des traces %s',jitOn==nil and 'inconnu' or jitOn and 'actif' or 'coupe',jitWatched and 'oui' or 'non'),-1)
 if host.upgraded and #host.upgraded>0 then U.log(engine.log,0,'INFO','profils mis a jour vers les prereglages '..Config.release..': '..table.concat(host.upgraded,', '),-1) end
@@ -337,7 +363,7 @@ local function syncRestored()
 end
 -- Une voiture au moins garde une commande de l'app à rendre.
 local function anyOwned()
- for i=1,frame.count do if host.cars[i].owned then return true end end
+ for i=1,frame.count do local c=host.cars[i]; if c.owned or c.delayID or (c.signal or 0)~=0 or c.coldHint~=nil then return true end end
  return false
 end
 -- 2.0.5 c (relecture) : une voiture en piste garde encore un décalage de l'app à rendre (nouvelle mesure du sens latéral :
@@ -370,18 +396,18 @@ end
 local function stop(final,keepParked)
  if host.allowed then step(cancelProbe); step(Calibration.cancel,calibration,frame,host.caps,globals,ownLat) end
  step(syncMeasure)
- step(Applier.restore,host,frame,false,engine.time,final,keepParked); step(syncRestored); step(Applier.checkpoint,host,frame)
+ step(Applier.restore,host,frame,false,engine.time,final,keepParked); if not globals.enabled then step(Applier.releaseSkins,host,frame) end; step(syncRestored); step(Applier.checkpoint,host,frame)
 end
 -- Arrêts et sanctions de la course : sauvegardés une seconde au plus après un changement, et au déchargement.
 local lastRaceSave=0
 local function saveRace(force)
  if not force and engine.time-lastRaceSave<K.saveDelay then return end
  lastRaceSave=engine.time
- if engine.pits.dirty then engine.pits.dirty=false; Applier.storeText('humanai:pits',Pits.serialize(engine.pits,frame.session)) end
- if engine.penalties.dirty then engine.penalties.dirty=false; Applier.storeText('humanai:penalties',Penalties.serialize(engine.penalties,frame,frame.session)) end
+ if engine.pits.dirty and Applier.storeText('humanai:pits',Pits.serialize(engine.pits,frame.session)) then engine.pits.dirty=false end
+ if engine.penalties.dirty and Applier.storeText('humanai:penalties',Penalties.serialize(engine.penalties,frame,frame.session)) then engine.penalties.dirty=false end
  -- Beta 1.42 : stratégie et sanctions des IA, gardées pour un rechargement de l'app en pleine course.
- if engine.strategy.dirty then engine.strategy.dirty=false; Applier.storeText('humanai:strategy',Strategy.serialize(engine.strategy,frame.session)) end
- if engine.sanctions.dirty then engine.sanctions.dirty=false; Applier.storeText('humanai:sanctions',Sanctions.serialize(engine.sanctions,frame.session)) end
+ if engine.strategy.dirty and Applier.storeText('humanai:strategy',Strategy.serialize(engine.strategy,frame.session)) then engine.strategy.dirty=false end
+ if engine.sanctions.dirty and Applier.storeText('humanai:sanctions',Sanctions.serialize(engine.sanctions,frame.session)) then engine.sanctions.dirty=false end
 end
 -- Pont vers les apps compagnes (Beta 1.46, src/bridge.lua) : ouvert plus bas seulement si l'app lectrice est installée ;
 -- fermé au déchargement (les lecteurs passent à « absent » aussitôt).
@@ -470,6 +496,7 @@ local function seText(key,old) local text=Applier.loadText(key); if text==nil or
 -- écrites « fermées », pour que les lecteurs ne gardent pas la dernière valeur publiée.
 local function bridgeShut()
  pcall(Bridge.close,bridge,bridgePort.hello); bridgePort=nil
+ do local ack=Engine.measureRelease(engine); if ack then pcall(Applier.storeText,K.measureAckKey,ack) end end
  if sessionKey.logged then pcall(Applier.storeText,SessionKey.key,SessionKey.closedText) end
  if tyresKey.body then pcall(Applier.storeText,TyresKey.key,TyresKey.closedText(engine.time or 0)) end
  if planPort then pcall(Plan.close,planPort); planPort=nil end
@@ -482,19 +509,33 @@ local function release()
  -- Beta 1.52 : instantané protégé (released est déjà posé : une erreur ici empêchait toute la restitution).
  -- Relecture 2.1.0 (A) : réglage du tableau des pilotes pas encore écrit (pause, en ligne, replay : la sauvegarde
  -- périodique ne passe pas) : écrit avant le déchargement.
- if host.drivers and host.drivers.dirty then pcall(Applier.save,host,globals,profiles,engine.time,false,true) end
- released=true; pcall(Snapshot.read,frame,K.dtMax,engine.time); pcall(Engine.statsFlush,engine); pcall(writeStats); pcall(saveRace,true); Applier.access(host); stop(true); Applier.unregister(host)
+ if host.dirty or host.drivers and host.drivers.dirty then pcall(Applier.save,host,globals,profiles,engine.time,false,true) end
+ released=true
+ -- Lecture ratée au déchargement : src/snapshot.lua se met « en ligne » avec 0 voiture ; l'état lu juste avant est repris,
+ -- sinon rien n'était rendu à AC (déjà le cas en 2.1.0).
+ local online,kind,count=frame.online,frame.onlineKind,frame.count
+ local readOK,valid=pcall(Snapshot.read,frame,K.dtMax,engine.time)
+ if frame.onlineKind=='read' then frame.online,frame.onlineKind,frame.count=online,kind,count end
+ Applier.context(host,frame,readOK and valid,true)
+ pcall(Engine.statsFlush,engine); pcall(writeStats)
+ if not frame.online and not frame.replay then pcall(saveRace,true) end
+ pcall(function()
+  local memory=engine.pacemap
+  Pacemap.sessionEnd(memory,engine,engine.time)
+  if memory.ioWrite then
+   local place,ms=Applier.trackFileWrite(K.paceFolder,memory.ioKey,memory.ioWrite)
+   Pacemap.written(memory,engine,place,ms,#memory.ioWrite)
+   memory.ioWrite=nil; memory.ioKey=nil
+  end
+ end)
+ Applier.access(host); stop(true); Applier.unregister(host)
  pcall(Applier.towStop,host) -- 2.0.8 : tâche physique arrêtée, forces à 0
  pcall(Applier.reportCaps,host)
  -- Overlay en jeu (Beta 1.25) : case de session d'AC et messages d'origine rendus, écoute des messages close.
  pcall(UI.restoreNative,panel); pcall(messages,false); Applier.dispose(messageListener); messageListener=nil
  Applier.dispose(ails.listener); ails.listener=nil; ails.on=false -- 2.0.6 (passe 30)
- -- Options de CSP (Beta 1.47) : laissées cochées, valeurs d'origine gardées (src/cspgui.lua).
- -- Retour arrière depuis l'app vers une version qui ne connaît pas ces options (Beta 1.52 : d'avant la Beta 1.40, ou
- -- version illisible ; avant : à chaque retour arrière) : rendues.
- local up=host.updater; local back=up~=nil and up.after=='rollback'
- local force=back and (not Update.version(up.afterVersion) or Update.newer('Beta 1.40',up.afterVersion))
- pcall(Cspgui.release,csp,cspPort,cspClock,force); Applier.dispose(cspWatch); cspWatch=nil; cspLog()
+ -- Options de CSP : rendues à chaque déchargement (2.2.0, décision du pilote ; de la Beta 1.47 à la 2.1.0 : laissées cochées).
+ pcall(Cspgui.release,csp,cspPort,cspClock,true); Applier.dispose(cspWatch); cspWatch=nil; cspLog()
  -- Beta 1.56 : course commencée sans rapport (option) : rapport partiel avant la fin du journal.
  pcall(function() writeReport(engine.reportLines or Sanctions.flushReport(engine.sanctions,engine,frame)); engine.reportLines=nil end)
  pcall(writeJournal,true); Applier.journalWrite(host,'=== fin : '..Applier.clockText()..' ===\n'); Applier.journalClose(host)
@@ -555,7 +596,7 @@ end
 local raceKeys={'humanai:pits','humanai:penalties','humanai:strategy','humanai:sanctions'}
 local function session()
  if released then return end
- Engine.reset(engine,engine.time,true); engine.session=-1; calibration.attempted=false; Pits.forget(engine.pits); Strategy.forget(engine.strategy); engine.penalties.pending=nil
+ Engine.sessionStarted(engine); calibration.attempted=false; Pits.forget(engine.pits); Strategy.forget(engine.strategy); engine.penalties.pending=nil
  -- Beta 1.42 : point de reprise des sanctions oublié aussi (redémarrage au même indice) ; celui de la stratégie l'est par Strategy.forget.
  if engine.sanctions then engine.sanctions.pending=nil end
  -- Beta 1.52 : points de reprise gardés dans ac.store vidés aussi (même indice de session : un rechargement de l'app
@@ -569,6 +610,9 @@ local function session()
  -- moyenne gardait les tours de la session d'avant la relance.
  sessionKey.session=nil
 end
+
+Applier.register(host,function() local ok=pcall(release); if not ok then host.errors=host.errors+1 end end,
+ function() if initialized then local ok=pcall(session); if not ok then host.errors=host.errors+1 end end end)
 -- Beta 1.32 : panneaux lumineux du circuit cherchés dans sa configuration (et drapeaux d'AC masqués relus), une fois
 -- par circuit.
 -- 2.0.9 (audit des saccades : 52 à 229 ms dans la première image) : panneaux, places de grille et entrée des stands
@@ -607,7 +651,9 @@ local function update(dt)
  end
  -- Affinage 1.62 (coût) : sens latéral des voitures lu seulement pendant sa recherche ou sa mesure (src/calibration.lua).
  Snapshot.sideWanted=(globals.offsetSign or 0)==0 or (globals.sideSign or 0)==0 or globals.signProvisional==true or calibration.index>0
+ Applier.context(host,frame,false)
  local read=Snapshot.read(frame,valid and dt or K.dtMax,engine.time,quiet)
+ Applier.context(host,frame,read and valid)
  mark(1)
  -- Drapeau du joueur imposé par l'app elle-même : le panneau ne le prend pas pour un drapeau natif.
  -- Beta 1.47 : aussi sa dernière valeur restée affichée après une restitution (Applier.flagMine).
@@ -632,22 +678,22 @@ local function update(dt)
   local advice=engine.seStrategy; if not advice then advice={}; engine.seStrategy=advice end
   advice.raw=seText(K.seStrategyKey,K.seStrategyKeyOld)
   local text=engine.pitloss.text
-  if text~='' and text~=strategyPublished then strategyPublished=text; Applier.storeText(K.strategyPubKey,text) end
+  if text~='' and text~=strategyPublished and Applier.storeText(K.strategyPubKey,text) then strategyPublished=text end
   -- Beta 1.61 : autres clés annexes pour SpotterEnginer (trafic, météo), mêmes règles : écrites quand le texte change.
   -- Finition 1.61 (relecture, contrat SpotterEnginer) : réglage coupé (ou plus de texte) après une publication : un
   -- dernier enregistrement « rien » est écrit une fois, horodaté, au lieu de laisser la dernière valeur figée.
   if not (engine.run and engine.run.classNuance) then engine.sideText['AdvancedIA.traffic']=nil end
-  for key,side in pairs(engine.sideText) do if side~='' and side~=sidePublished[key] then sidePublished[key]=side; Applier.storeText(key,side) end end
+  for key,side in pairs(engine.sideText) do if side~='' and side~=sidePublished[key] and Applier.storeText(key,side) then sidePublished[key]=side end end
   for key,was in pairs(sidePublished) do
    if was and (engine.sideText[key]==nil or engine.sideText[key]=='') then
     local stamp=math.floor(math.max(0,engine.time))
     local final=key=='AdvancedIA.traffic' and 'v=1;blue=none;stage=none;car=-1;gap=0;closing=0;count=0;stamp='..stamp
      or 'v=1;wet=0.00;rain=0.00;water=0.00;trend=off;eta=-1;next=none;forecast=unknown;forecastIn=-1;aiDry=0;aiRain=0;stamp='..stamp
-    sidePublished[key]=false; Applier.storeText(key,final)
+    if Applier.storeText(key,final) then sidePublished[key]=false end
    end
   end
  end
- if not initialized then
+ if not initialized and read and frame.count>0 and not frame.online and not frame.replay then
   -- Session courante connue avant la récupération : un rechargement n'est pas un changement de session.
   initialized=true; host.session=frame.session; Applier.recover(host,frame)
   Pits.restore(engine.pits,Applier.loadText('humanai:pits'),frame.session)
@@ -656,8 +702,6 @@ local function update(dt)
   Sanctions.restore(engine.sanctions,Applier.loadText('humanai:sanctions'),frame.session)
   -- Beta 1.51 : session dont le préréglage intégré est déjà appliqué (rechargement de l'app dans le même lancement).
   do local key=Applier.loadText('humanai:presetsession'); if type(key)=='string' and #key<=256 and not key:find('%c') then engine.presetSession=key end end
-  Applier.register(host,function() local ok=pcall(release); if not ok then host.errors=host.errors+1 end end,
-   function() local ok=pcall(session); if not ok then host.errors=host.errors+1 end end)
  end
  Applier.baselines(host,frame)
  -- Départ arrêté (Beta 1.34) : retenue, plafond d'allure et décalage disponibles.
@@ -671,16 +715,17 @@ local function update(dt)
  engine.teleportCap=host.caps.teleport.available==true
  -- 2.0.8 : pose en piste (setCarPosition de CSP) pour le secours de la sortie après un drapeau rouge.
  -- 2.0.9.1 : plus aucune pose après une pose jamais vue sur la voiture (src/applier.lua, poseChecked).
+  Applier.oldPatch(host,frame)
  engine.positionCap=host.caps.position~=nil and host.caps.position.available==true and not host.poseBroken
  -- Beta 1.56 : pénalité native du joueur écrite (limites de piste, option coupure des gaz), capacité disponible.
- engine.penaltyWritten=host.penaltyWritten or 0; engine.penaltyCap=host.caps.penalty.available==true
+ engine.penaltyWritten=host.penaltyWritten or 0; engine.penaltyHeld=host.penaltyHeld; engine.penaltyCap=host.caps.penalty.available==true
  local ready=Engine.step(engine,frame,dt)
  if engine.raceStats.row then host.writeStats() end -- par host : limite des 60 upvalues de LuaJIT
  -- 2.0.6 y (passe 23b) : course relancée au même indice (engine.raceGen) : drapeau noir du joueur levé et sa
  -- disqualification oubliée, comme à une désactivation (récapitulatif de la nouvelle course sans la course d'avant).
  -- 2.0.6 z (passe 24b, décision du pilote du 28 novembre) : clé de SetupLab reprise de zéro aussi, par sa remise à zéro
  -- de session (src/sessionkey.lua) : avant, le dernier tour de la course d'avant restait publié comme tour bouclé.
- if engine.raceGen~=host.raceGen then host.raceGen=engine.raceGen; if host.raceGen then Applier.releaseBlackFlag(host); sessionKey.session=nil; if not host.blackFlag then engine.penalties.disqualified=false; engine.penalties.kind='slow' end end end
+ if engine.raceGen~=host.raceGen then sessionKey.session=nil end
  mark(2)
  -- Beta 1.61 : la prévision météo de CSP n'est lue que météo en direct en service (relecture).
  Snapshot.wxWanted=engine.run~=nil and engine.run.weatherLive==true
@@ -703,7 +748,7 @@ local function update(dt)
   else Applier.trackFileWriteAsync(K.paceFolder,key,text,function(place) pcall(Pacemap.written,memory,engine,place,0,bytes) end) end
  end
  if engine.reportLines then local lines=engine.reportLines; engine.reportLines=nil; writeReport(lines) end
- if engine.presetSessionDirty then engine.presetSessionDirty=false; Applier.storeText('humanai:presetsession',engine.presetSession) end
+ if engine.presetSessionDirty and Applier.storeText('humanai:presetsession',engine.presetSession) then engine.presetSessionDirty=false end
  -- Beta 1.52 : seulement après un nouvel échec d'une capacité (compteur de Caps.call) ; avant : à chaque image.
  if host.caps.failureCount~=capsReported then capsReported=host.caps.failureCount; Applier.reportCaps(host) end
  if engine.settingsChanged then engine.settingsChanged=false; dirty() end
@@ -719,10 +764,19 @@ local function update(dt)
   lastCheckpoint=lastCheckpoint-engine.rebaseDelta; lastRaceSave=lastRaceSave-engine.rebaseDelta
   journal.flushAt=journal.flushAt-engine.rebaseDelta; journal.summaryAt=journal.summaryAt-engine.rebaseDelta
  end
- if host.session~=frame.session then Applier.nextSession(host,frame) end
- if not valid or frame.online or frame.replay or frame.paused then return end
- -- Beta 1.34 : configuration du circuit lue aussi quand le moteur ne tourne pas (aucun onglet coché, app coupée).
- -- 2.0.9 : à chaque image, moteur prêt ou non (lecture étalée sur trois images).
+ if host.blocked then return end
+ if host.session~=frame.session or engine.raceGen~=host.raceGen then
+  if not Applier.access(host) then engine.guard='access'; return end
+  if host.session~=frame.session then Applier.nextSession(host,frame) end
+  if engine.raceGen~=host.raceGen then
+   if host.blackFlag then Applier.releaseBlackFlag(host) end
+   if not host.blackFlag then
+    host.raceGen=engine.raceGen; engine.penalties.disqualified=false; engine.penalties.kind='slow'
+   end
+  end
+ end
+ -- Beta 1.34 : configuration du circuit lue aussi quand le moteur ne tourne pas (aucun onglet coché, app coupée) ;
+ -- lecture seule, rien n'est écrit dans AC. 2.0.9 : à chaque image, moteur prêt ou non (lecture étalée sur trois images).
  lightsCheck()
  if not ready and not engine.recalibrateRequested and calibration.index==0 and host.caps.probeIndex==0 then
   -- Drapeau natif imposé rendu à AC même sans voiture suivie (app désactivée, onglets décochés, rechargement).
@@ -730,6 +784,7 @@ local function update(dt)
    if (host.flagOverride or host.flagLeftover) and Applier.access(host) then Applier.flag(host,frame,false,nil,nil,nil,engine.time) end
    -- DRS coupé par les règles (aucune voiture suivie pour autant) : rendu à toutes les voitures, joueur compris.
    if (host.drsAny or host.drsRelease) and Applier.access(host) then Applier.drs(host,frame,nil,engine.time); Applier.checkpoint(host,frame) end
+   if not globals.enabled then step(Applier.releaseSkins,host,frame) end -- livrée de la voiture de sécurité, même si plus rien n'est tenu
    -- App désactivée : drapeau noir levé, la disqualification du joueur avec.
    if not globals.enabled and host.blackFlag and Applier.access(host) then
     Applier.releaseBlackFlag(host); if not host.blackFlag then engine.penalties.disqualified=false; engine.penalties.kind='slow' end
@@ -925,6 +980,7 @@ local function update(dt)
  host.calibrationIndex=calibration.index
  -- Beta 1.63 : IA accidentée qui peut encore rouler : redémarrage servi, pas de dépannage pendant ses essais.
  Applier.rejoin(host,frame,engine.incidents,engine.commands)
+ Applier.linesTick(host,frame,engine) -- 2.2.0 : lignes d'IA alternatives (src/lineuse.lua)
  Applier.apply(host,frame,engine.commands,engine.runtimeG,engine.time)
  Applier.coldHint(host,frame,engine) -- 2.0.8.1 pneus froids au premier tour (src/applier.lua)
  Applier.publishCaution(host,frame,menuClock) -- 2.0.8.1 : prudence de chaque IA pour les apps compagnes (src/applier.lua)
@@ -942,7 +998,7 @@ local function update(dt)
  Applier.drs(host,frame,engine.commands,engine.time)
  -- 2.0.8 : aspiration faite par l'app voulue dans cette image (en course, app active) ; écrite après update(), dans
  -- script.HUMANAI__UPDATE.
- host.towWant=engine.profile=='C' and globals.enabled==true and not engine.panic and host.allowed==true
+ host.towWant=engine.profile=='C' and not engine.run.realisticPace and globals.enabled==true and not engine.panic and host.allowed==true
  announce()
  local periodic=engine.time-lastCheckpoint>=K.saveDelay
  if host.recoveryDirty or periodic then lastCheckpoint=engine.time; Applier.checkpoint(host,frame,periodic) end
@@ -961,7 +1017,7 @@ local function updateTick(dt)
  -- Après la restitution (redémarrage demandé) : seule l'alerte de redémarrage en retard reste suivie.
  if released then if updater.phase=='restarting' then Update.tick(updater,port,false,updateNow); updateLog() end; return end
  -- Beta 1.52 : en lecture légère, voiture du joueur relue à part (frame.lightPlayer).
- local slot=frame.player>0 and frame.player or frame.lightPlayer or 0
+ local slot=frame.player>0 and frame.player or (frame.view or 0)>0 and frame.view or frame.lightPlayer or 0
  local player=slot>0 and frame.cars[slot] or nil
  host.updateStopped=Update.stopped(frame,player)
  Update.tick(updater,port,host.updateStopped,updateNow)
@@ -978,6 +1034,9 @@ local function protect(fn,arg)
  if not ok then
   engine.errors=engine.errors+1; engine.panic=true
   U.log(engine.log,engine.time,'ERROR',tostring(err):sub(1,256),-1)
+  -- La permission d'écrire, retirée à chaque image, n'est rétablie qu'après Engine.step : sans elle, une erreur répétée
+  -- du moteur ne rendait plus aucune IA (la 2.1.0 les rendait dès la première).
+  pcall(Applier.access,host)
   pcall(stop)
  end
  return ok
@@ -999,6 +1058,14 @@ companionKey,companionWindow=companion..'.update','IMGUI_LUA_'..companion..'_mai
 setupLabPresent=Applier.companionInstalled('SetupLab')
 -- Beta 1.63 (accord avec SuperHUD) : pont ouvert aussi pour SuperHUD, lecteur en lecture seule de la structure v1.
 local superHudPresent=Applier.companionInstalled('SuperHUD')
+-- Other WHK apps that only read the bridge (safety car, session state): WHK AI LineStudio, and WHK Auto Diag once it
+-- exists. Their folder alone opens the bridge; the pit plan stays for SpotterEngineer (request of 21 Dec 2026).
+local bridgeReaders={}
+for _,x in ipairs({{'WHK_AILineStudio','WHK AI LineStudio'},{'WHK_AutoDiag','WHK Auto Diag'}}) do
+ if Applier.companionInstalled(x[1]) then bridgeReaders[#bridgeReaders+1]=x[2] end
+end
+host.autoDiag=Applier.companionInstalled('WHK_AutoDiag') -- mode mesure : lecture de sa clé et accusé (bridgeWork)
+local measureAt=-math.huge
 if companionPresent then
  -- Beta 1.60 : version de SpotterEnginer lue une fois (son manifest.ini) : plus ancienne que K.seStartMin*, le tour de
  -- formation et le départ lancé lui sont inconnus (avertissement à l'accueil quand « Départ de la course » n'est pas
@@ -1010,31 +1077,38 @@ if companionPresent then
   U.log(engine.log,0,'INFO',string.format('pont des apps compagnes: %s version %s%s',companion,host.companionVersionText,host.companionOldStart and ' (tour de formation et depart lance inconnus avant la '..string.format('%d.%d.%d',K.seStartMinMajor,K.seStartMinMinor,K.seStartMinPatch)..')' or ''),-1)
  else U.log(engine.log,0,'INFO','pont des apps compagnes: version de '..companion..' illisible',-1) end
 end
-if companionPresent or setupLabPresent or superHudPresent then
+if companionPresent or setupLabPresent or superHudPresent or #bridgeReaders>0 then
  local why
  bridge=Bridge.new(Config.release)
  bridgePort,why=Applier.bridgeOpen(Bridge.layout)
  U.log(engine.log,0,'INFO',bridgePort and string.format('pont des apps compagnes: ouvert (version %d)',Bridge.layout.version) or 'pont des apps compagnes: indisponible ('..tostring(why)..')',-1)
  if setupLabPresent then U.log(engine.log,0,'INFO','pont des apps compagnes: SetupLab present, cle '..SessionKey.key..' publiee',-1) end
  if superHudPresent then U.log(engine.log,0,'INFO','pont des apps compagnes: SuperHUD present',-1) end
+ for _,name in ipairs(bridgeReaders) do U.log(engine.log,0,'INFO','pont des apps compagnes: '..name..' present',-1) end
  if bridgePort and companionPresent then
   local whyPlan
   planPort,whyPlan=Applier.planOpen(Plan.layout)
-  U.log(engine.log,0,'INFO',planPort and string.format('plan des arrets pour %s: ouvert (version %d)',companion,Plan.layout.version) or 'plan des arrets pour '..companion..': indisponible ('..tostring(whyPlan)..')',-1)
+  U.log(engine.log,0,planPort and 'INFO' or 'WARN',planPort and string.format('plan des arrets pour %s: ouvert (version %d)',companion,Plan.layout.version) or 'plan des arrets pour '..companion..': indisponible ('..tostring(whyPlan)..')',-1)
  end
 else
  U.log(engine.log,0,'INFO','pont des apps compagnes: '..companion..' absent, pont inactif',-1)
 end
 -- 2.0.6 (passe 30) : AI Line Studio installée (son manifest.ini, vu une fois) : écoute du canal partagé (si CSP l'offre)
 -- et une ligne ; absente : rien, aucune ligne.
-if K.ailsSupport and Applier.companionInstalled(K.ailsFolder) then
+if K.ailsSupport and (Applier.companionInstalled(K.ailsFolder) or Applier.companionInstalled(K.ailsFolder2)) then -- ancien et nouveau dossier
  ails.on=true
  ails.listener=Applier.listenShared(K.ailsChannel,function(data) if not released and ails.on then Ails.message(ails.t,data) end end)
  U.log(engine.log,0,'INFO','apps compagnes: AI Line Studio presente, zones relues a sa demande',-1)
 end
 -- Une seule fonction pour l'appel protégé : rien n'est créé à chaque image.
 local function bridgeWork()
- Bridge.beat(bridge,bridgePort.hello); Bridge.publish(bridge,bridgePort.data,engine,frame)
+ Bridge.beat(bridge,bridgePort.hello); do local driver=frame.player; if driver==0 and (frame.view or 0)>0 then frame.player=frame.view end; Bridge.publish(bridge,bridgePort.data,engine,frame); frame.player=driver end
+
+ if host.autoDiag and menuClock>=measureAt then
+  measureAt=menuClock+K.measurePeriod
+  local ack=Engine.measureStep(engine,Applier.loadText(K.measureKey),menuClock,globals.enabled==true and frame.count>0 and not frame.online and not frame.replay)
+  if ack then Applier.storeText(K.measureAckKey,ack) end
+ end
  -- Beta 1.63 : clé annexe pour SetupLab (src/sessionkey.lua), écrite seulement quand son texte change, au plus 2 fois/s.
  if setupLabPresent then
   local text=SessionKey.step(sessionKey,engine,frame,engine.time or 0)
@@ -1087,7 +1161,10 @@ function script.HUMANAI__UPDATE(dt)
  if not ok then host.errors=host.errors+1; U.log(engine.log,engine.time,'ERROR','mise a jour: '..tostring(err):sub(1,200),-1) end
  mark(5)
  -- Options de CSP (Beta 1.40) : une erreur les fige jusqu'au prochain lancement (jamais une erreur à chaque image).
- if not released and csp.writable and not bootWatched then
+ -- 2.2.0 : fichiers seulement (gui.ini, new_behaviour.ini), donc aussi en pause, en ligne, en replay et après une erreur
+ -- du moteur (la version de Codex exigeait une image hors ligne avec dt>0 : restitution « en attente » pour toujours).
+ if globals.enabled then floodOffAsked=false elseif not floodOffAsked and (globals.floodBackup or '')~='' then floodOffAsked=true; floodOffDue=true end
+ if not released and (csp.writable or engine.restoreNative or engine.restoreTraffic or floodOffDue) and not bootWatched then
   local okCsp,errCsp=pcall(cspStep,dt)
   if not okCsp then csp.writable=false; host.errors=host.errors+1; U.log(engine.log,engine.time,'ERROR','options CSP: '..tostring(errCsp):sub(1,200),-1) end
  end
@@ -1209,12 +1286,16 @@ end
 -- n'arrête jamais le moteur.
 -- Tests : panneau de drapeaux seul (le même contenu que dans l'overlay), hors de tout point d'entrée de CSP (Beta 1.52 :
 -- l'ancien rappel de fenêtre HUMANAI__FLAGS, absent du manifeste depuis la Beta 1.25, est retiré).
-HUMANAI.drawFlags=function() if not released then protectUI(UI.flags,panel) end end
+HUMANAI.drawFlags=function() if not released then local frame=engine.frame; local driver=frame and frame.player; if driver==0 and (frame.view or 0)>0 then frame.player=frame.view end; protectUI(UI.flags,panel); if frame then frame.player=driver end end end
 -- Overlay en jeu (Beta 1.25, rappel IN_GAME) : fenêtre transparente dessinée par l'app.
 function script.HUMANAI__HUD()
  if released then return end
+ panel.messagesVisible=false
+ -- 2.2.0 : voiture du joueur conduite par l'app (frame.view) : son overlay reste affiché.
+ local frame=engine.frame; local driver=frame and frame.player; if driver==0 and (frame.view or 0)>0 then frame.player=frame.view end
  timedUI(UI.hud,'overlay')
+ if frame then frame.player=driver end
  -- Beta 1.59 (relecture) : overlay coupé : messages d'AC jamais bloqués par l'app (AC les dessine lui-même).
- local shown=globals.overlayEnabled~=false
+ local shown=globals.overlayEnabled~=false and panel.messagesVisible==true and not engine.panic
  pcall(messages,globals.overlayMessages and globals.overlayBlockMessages and globals.enabled and shown,globals.overlayMessages and globals.enabled and shown and Cspgui.applied(csp,'HIDE_SYSTEM_MESSAGES'))
 end

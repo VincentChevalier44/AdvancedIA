@@ -55,6 +55,10 @@ local function native(panel,frame,now)
  -- seules les pénalités d'AC, propres à la voiture, restent lues.
  local f=frame.flagOwned and K.flagNone or frame.flag
  -- Départ : levé toute la session en hotlap ; repris quelques secondes à son apparition seulement.
+ if frame.started~=true then panel.startDone=nil elseif f~=K.flagStart and panel.startSeen then panel.startDone=frame.session end
+ -- 2.2.0 (courses en jeu du 22 déc.) : jaune d'AC de moins de K.nativeYellowMin s (une demi-seconde, souvent) : ni « DRAPEAU
+ -- VERT » ni « PISTE LIBRE » derrière (9 s d'overlay pour rien ; le pilote : « ça gêne la visibilité pour la conduite »).
+ if f==K.flagCaution then panel.cautionFrom=panel.cautionFrom or now; panel.cautionTime=now-panel.cautionFrom else panel.cautionFrom=nil end
  if f~=K.flagStart then panel.startSeen=nil elseif not panel.startSeen then panel.startSeen=now end
  local a=frame.player>0 and frame.cars[frame.player] or nil
  local penalty=a and a.penaltyType or 0; local n=a and a.penaltyParam or 0
@@ -80,7 +84,12 @@ local function native(panel,frame,now)
   end
   if ok then return 'white',0 end
  end
- if f==K.flagStart and now-panel.startSeen<K.greenShow then return 'start',0 end
+ -- 2.2.0 (photos en jeu, 22 déc.) : AC remontre son drapeau de départ après un jaune : vert ordinaire, « DÉPART » une fois.
+ if f==K.flagStart and now-panel.startSeen<K.greenShow then
+  local me=frame.cars[frame.player]; local again=panel.startDone==frame.session or me and (me.lap or 0)>0
+  if again and (panel.cautionTime or K.nativeYellowMin)<K.nativeYellowMin then return nil,0 end
+  return again and 'green' or 'start',0
+ end
  return nil,0
 end
 -- Genre affiché (couleur, sigle, titre) de chaque genre décidé.
@@ -169,7 +178,8 @@ local function show(panel,kind,value,double,gap,now,profile,extra)
    -- Départ (Beta 1.38) : vert, titre « DÉPART » de la maquette.
    panel.title=kind=='yellow' and double and L.flagTitles.yellow2 or kind=='start' and L.flagTitles.start or kind=='countdown' and tostring(value) or L.flagTitles[panel.kind]
    local detail
-   if kind=='drs' then detail=L.flagDetails.drs
+   if kind=='fcy' and value<0 then detail=string.format(L.fcyLimit,-value)
+   elseif kind=='drs' then detail=L.flagDetails.drs
    elseif kind=='yellow' then detail=string.format(double and L.flagDetails.yellow2 or L.flagDetails.yellow,value)
    elseif kind=='red' then detail=value==1 and (session and L.flagDetails.redSessionPit or L.flagDetails.redPit) or (session and L.flagDetails.redSession or L.flagDetails.red)
    elseif kind=='green' and session then detail=L.flagDetails.greenSession
@@ -185,8 +195,9 @@ local function show(panel,kind,value,double,gap,now,profile,extra)
     or kind=='black' and ours and 'blackCount' or kind
    panel.short=string.format(L.flagShort[short],short=='blackCount' and panel.infractions or value,extra)
    -- Explication de ce qui se passe (Beta 1.25), sous la consigne : jaune, double jaune, neutralisations, rouge...
-   local explain=kind=='yellow' and double and 'yellow2' or kind=='red' and (session and 'redSession' or 'red') or kind
+   local explain=kind=='yellow' and double and 'yellow2' or kind=='red' and (session and 'redSession' or 'red') or kind=='standing' and panel.noRed and 'standingStart' or kind -- premier départ : aucun drapeau rouge
    panel.explain=L.flagExplain[explain] or ''
+   if kind=='fcy' and value<0 then panel.short=detail; panel.explain=L.fcyHold end
    if kind=='pit' and extra>0 and panel.pitShort then panel.raw=panel.pitDetail; panel.detail=U.wrapText(panel.pitDetail,K.panelWrap); panel.short=panel.pitShort; panel.explain=panel.pitExplain end
    -- Beta 1.60 (tranche D) : rappel simple de l'arrêt obligatoire suivi de la raison donnée par SpotterEnginer.
    if kind=='pit' and extra==0 and panel.pitWhy then panel.raw=string.format(L.seStrategy.join,detail,panel.pitWhy); panel.detail=U.wrapText(panel.raw,K.panelWrap) end
@@ -208,7 +219,7 @@ function M.native(panel,frame,now,p,profile)
  -- ni passage de la ligne, ni DRS, ni avis de mise à jour. Onglets décochés (hotlap par défaut) : comme avant.
  if not panel.ownOnly then
   if not kind and panel.info and now<panel.info.lapUntil then kind='lap' end
-  if not kind and (not p or p.drsAssist~=false) and a and a.valid and a.drsPresent and a.drsAvailable and not a.drsActive and not panel.drsUsed then kind='drs'; value=1 end
+  if not kind and (not p or p.drsAssist~=false) and a and a.valid and a.drsPresent and M.drsCall(profile,frame,a) and a.drsAvailable and not a.drsActive and not panel.drsUsed then kind='drs'; value=1 end
   if not kind and now<panel.updateUntil then kind='update'; value=panel.updateVersion end
  end
  show(panel,kind or 'none',value,false,nil,now,profile)
@@ -216,6 +227,10 @@ function M.native(panel,frame,now,p,profile)
 end
 -- Informations non urgentes : effacées après la durée réglée (0 : tant qu'elles durent) ; les drapeaux restent.
 local infoKinds={green=true,drs=true,white=true,checkered=true,slippery=true,lap=true,update=true}
+-- 2.2.0 (demande du pilote du 22 déc., vu en jeu) : AC dit le DRS disponible sur la grille et dès le départ : aucune consigne
+-- ni bip pendant tout le premier tour d'une course. Ni dans les stands, ni presque à l'arrêt (drsCall).
+function M.drsLap(profile,frame,a) return profile~='C' or frame.started==true and (a.lap or 0)>0 end
+function M.drsCall(profile,frame,a) return a.pit~=true and (a.kmh or 0)>=K.drsCallKmh and M.drsLap(profile,frame,a) end
 -- Overlay à afficher : un drapeau ou une information encore dans sa durée d'affichage.
 function M.visible(panel,g,now)
  if panel.kind=='none' then return false end
@@ -254,14 +269,14 @@ local function restartInfo(panel,t,frame,kind)
  if r==0 then return end
  local R=L.restart; local st=t.restartState
  local ahead=t.restartAhead>0 and frame.cars[t.restartAhead] or nil
- local name=ahead and ahead.name or ''
+ local name=ahead and (ahead.baseName or ahead.name) or '' -- 2.2.0 : jamais le niveau de l'IA
  local first=t.safety>0 and R.behindSc or R.leading
  if st=='pit' and panel.redPit or st=='wait' or st=='go' then panel.restartBox='P'..r end
  local short
  if st=='pit' and kind=='red' and panel.redPit then short=r>1 and string.format(R.pit,r,name) or string.format(R.pitFirst,first)
  elseif st=='wait' then short=ahead and string.format(R.wait,name) or string.format(R.waitFirst,first)
  elseif st=='go' then short=r>1 and string.format(R.go,r,name) or string.format(R.goFirst,first)
- elseif st=='retake' then local b=frame.cars[t.restartTarget]; panel.restartRetake=true; panel.restartPill=string.format(R.retake,r,initials(b and b.name or ''))
+ elseif st=='retake' then local b=frame.cars[t.restartTarget]; panel.restartRetake=true; panel.restartPill=string.format(R.retake,r,initials(b and (b.baseName or b.name) or ''))
  elseif st=='ok' then panel.restartPill=r>1 and string.format(R.pill,r,initials(name)) or string.format(R.pillFirst,first) end
  if short then panel.short=short; panel.restartShort=true end
  if kind=='red' then panel.explain=string.format(t.safety>0 and R.explainSc or R.explain,r); panel.restartShort=true end
@@ -280,6 +295,7 @@ end
 M.greenAt=greenAt
 -- lights : état des panneaux lumineux (véhicule lent devant, dégâts du joueur), facultatif.
 function M.update(panel,t,frame,p,profile,now,lights,e)
+ panel.noRed=(t.reds or 0)==0
  if not p.flagPanel or panel.ownOnly then return M.native(panel,frame,now,p,profile) end
  -- Décompte : panneau refait à chaque image pendant les dernières secondes et le « GO », pour que le « GO » tombe à
  -- l'image du drapeau vert.
@@ -296,7 +312,7 @@ function M.update(panel,t,frame,p,profile,now,lights,e)
  -- DRS : badge tant qu'il est disponible et fermé ; effacé dès l'ouverture, jusqu'à la fin de la zone (l'aileron se
  -- referme au freinage alors que la zone est encore active).
  if a and a.drsActive then panel.drsUsed=true elseif not (a and a.drsAvailable) then panel.drsUsed=false end
- local drs=present and reason=='' and a.drsAvailable and not a.drsActive and not panel.drsUsed or false
+ local drs=present and reason=='' and M.drsCall(profile,frame,a) and a.drsAvailable and not a.drsActive and not panel.drsUsed or false
  local gap=nil
  local nk,nv=native(panel,frame,now)
  if panel.whiteMsg and e and e.note then e.note('INFO',panel.whiteMsg,-1) end
@@ -327,7 +343,7 @@ function M.update(panel,t,frame,p,profile,now,lights,e)
    -- Beta 1.64 (lot 5) : arrivée neutralisée (damier et récapitulatif une fois arrivé), joueur autorisé à se dédoubler.
    if t.scFinal then kind=panel.info and panel.info.finished and 'finish' or 'scFinish' elseif frame.player>0 and t.cars and t.cars[frame.player] and t.cars[frame.player].scFree then kind='scUnlap' end
   elseif t.neutralMode=='vsc' then kind=t.ending and 'vscEnd' or 'vsc'; value=p.vscDeltaPct
-  else kind='fcy'; value=p.fcyDeltaPct end
+  else kind='fcy'; value=p.fcyLimit and -p.fcyLimit or p.fcyDeltaPct end
   -- Beta 1.63 : décompte 3, 2, 1 puis « GO » au drapeau vert (VSC et FCY de course seulement).
   if target and profile=='C' then
    local left=target-now
@@ -381,7 +397,7 @@ function M.update(panel,t,frame,p,profile,now,lights,e)
   elseif drs then kind='drs'; value=1
   elseif nk=='white' then kind='white'
   elseif now<t.greenUntil then kind='green'
-  elseif nk=='start' then kind='start'
+  elseif nk=='start' or nk=='green' then kind=nk
   -- Rappel d'arrêt obligatoire : jamais à la place d'un drapeau, du bleu ou du DRS.
   -- Beta 1.49 : avis après l'arrêt (validé, ou même composé), stratégie des stands au même composé, rappel avant
   -- l'entrée des stands, dans la voie et à l'emplacement (F1) ; consigne « changez de composé » du rappel en F1.
@@ -400,10 +416,12 @@ function M.update(panel,t,frame,p,profile,now,lights,e)
  -- Départ arrêté (Beta 1.35) : joueur à sa place (à l'arrêt) ou au-delà, lus par la case de l'overlay.
  panel.slotPlaced=kind=='standing' and t.gridPlaced==true; panel.slotPassed=kind=='standing' and t.gridPassed==true
  -- Drapeau et zone DRS en même temps : le drapeau reste affiché, avec une ligne « DRS interdit sous drapeau ».
- local calm=kind=='none' or kind=='green' or kind=='blue' or kind=='pit' or kind=='slippery' or kind=='nativeBlue' or kind=='white' or kind=='start' or kind=='checkered' or kind=='finish' or kind=='lap'
+ -- 2.2.0 (photo en jeu) : « GO, accélérez ! » (fin de VSC ou de FCY) : plus de pastille « DÉPASSEMENT INTERDIT » dessous.
+ local calm=kind=='none' or kind=='green' or kind=='resumeGo' or kind=='blue' or kind=='pit' or kind=='slippery' or kind=='nativeBlue' or kind=='white' or kind=='start' or kind=='checkered' or kind=='finish' or kind=='lap'
   or kind=='slow' or kind=='slowWarn' or kind=='giveBack' or kind=='warning' or kind=='meatball' or kind=='update' or kind=='go'
  -- Règles de course : pluie et premiers tours affichés avec tout drapeau ; sinon « DRS interdit sous drapeau ».
- panel.drsBlocked=kind~='none' and kind~='drs' and (reason~='' and present and (reason~='flag' or not calm) or reason=='' and drs and not calm)
+ -- 2.2.0 (consigne du pilote : aucun DRS à l'écran au départ ni au premier tour) : la pastille non plus.
+ panel.drsBlocked=kind~='none' and kind~='drs' and (not a or M.drsLap(profile,frame,a)) and (reason~='' and present and (reason~='flag' or not calm) or reason=='' and drs and not calm)
  if reason=='wet' then panel.drsText=L.drsWet
  elseif reason=='laps' then
   if t.drsLapsLeft~=panel.drsLaps then panel.drsLaps=t.drsLapsLeft; panel.drsLapsText=string.format(L.drsLapsLeft,t.drsLapsLeft) end

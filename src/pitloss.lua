@@ -5,6 +5,7 @@
 -- (frac × temps au tour) ; sous neutralisation, la même formule avec le tour neutralisé donne la perte plus faible.
 -- Les trois nombres (laneTime, frac, samples) forment un petit enregistrement par circuit (prêt pour la 1.61).
 local U=require('src/util')
+local Progress=require('src/raceprogress')
 local K=require('src/config').K
 local max,abs=math.max,math.abs
 local M={}
@@ -35,7 +36,7 @@ M.lapTimeOf=lapTimeOf
 function M.gap(e,frame,i,j)
  local a,b=frame.cars[i],frame.cars[j]
  if not a or not b then return nil end
- local d=(b.lap or 0)+(b.spline or 0)-(a.lap or 0)-(a.spline or 0)
+ local d=Progress.distance(b)-Progress.distance(a)
  local lapTime=lapTimeOf(e,d>=0 and i or j)
  if lapTime<=0 then return nil end
  return d*lapTime

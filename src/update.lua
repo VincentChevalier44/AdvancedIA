@@ -126,6 +126,11 @@ local function safe(name)
  end
  return true
 end
+-- 2.2.0 : chemin relatif au dossier de l'app (fichier, jamais un dossier), mêmes règles qu'une entrée du paquet ; lu par
+-- src/remote.lua pour les fichiers ajoutés par une mise à jour (.introduced, retirés par un retour arrière).
+function M.safeRelative(path)
+ return type(path)=='string' and path~='' and not path:find('%c') and path:sub(-1)~='/' and safe(M.prefix..path)
+end
 -- Contenu du paquet : chemins sûrs, avec les fichiers indispensables (dont le module de mise à jour lui-même : une version
 -- sans lui ne pourrait plus se mettre à jour).
 function M.content(entries)
@@ -336,9 +341,7 @@ function M.start(u,port,recovered)
  end
  -- Fichiers copiés au chargement : redémarrage à la première image ; le compte rendu est lu au lancement suivant.
  if recovered and recovered.restart then
-  -- Beta 1.52 : version visée gardée (afterVersion) : au déchargement, les options de CSP ne sont rendues que pour un
-  -- retour vers une version d'avant la Beta 1.40.
-  u.phase='restarting'; u.after=recovered.kind=='rollback' and 'rollback' or 'update'; u.afterVersion=recovered.to; u.restartPending=true; u.serial=u.serial+1
+  u.phase='restarting'; u.after=recovered.kind=='rollback' and 'rollback' or 'update'; u.restartPending=true; u.serial=u.serial+1
   event(u,'INFO','mise a jour: redemarrage de l app pour charger une version complete')
   return
  end
@@ -402,7 +405,7 @@ local function finish(u,port,kind,to,from,stats,kept,now)
  -- « Beta 1.45 -> Beta 1.45 ».
  if not port.report(kind..' '..(kind=='update' and u.installed or from)..' -> '..to) then event(u,'WARN','mise a jour: compte rendu non ecrit') end
  if kind=='update' then port.bootSet(to,from,0) else port.bootClear() end
- u.phase='restarting'; u.after=kind; u.afterVersion=to; u.restartAt=now; u.serial=u.serial+1
+ u.phase='restarting'; u.after=kind; u.restartAt=now; u.serial=u.serial+1
  event(u,'INFO',string.format('mise a jour: %s%s (%d fichiers compares, %d copies en %.0f ms ; %d fichiers gardes en %.0f ms%s), commandes des IA rendues a AC et redemarrage de l app',
   to,kind=='update' and ' installee' or ' retablie',stats and stats.compared or 0,stats and stats.copied or 0,stats and stats.ms or 0,kept and kept.saved or 0,kept and kept.ms or 0,
   u.frames and string.format(', sur %d images',u.frames) or ''))

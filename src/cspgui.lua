@@ -8,9 +8,9 @@
 --  * le fichier d'origine (texte entier, ou absent) et la valeur d'origine de chaque option sont gardés dans le fichier
 --    d'état (cfg/extension/state, que CSP ne relit pas) AVANT d'écrire gui.ini : ils survivent à un plantage ;
 --  * Beta 1.47 (demande du pilote : cases cochées dans Content Manager tant que l'app est installée et active) : options
---    cochées tant que l'app est active et que l'overlay reprend l'affichage (M.want), et LAISSÉES cochées à la
---    fermeture du jeu, au déchargement de l'app, pendant la panique et après un plantage ; valeurs d'origine rendues
---    seulement quand l'app est coupée (bouton APP), l'interrupteur de l'option coupé, ou l'affichage repris par l'overlay
+--    cochées tant que l'app est active et que l'overlay reprend l'affichage (M.want), gardées pendant la panique et après
+--    un plantage ; valeurs d'origine rendues à la fermeture du jeu et à chaque déchargement (2.2.0, décision du pilote ;
+--    avant : laissées cochées), quand l'app est coupée (bouton APP), l'interrupteur de l'option coupé, ou l'affichage repris par l'overlay
 --    coupé (panneau de drapeaux de l'app, messages repris et masqués), ou par le témoin des messages (messages perdus) ;
 --    retour à une version d'avant la Beta 1.40 : rendues aussi (elle ne les rendrait jamais) ; tout rendu, fichier
 --    inchangé depuis l'écriture de l'app : fichier d'origine à l'octet près ;
@@ -157,7 +157,7 @@ function M.step(c,port,want,now)
  local same=c.started
  for _,key in ipairs(M.keys) do if c.want[key]~=(want[key]==true) then same=false end end
  if same then
-  if c.waitUntil and now>=c.waitUntil then c.waitUntil=nil; note(c,'INFO','gui.ini pas relu par CSP en cours de partie: effet au prochain lancement du jeu') end
+  if c.waitUntil and now>=c.waitUntil then c.waitUntil=nil; note(c,'INFO','gui.ini pas relu par CSP en cours de partie: affichage natif conserve') end
   return
  end
  c.started=true
@@ -169,7 +169,11 @@ function M.step(c,port,want,now)
  for _,key in ipairs(M.keys) do
   local current=Flood.get(text,M.section,key)
   local origin=owned[key]
-  if want[key] then
+  if origin~=nil and current~='1' and c.written~=nil and text~=c.written then
+   -- Another application changed a key we managed. Relinquish it.
+   owned[key]=nil; union[key]=nil
+   note(c,'INFO',M.names[key]..' modifie par vous ou par une autre application, laisse tel quel')
+  elseif want[key] then
    -- Option masquée par le pilote : dans gui.ini, ou appliquée par CSP sans y être (état appliqué à jour : aucune
    -- écriture de l'app en attente de relecture) ; jamais touchée.
    if not hidden(current) and not (origin==nil and c.applied[key]==true and not c.frozen) then
@@ -185,6 +189,13 @@ function M.step(c,port,want,now)
  local held=next(owned)~=nil
  local original=c.original
  if original==nil then original=exists and text or false end
+ if c.written~=nil and text~=c.written then
+  -- Rebase the clean copy as soon as an outside edit is observed. A later
+  -- switch must never restore a stale whole file over that edit.
+  local restore={}
+  for key,origin in pairs(c.owned) do if Flood.get(text,M.section,key)=='1' then restore[key]=origin end end
+  original=Flood.patch(text,M.section,restore,M.keys)
+ end
  if #added==0 and #restored==0 then
   -- Option laissée au pilote (changée par lui) : elle n'est plus tenue.
   local dropped=false
@@ -192,42 +203,48 @@ function M.step(c,port,want,now)
   if dropped then
    c.owned=owned
    if not held then c.original,c.written=nil,nil end
-   port.saveState(M.serialize(c.owned,c.original,c.written))
+   if not port.saveState(M.serialize(c.owned,c.original,c.written)) then stop(c,'etat de restitution non enregistre') end
   end
   return
  end
- if c.writes>=K.cspWritesMax then
+ if c.writes>=K.cspWritesMax and held then
   c.capped=true; stop(c,string.format('%d ecritures de gui.ini dans cette partie, options laissees telles quelles jusqu au prochain lancement',c.writes)); return
  end
  -- Tout rendu, fichier inchangé depuis la dernière écriture de l'app : fichier d'origine tel quel (ou effacé s'il
  -- n'existait pas). Sinon, seules les options concernées changent.
  local out
  if not held and c.written~=nil and text==c.written then out=original
- else out=Flood.edit(text,M.section,values,M.keys) end
+ else out=Flood.patch(text,M.section,values,M.keys) end
  -- Valeurs d'origine gardées avant d'écrire gui.ini (options tenues avant et après) : un plantage entre les deux ne
  -- perd rien.
  local before=c.owned
  if not port.saveState(M.serialize(union,original,out)) then stop(c,'fichier d etat non modifiable (cfg/extension/state), gui.ini laisse tel quel'); return end
  local ok
- if out==false then ok=port.remove() else ok=port.write(out) end
+ if out==false then ok=port.remove(text) else ok=port.write(out,text,exists) end
  if not ok then
   port.saveState(M.serialize(before,c.original,c.written))
   stop(c,'ecriture de cfg/extension/gui.ini impossible, options inchangees'); return
  end
  c.owned=owned
  if held then c.original,c.written=original,out else c.original,c.written=nil,nil end
- port.saveState(M.serialize(c.owned,c.original,c.written))
+ if not port.saveState(M.serialize(c.owned,c.original,c.written)) then stop(c,'etat de restitution non enregistre') end
  c.writes=c.writes+1; c.frozen=true; c.waitUntil=now+K.cspLiveWait; port.saveSession(session(c))
  if #added>0 then note(c,'INFO',list(added)..' masques (valeurs d origine gardees)') end
  if #restored>0 then note(c,'INFO','valeurs d origine rendues ('..list(restored)..')'..(held and '' or out==original and ', fichier d origine' or '')) end
 end
 local NONE={}
--- Déchargement de l'app (fermeture du jeu, relance de l'app) : Beta 1.47, options laissées cochées, valeurs d'origine
--- gardées dans le fichier d'état pour être rendues plus tard. force : retour à une version d'avant la Beta 1.40, qui
--- ne les rendrait jamais : rendues.
+
+function M.requestNative(g)
+ g.cspHideMessages,g.cspHideFlags,g.cspMessagesLost=false,false,false
+ g.overlayBlockMessages,g.overlayNativeBox=false,false
+end
+-- Déchargement de l'app (fermeture du jeu, relance de l'app) : l'app passe toujours force (2.2.0) : valeurs d'origine
+-- rendues. Sans force (règle de la Beta 1.47) : options laissées cochées, valeurs d'origine gardées dans le fichier d'état.
 function M.release(c,port,now,force)
- if not c.writable or not next(c.owned) then return end
+ if not next(c.owned) or not c.ready then return end
+ if force then c.writable=true end
+ if not c.writable then return end
  if not force then note(c,'INFO','options laissees cochees ('..list(heldKeys(c.owned))..'), valeurs d origine gardees'); return end
- M.step(c,port,NONE,now)
+ c.started=false; M.step(c,port,NONE,now)
 end
 return M

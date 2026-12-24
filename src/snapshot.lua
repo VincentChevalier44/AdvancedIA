@@ -1,7 +1,7 @@
 local U=require('src/util')
 local K=require('src/config').K
 local TrackFile=require('src/trackfile') -- Beta 1.61 : clé des fichiers par circuit
-local M={}
+local M={power=require('src/f1timing'),tyreRules=require('src/tyrepolicy')}
 local function hexByte(c) return string.format('%02x',string.byte(c)) end
 -- Beta 1.60 (lot 3) : Content Manager écrit le niveau et l'agressivité de la liste des engagés à la fin du nom du pilote
 -- (« G. Tsaknis (100%, 100%) », parfois coupé par AC : « P. Müller (100% »). L'app applique ensuite ses propres valeurs :
@@ -63,7 +63,7 @@ local function cspRetired(raw)
  return raw.isRetired==true
 end
 -- Sans eux, rien à lire de la session : une vraie erreur de lecture (garde « online », genre « read »).
-local essentialSim={'carsCount','currentSessionIndex'}
+local essentialSim={'carsCount','currentSessionIndex','isOnlineRace','isReplayActive','isPaused'}
 local safe={}
 local function fieldOf(raw,name) return raw[name] end
 local function viewMeta(kind) return {__index=function(t,k) if safe[kind].missing[k] then return nil end return rawget(t,'raw')[k] end} end
@@ -115,9 +115,12 @@ local serviceKnown=nil
 local function readService(raw) return raw.isRefueling,raw.isChangingTyres end
 local function serving(v) return v==true or type(v)=='number' and v~=0 end
 local function nativeService(raw)
- if serviceKnown==nil then local ok,fuel,tyres=pcall(readService,raw); serviceKnown=ok; return ok and (serving(fuel) or serving(tyres)) end
- return serviceKnown and (serving(raw.isRefueling) or serving(raw.isChangingTyres))
+ if serviceKnown==false then return false,false end
+ local ok,fuel,tyres=pcall(readService,raw)
+ if serviceKnown==nil then serviceKnown=ok end
+ return ok and (serving(fuel) or serving(tyres)),ok and serving(tyres)
 end
+local function lastValid(raw) return raw.isLastLapValid end
 local function sizeRead(a)
  local size=carGet(a.index).aabbSize
  a.lengthKnown=size~=nil and U.finite(size.z) and size.z>=K.minLength and size.z<=K.maxLength
@@ -136,8 +139,12 @@ local function playerDamage(s,a)
  if wheels then for w=0,3 do local wheel=wheels[w]; if wheel and wheel.isBlown==true then blown=true end end end
  s.playerBlown=blown; s.damageRate=U.number(simGet().mechanicalDamageRate,0,1000,1); s.playerDamageSlot=a.slot
 end
+local function consumption(index)
+ local ini=ac.INIConfig.carData(index,'fuel_cons.ini')
+ return ini and ini:get('FUEL_EVAL','KM_PER_LITER',0) or 0
+end
 function M.new()
- local s={cars={},count=0,player=0,errors=0,invalid=0,track='',layout='',trackKey='',trackName='',patch='',conflict='',metaAt=-1,session=-1,
+ local s={readConsumption=consumption,cars={},count=0,player=0,errors=0,invalid=0,track='',layout='',trackKey='',trackName='',patch='',conflict='',metaAt=-1,session=-1,
   online=true,onlineKind='',readError='',missingSim='',missingCar='',replay=false,paused=false,menu=false,started=false,finished=false,length=0,time=0,startIn=0,left=0,wet=0,rain=0,water=0,type=1,stamp=-1,configType=0,configTrackDay=false,configSession=-1,
   flag=0,fuelRate=1,pitWindowStart=0,pitWindowEnd=0,simTime=0,sessionLaps=0,sessionMinutes=0,timedRace=false,extraLap=false,leaderLaps=0,
   playerDamageSlot=0,playerDamageAt=-1,playerBody=0,playerSuspension=0,playerEngine=1000,playerGearbox=0,playerBlown=false,damageRate=1}
@@ -185,7 +192,7 @@ local trackLength=0
 -- table à pas d'un mètre (WIDTHS.maxBins points au plus : pas plus grand sur un très long circuit), remplie à la
 -- demande puis interpolée entre les deux points voisins ; écart avec une lecture directe négligeable. Point illisible :
 -- lecture directe, comme avant. Table oubliée quand la longueur du circuit change.
-local WIDTHS={length=0,fn=nil,bins=0,step=1,maxBins=30000,L={},R={},ok={},direct=0,reads=0,EL=nil,ER=nil,eff=false,fill=0,bad=false}
+local WIDTHS={length=0,fn=nil,bins=0,step=1,maxBins=30000,L={},R={},ok={},direct=0,reads=0,EL=nil,ER=nil,eff=false,fill=0,bad=false,check='',checkShare=0,checkTotal=0}
 M.WIDTHS=WIDTHS
 local function widthPoint(b)
  local st=WIDTHS.ok[b]
@@ -200,9 +207,10 @@ end
 local function sidesAt(spline)
  if trackLength<=0 then return nil,nil end
  -- Fonction de CSP remplacée (bancs d'essai) : table refaite.
+ -- Circuit ou fonction de lecture changés : table refaite d'abord (bornes oubliées).
  if WIDTHS.length~=trackLength or WIDTHS.fn~=ac.getTrackAISplineSides then
   WIDTHS.length=trackLength; WIDTHS.fn=ac.getTrackAISplineSides; WIDTHS.bins=math.min(WIDTHS.maxBins,math.max(1,math.floor(trackLength+0.5))); WIDTHS.step=trackLength/WIDTHS.bins
-  WIDTHS.L={}; WIDTHS.R={}; WIDTHS.ok={}; WIDTHS.EL=nil; WIDTHS.ER=nil; WIDTHS.eff=false; WIDTHS.fill=0; WIDTHS.bad=false
+  WIDTHS.L={}; WIDTHS.R={}; WIDTHS.ok={}; WIDTHS.EL=nil; WIDTHS.ER=nil; WIDTHS.eff=false; WIDTHS.fill=0; WIDTHS.bad=false; WIDTHS.check=''; WIDTHS.checkShare=0; WIDTHS.checkTotal=0
  end
  local n=WIDTHS.bins
  local x=(spline%1)*n; local b0=math.floor(x); local f=x-b0
@@ -229,41 +237,102 @@ end
 -- rejoindre l'annoncée. Marche : plus de K.sideStep m gagnés sur K.sideStepRun m au plus, et tenue K.sideStepHold m
 -- (les points de sa rampe déjà passés sont bornés aussi).
 -- Deux tours de calcul : une borne ouverte en fin de tour se poursuit au début du suivant.
-local function capSide(W,n,step)
- local E={}
- local run=math.max(1,math.floor(K.sideStepRun/step+0.5)); local hold=math.max(1,math.floor(K.sideStepHold/step+0.5))
- local cap
- for pass=1,2 do
-  for b=1,n do
-   local w=W[b]; local low=w
-   for d=1,run do local v=W[(b-1-d)%n+1]; if v<low then low=v end end
-   if w-low>K.sideStep then
-    local held=true
-    for d=1,hold-1 do if W[(b-1+d)%n+1]-low<=K.sideStep then held=false; break end end
-    if held then
-     cap=cap and math.min(cap,low) or low
-     -- Marche étalée sur quelques points (rampe) : les points de la rampe déjà passés bornés aussi.
-     if pass==2 then for d=1,run-1 do local j=(b-1-d)%n+1; if E[j] and E[j]>cap then E[j]=cap end end end
+-- Incrementally limit sudden widening (pit walls, junctions). The original
+-- two complete scans could cost an entire frame on the Nordschleife. Widths
+-- lie in [0,100] m. Even a cap starting at zero can therefore affect at
+-- most ceil(100 / growth) subsequent samples before it expires.
+local function capSide(W,n,step,first,last,E,cap,run,hold)
+ for b=first,last do
+  local w=W[b]; local low=w
+  for d=1,run do local v=W[(b-1-d)%n+1]; if v<low then low=v end end
+  if w-low>K.sideStep then
+   local held=true
+   for d=1,hold-1 do if W[(b-1+d)%n+1]-low<=K.sideStep then held=false; break end end
+   if held then
+    cap=cap and math.min(cap,low) or low
+    if E then
+     for d=1,run-1 do local j=(b-1-d)%n+1; if E[j] and E[j]>cap then E[j]=cap end end
     end
    end
-   if cap then cap=cap+K.sideGrow*step; if cap>=w then cap=nil end end
-   if pass==2 then E[b]=cap and math.min(cap,w) or w end
   end
+  if cap then cap=cap+K.sideGrow*step; if cap>=w then cap=nil end end
+  if E then E[b]=cap and math.min(cap,w) or w end
  end
- return E
+ return cap
+end
+
+-- 2.2.0 (alerte sur la largeur de la ligne des IA, une fois le tour entier lu) : 'default' quand les deux côtés valent
+-- K.sideDefaultWidth m (1,5 m, fichier de ligne sans bords) sur au moins K.sideDefaultShare du tour ; 'wide' quand la
+-- médiane de bord à bord dépasse K.sideWideTotal m ; '' sinon. Les IA se décalent dans ces bords : défaut du circuit.
+function M.sideCheck(w)
+ local n=w.bins
+ if n<=1 then w.check=''; return w.check end
+ -- Médiane par paliers de 0,5 m (0 à 200 m) : une seule passe, sans tri de tout le tour.
+ local same,hist=0,{}
+ for k=0,400 do hist[k]=0 end
+ for b=1,n do
+  local l,r=w.L[b] or 0,w.R[b] or 0
+  if math.abs(l-K.sideDefaultWidth)<=K.sideDefaultTol and math.abs(r-K.sideDefaultWidth)<=K.sideDefaultTol then same=same+1 end
+  local k=math.max(0,math.min(400,math.floor((l+r)*2)))
+  hist[k]=hist[k]+1
+ end
+ local half,acc,median=(n+1)/2,0,0
+ for k=0,400 do acc=acc+hist[k]; if acc>=half then median=k/2; break end end
+ w.checkShare=same/n; w.checkTotal=median
+ w.check=w.checkShare>=K.sideDefaultShare and 'default' or w.checkTotal>K.sideWideTotal and 'wide' or ''
+ return w.check
 end
 -- Table remplie en fond (K.sideFillPerFrame points par image) ; bornes calculées une fois pleine. Point illisible :
 -- aucune borne (largeurs annoncées, comme avant).
 local function sideFill()
  if not K.sideCap or trackLength<=0 or not ac.getTrackAISplineSides then return end
- -- Circuit ou fonction de lecture changés : table refaite d'abord (bornes oubliées).
- if WIDTHS.length~=trackLength or WIDTHS.fn~=ac.getTrackAISplineSides then sidesAt(0) end
- if WIDTHS.eff or WIDTHS.bad then return end
- local n=WIDTHS.bins; if n<=1 then return end
- local b=WIDTHS.fill; local stop=math.min(n,b+K.sideFillPerFrame)
- while b<stop do b=b+1; if not widthPoint(b) then WIDTHS.bad=true; return end end
- WIDTHS.fill=b
- if b>=n then WIDTHS.EL=capSide(WIDTHS.L,n,WIDTHS.step); WIDTHS.ER=capSide(WIDTHS.R,n,WIDTHS.step); WIDTHS.eff=true end
+ local w=WIDTHS
+ if w.length~=trackLength or w.fn~=ac.getTrackAISplineSides then sidesAt(0) end
+ if w.eff then return end
+ if w.bad then
+  w.retry=w.retry-1
+  if w.retry>0 then return end
+  w.bad=false; w.ok[w.retryBin]=nil
+ end
+ local n,step=w.bins,w.step
+ if n<=1 then return end
+ local b=w.fill
+ if b==0 then
+  w.run=math.max(1,math.floor(K.sideStepRun/step+0.5))
+  w.hold=math.max(1,math.floor(K.sideStepHold/step+0.5))
+  w.head=math.min(n,math.max(2,w.hold))
+  local reach=K.sideGrow>0 and math.ceil(100/(K.sideGrow*step))+2 or n
+  w.tail=reach+w.run
+  if w.head+w.tail>=n then w.tail=0 end
+  w.done=0; w.EL=nil; w.ER=nil
+ end
+ local stop=math.min(n,b+K.sideFillPerFrame)
+ -- Read both sides of the seam first, then advance only as far as the
+ -- forward lookahead permits. Each native sample is still read just once.
+ while b<stop do
+  b=b+1
+  local k=b<=w.head and b or b<=w.head+w.tail and n-w.tail+(b-w.head) or b-w.tail
+  if not widthPoint(k) then
+   w.fill=b-1; w.bad=true; w.retry=120; w.retryBin=k
+   return
+  end
+ end
+ w.fill=b
+ if not w.EL then
+  if w.tail==0 and b<n or b<w.head+w.tail then return end
+  w.EL={}; w.ER={}
+  local first=w.tail==0 and 1 or n-w.tail+1+w.run
+  w.capL=capSide(w.L,n,step,first,n,nil,nil,w.run,w.hold)
+  w.capR=capSide(w.R,n,step,first,n,nil,nil,w.run,w.hold)
+ end
+ local last=b==n and n or b-w.tail-w.hold+1
+ if last>w.done then
+  w.capL=capSide(w.L,n,step,w.done+1,last,w.EL,w.capL,w.run,w.hold)
+  w.capR=capSide(w.R,n,step,w.done+1,last,w.ER,w.capR,w.run,w.hold)
+  w.done=last
+ end
+ w.eff=w.done==n
+ if w.eff then M.sideCheck(w) end
 end
 M.sideFill=sideFill
 -- Part du décalage écrit gardée d'un côté : largeur bornée sur largeur annoncée, ici et un peu devant (la plus petite).
@@ -345,6 +414,7 @@ local function readCar(a,index,dt,lane)
  a.player=player
  local control=raw.isAIControlled==true and not player and not raw.isRemote and raw.physicsAvailable~=false
  a.control=control
+ a.autopilot=raw.isAIControlled==true and not raw.isRemote and raw.physicsAvailable~=false
  local inPit=raw.isInPit==true
  a.pit=inPit or raw.isInPitlane==true
  a.inPitBox=inPit
@@ -352,7 +422,8 @@ local function readCar(a,index,dt,lane)
  -- essayée une seule fois par lancement : sur un CSP sans ce champ, elle n'envoie plus toutes les lectures des voitures par
  -- le chemin des champs absents.
  a.requestingPit=requestingPit(raw)
- a.servingNative=control and inPit and nativeService(raw) or false -- 2.0.6 (passe 35b)
+ if inPit then a.servingNative,a.changingTyres=nativeService(raw)
+ else a.servingNative=false; a.changingTyres=false end
  local laps=raw.lapCount
  local slowAge=a.slowAge
  local slow=player or not control or a.pit or slowAge==nil or slowAge>=SLOW.period or laps~=a.slowLaps
@@ -370,8 +441,9 @@ local function readCar(a,index,dt,lane)
  -- Pénalité native d'AC en cours (renseignée pour la voiture du joueur seulement) : reprise par le panneau.
  a.penaltyType=player and math.floor(U.number(raw.currentPenaltyType,0,16,0)) or 0
  a.penaltyParam=player and math.floor(U.number(raw.currentPenaltyParameter,-1,100000,0)) or 0
- -- Carburant des IA (litres ; -1 inconnu) et estimation d'AC par tour (0 tant qu'elle n'est pas disponible).
- if control then
+ -- Carburant (litres ; -1 inconnu) et estimation d'AC par tour (0 tant qu'elle n'est pas disponible). 2.2.0 (relecture du
+ -- 22 déc.) : du joueur aussi, pour la ligne de session de l'overlay (jamais affiché avant).
+ if control or player then
   if slow then a.fuel=U.number(raw.fuel,0,10000,-1); a.maxFuel=U.number(raw.maxFuel,0,10000,-1); a.fuelPerLap=U.number(raw.fuelPerLap,0,1000,0) end
  else a.fuel=-1; a.maxFuel=-1; a.fuelPerLap=0 end
  -- Dégâts lus seulement à l'emplacement ; un champ absent laisse la voiture valide, sans dégât connu.
@@ -399,7 +471,15 @@ local function readCar(a,index,dt,lane)
  a.lapNowValid=raw.isLapValid~=false; a.sector=U.finite(sector) and math.max(0,math.floor(sector)) or 0
  a.lapTimeMs=U.number(raw.lapTimeMs,0,1e9,0)
  -- Meilleur et dernier tour (Beta 1.25, overlay et récapitulatif de course), en secondes ; 0 : aucun.
- if slow then a.bestLap=U.number(raw.bestLapTimeMs,0,1e8,0)/1000; a.lastLap=U.number(raw.previousLapTimeMs,0,1e8,0)/1000 end
+ if slow then
+  a.bestLap=U.number(raw.bestLapTimeMs,0,1e8,0)/1000
+  a.lastLap=U.number(raw.previousLapTimeMs,0,1e8,0)/1000
+  if a.lastValidityLap~=a.lap or a.lastValidityId~=a.identity then
+   local ok,valid=pcall(lastValid,raw)
+   a.lastLapValid=not ok or valid~=false
+   a.lastValidityLap=a.lap; a.lastValidityId=a.identity
+  end
+ end
  -- Beta 1.52 : longueur et largeur (raw.aabbSize) lues avec les métadonnées (sizeRead, toutes les K.metaPeriod s),
  -- plus à chaque image.
  a.brake=U.number(raw.brake,0,1,0); a.gas=U.number(raw.gas,0,1,0)
@@ -412,6 +492,7 @@ local function readCar(a,index,dt,lane)
  a.stopped=0
  a.slip=0
  local velocity=raw.velocity
+ a.verticalSpeed=velocity and U.number(velocity.y,-100,100,nil) or nil
  if vector(velocity) and a.speed>1 then a.slip=math.abs(U.wrap(math.atan2(velocity.x,velocity.z)-yaw))*180/math.pi end
  a.finished=raw.isRaceFinished==true
  -- Position au classement de la course (CSP) ; 0 si inconnue.
@@ -525,6 +606,7 @@ M.wxRead=wxRead
 local function focusedCar(r) return r.focusedCar end
 local function simRead(s)
  local r=simGet()
+ -- Missing fields read as their defaults, as in 2.1.0 (older CSP builds; the read itself is protected in M.read).
  local okFocus,focus=pcall(focusedCar,r); s.focus=okFocus and math.floor(U.number(focus,-1,K.maxCars-1,-1))+1 or 0
  s.online=r.isOnlineRace==true or r.isAltOnlineRace==true
  -- Beta 1.57 (Ved, Overtake : « en ligne » hors connexion) : genre de la suspension, pour l'affichage et le journal
@@ -593,9 +675,13 @@ local function wheelWater(a,wheels) if wheelWaterOff or not pcall(wheelWaterRead
 local ersKnown=nil
 local function ersFields(raw) return raw.mgukDelivery,raw.mgukDeliveryCount end
 local function ersRead(a,raw)
- if ersKnown==false then a.mguk=-1; a.mgukCount=0; return end
+ if ersKnown==false then a.mguk=-1; a.mgukCount=0; a.attackProgram=nil; return end
  local ok,mode,count=pcall(ersFields,raw); ersKnown=ok
  a.mguk=ok and U.number(mode,-1,64,-1) or -1; a.mgukCount=ok and math.floor(U.number(count,0,64,0)) or 0
+ if a.mgukCount~=a.programCount or a.programCar~=a.id then
+  a.programCount=a.mgukCount; a.programCar=a.id
+  a.attackProgram=M.power.program(ac,a.index,a.mgukCount)
+ end
 end
 local function wearRead(a)
  local raw=carGet(a.index)
@@ -640,6 +726,7 @@ function M.maxWheelSlip(index)
  return diff,ratio
 end
 local function tyres(a)
+ a.raceDry=nil; a.raceChoices=nil
  a.tyreTread=nil -- 2.1.0 : refait avec les gommes de la voiture
  a.tyresID=a.identity or ''; a.tyresKnown=false; a.dryCompound=-1; a.wetCompound=-1; a.interCompound=-1; a.dryCompounds={}; a.dryList={}; a.tyreNames={}; a.tyreLongNames={}; a.dryPrimary={}; a.tyreClass={}; a.qualTyre={}
  if not ac.getTyresName then return end
@@ -670,6 +757,7 @@ local function tyres(a)
   else a.tyreClass[index]='non autorise' end
  end
  a.tyresKnown=any
+ if any then M.tyreRules.catalogue(a) end
  a.currentTyreIsDry=a.compoundIndex~=nil and a.dryCompounds[a.compoundIndex]==true
 end
 -- Beta 1.55 : lecture des gommes exposée aux tests (classes retenues).
@@ -706,6 +794,7 @@ local function metaCars(s,n)
     a.idName=single and base or name
    end
   end
+  if a.id~=oldID then s.roster=(s.roster or 0)%K.counterMax+1 end
   if a.id~=oldID or (a.rawName or a.name)~=oldRaw then a.identity=(a.id..'\0'..(a.idName or a.rawName or a.name)):gsub('.',hexByte) end
   if not pcall(sizeRead,a) then a.length=K.length; a.width=K.width; a.lengthKnown=false end
  -- Beta 1.64, lot 1 : essieux lus tant qu'ils sont inconnus pour cette voiture (nouvelle identité : relus).
@@ -716,7 +805,7 @@ local function metaCars(s,n)
   local skinOK,skin=pcall(ac.getCarSkinID,a.index)
   -- 2.1.0 (coéquipiers) : écurie déclarée par le skin (ui_skin.json, champ team), nil si illisible.
   local teamOK,team=pcall(ac.getDriverTeam,a.index); if teamOK and type(team)=='string' then a.team=team:sub(1,K.metadataLength) end
-  if a.valid and a.control and not pcall(wearRead,a) then a.wearKnown=false end
+  if a.valid and (a.control or a.player) and not pcall(wearRead,a) then a.wearKnown=false end
   if skinOK and type(skin)=='string' and (skin~=a.skin or not a.skinKnown) then a.skin=skin:sub(1,K.metadataLength); a.skinKnown=true; a.skinSafety=a.skin:lower():find(K.safetySkinPattern,1,true)~=nil end
  end
  s.metaNext=last+1
@@ -729,6 +818,15 @@ local function tick(i,at)
  if not at then return nil end
  local now=M.clock(); if not now then return nil end
  M.cost[i]=M.cost[i]+(now-at); return now
+end
+-- 2.2.0 (MaxFrames, 23 décembre, course en ligne à deux voitures : pole et victoire, « arrivé 2e sur 2, parti 23e, 21 places gagnées ») : en ligne, la
+-- place de CSP compte aussi les places vides du serveur. Place refaite parmi les voitures présentes, dans le même ordre. Hors ligne : place de CSP.
+local ranks={}
+function M.presentRanks(s)
+ for i=1,s.count do local a=s.cars[i]; ranks[i]=a.valid and a.position or 0 end
+ for i=1,s.count do
+  if ranks[i]>0 then local p=1; for j=1,s.count do if ranks[j]>0 and ranks[j]<ranks[i] then p=p+1 end end; s.cars[i].position=p end
+ end
 end
 function M.read(s,dt,now,light)
  local at=M.clock and M.clock() or nil
@@ -755,10 +853,10 @@ function M.read(s,dt,now,light)
  end
  -- Champs absents recopiés dans l'instantané (journal, diagnostic) seulement quand la liste change.
  if s.fieldsSerial~=safe.serial then s.fieldsSerial=safe.serial; s.missingSim=table.concat(safe.sim.list,', '); s.missingCar=table.concat(safe.car.list,', ') end
- if ok and safe.sim.on then for _,name in ipairs(essentialSim) do if safe.sim.missing[name] then ok=false; err='champ de CSP essentiel absent: '..name; break end end end
+ if safe.sim.on then for _,name in ipairs(essentialSim) do if safe.sim.missing[name] then ok=false; err='champ de CSP essentiel absent: '..name; break end end end
  -- Beta 1.57 : lecture impossible, toujours suspendue comme une session en ligne, mais nommée (texte de l'erreur sans
  -- chemin, raccourci).
- if not ok then s.online=true; s.onlineKind='read'; s.readError=M.cleanError(err); s.count=0; s.errors=math.min(K.counterMax,s.errors+1); return false end
+ if not ok then s.online=true; s.onlineKind='read'; s.readError=M.cleanError(err); s.count=0; s.player=0; s.lightPlayer=0; s.errors=math.min(K.counterMax,s.errors+1); return false end
  if not pcall(raceRead,s) then
   -- Beta 1.57 : même essai champ par champ si la session a pu être lue sans lui.
   local retried=false
@@ -773,6 +871,7 @@ function M.read(s,dt,now,light)
  s.player=0
  trackLength=s.length; blameWanted=s.blameWanted==true; sideWanted=M.sideWanted~=false
  if not light then sideFill() end
+ s.sideCheck=WIDTHS.eff and WIDTHS.check or ''; s.sideShare=WIDTHS.checkShare; s.sideTotal=WIDTHS.checkTotal
  if not light then for i=1,s.count do
   local a=s.cars[i]; local good,result=pcall(readCar,a,i-1,dt,s.laneWanted)
   -- Beta 1.57 : premier échec d'une voiture : champs des voitures essayés un par un, puis relecture par la vue.
@@ -783,11 +882,22 @@ function M.read(s,dt,now,light)
   if not good or not result then a.valid=false; a.control=false; if not (good and a.absent) then s.invalid=math.min(K.counterMax,s.invalid+1) end end
   if a.player and a.valid then s.player=i end
  end
+ if s.online then M.presentRanks(s) end
  -- L'indice zéro est réservé au joueur si un mode ne publie pas isUserControlled.
  s.playerFallback=s.player==0 and s.count>0
  if s.playerFallback then s.player=1; s.cars[1].player=true; s.cars[1].control=false end
  s.playerSlot=s.player; s.lightPlayer=0
+ -- 2.2.0 (décision du pilote du 22 décembre ; demandé par deux joueurs le 28 novembre) : voiture du joueur conduite par le
+ -- pilote automatique d'AC depuis K.chauffeurTime s : une IA comme les autres (allure, dépassements, deltas, voiture de
+ -- sécurité, jaunes, sanctions). s.player vaut alors 0 (aucun humain en piste) et s.view garde sa place, pour l'overlay et le
+ -- pont. Un humain reprend le volant : rendue à la même image. Arrivée franchie sous pilote automatique : elle reste une IA comme les
+ -- autres, tour de décélération compris (demande du pilote du 23 décembre : « il faut que le pilote automatique fasse la même chose »).
+ local me=s.player>0 and s.cars[s.player] or nil
+ if K.chauffeur and me and me.valid and me.autopilot and (not me.finished or (s.autoFor or 0)>=K.chauffeurTime) and not s.online and not s.replay then s.autoFor=(s.autoFor or 0)+(dt or 0) else s.autoFor=0 end
+ s.view=0
+ if s.autoFor>=K.chauffeurTime then me.player=false; me.control=true; s.view=s.player; s.player=0 end
  else
+  s.view=0
   -- Beta 1.52 : lecture légère (rien à piloter ni à rendre) : seule la voiture du joueur est relue (place trouvée à la
   -- dernière lecture complète), dans s.lightPlayer (s.player reste à 0 : le moteur et l'overlay, qui n'ont pas les
   -- autres voitures, font comme avant) ; les autres sont marquées invalides. Avant : la mise à jour se croyait en
@@ -837,6 +947,10 @@ function M.read(s,dt,now,light)
   -- Beta 1.61 : tracé du circuit et clé des fichiers par circuit (src/trackfile.lua) ; clé vide : rien n'est lu ni écrit.
   local layoutOK,layout=pcall(ac.getTrackLayout); s.layout=layoutOK and type(layout)=='string' and layout or ''
   s.trackKey=TrackFile.key(s.track,s.layout) or ''
+  if s.drsTrack~=s.track or s.drsLayout~=s.layout then
+   if s.drsTrack then WIDTHS.length=-1 end
+   s.drsTrack=s.track; s.drsLayout=s.layout; s.drsZones=M.power.zones(ac)
+  end
   -- Beta 1.39 : nom affiché du circuit (en-tête de la fenêtre) ; l'identifiant reste pour le diagnostic.
   local nameOK,name=pcall(ac.getTrackName); if nameOK and type(name)=='string' then s.trackName=name:sub(1,K.metadataLength) end
   s.metaNext=1
@@ -976,6 +1090,26 @@ function M.turnInfo(spline,length,ahead)
  end
  if turn==0 then return 0,nil,0,nil,bend end
  return turn,dist,total,start,bend
+end
+-- 2.2.0 : plus petit rayon (m) de la courbe devant, lu sur la ligne jusqu'à dist+100 m, cap mesuré sur trois segments de
+-- K.duelTurnStep m ; illisible ou presque droit (plus de 1500 m) : nil.
+function M.bendRadius(spline,length,dist)
+ if not turnVec then local ok,v=pcall(function() return vec3() end); if ok and v then turnVec=v end end
+ local probe=turnVec
+ if not probe or not length or length<=0 or not U.finite(spline) or not dist then return nil end
+ local n=math.floor((dist+100)/K.duelTurnStep)+2; local step=K.duelTurnStep
+ for k=0,n-1 do
+  if not pcall(ac.trackProgressToWorldCoordinateTo,(spline+k*step/length)%1,probe) or not U.finite(probe.x) or not U.finite(probe.z) then return nil end
+  turnPts[2*k+1]=probe.x; turnPts[2*k+2]=probe.z
+ end
+ local best=0
+ for k=4,n-1 do
+  local hx,hz=turnPts[2*k-5]-turnPts[2*k-7],turnPts[2*k-4]-turnPts[2*k-6]
+  local x,z=turnPts[2*k+1]-turnPts[2*k-1],turnPts[2*k+2]-turnPts[2*k]
+  best=math.max(best,math.abs(math.atan2(hx*z-hz*x,hx*x+hz*z)))
+ end
+ local r=best>0 and 3*step/best or math.huge
+ return r<=1500 and r or nil
 end
 -- 2.1.0 (Imola, 16 déc., décision du pilote) : chicane devant ? Cap (rad, par rapport au premier segment, signé comme
 -- turn) mesuré tous les K.duelTurnStep m jusqu'à dist+gap m ; retourne de combien il revient en sens inverse après son

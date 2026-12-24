@@ -20,6 +20,7 @@ local function grant(t,victim,passer) local m=t.retake[victim]; if not m then m=
 local function entitled(t,x,y) local m=t.retake[x]; return m~=nil and m[y]==true end
 function M.reset(t)
  t.count=0; t.disqualified=false; t.kind='slow'
+ t.cancelled=t.requestId -- 2.2.0 (relecture) : coupure décidée mais pas encore écrite : jamais écrite dans la séance suivante
  for _,map in pairs(t.ai) do clear(map) end
  t.lastAt=-math.huge; t.regime=false; t.whole=false; t.passedUnder=false; t.passMade=false; clear(t.ahead); clear(t.waiting); t.giveBack=0; t.dirty=true
  t.redBefore=false; t.redPending=false; t.stopPending=false; t.jumpPending=false; clear(t.retake)
@@ -32,6 +33,7 @@ end
 function M.newRace(t,out)
  local n=t.count
  t.count=0; t.lastAt=-math.huge; t.seconds=0; t.dirty=true
+ t.cancelled=t.requestId
  for i in pairs(t.ai.dq) do out[i]=true end
  clear(t.ai.count); clear(t.ai.dq); clear(t.ai.lastAt)
  return n
@@ -120,7 +122,9 @@ function M.update(t,frame,p,profile,inc,now,_,d)
  -- Fin d'un drapeau rouge : le joueur devait attendre la reprise dans la voie des stands (pas s'il a été annulé).
  local redEnded=t.redBefore and not inc.red and not inc.redCancelled; t.redBefore=inc.red
  t.giveBack=0; t.giveBackUntil=0
- if i==0 or frame.length<=0 then clear(t.waiting); t.passedUnder=false; return nil end
+ -- 2.2.0 (relecture de la nuit du 23 déc.) : aucun humain au volant (pilote automatique, voiture conduite par l'app) : tout est
+ -- oublié, régime et voitures devant compris ; avant, le joueur qui reprenait le volant sous VSC payait un dépassement fait au vert.
+ if i==0 or frame.length<=0 then clear(t.waiting); clear(t.ahead); t.regime=false; t.passMade=false; t.passedUnder=false; return nil end
  local a=frame.cars[i]
  if redEnded and a.valid and not a.pit and not a.finished and profile=='C' then t.redPending=true end
  -- Voie des stands : rien n'est jugé ; des places gagnées par un arrêt ne sont pas des dépassements.
@@ -228,6 +232,19 @@ end
 -- neutralisation ou d'un drapeau rouge (tout le peloton freine en même temps), un dépassement fait pendant la
 -- transition attend : oublié si la place est rendue (giveBack : voiture à laisser repasser), sanctionné à l'échéance
 -- sinon. Une zone jaune s'annonce, elle : dépassement sanctionné aussitôt. Renvoie les IA sanctionnées.
+-- 2.2.0 (Monza, 23 décembre à 17 h 24 : ta voiture autorisée à doubler Alias, en difficulté à 25 km/h, puis sanctionnée 8 s plus tard :
+-- il était reparti entre-temps ; deux autres IA le même tour) : dépassement permis par le pilotage sous jaune local : jamais sanctionné
+-- dans les K.yellowOkHold s qui suivent la permission.
+-- 2.2.0 (le pilote, même tour : « une fois que la voiture est repassée, il a attendu au moins trois secondes avant de reprendre les gaz ; dès que
+-- le nez de l'autre voiture est passé devant lui, il peut commencer à réaccélérer ») : pied levé d'une IA sanctionnée fini dès que la voiture
+-- doublée a le nez devant (K.aiLiftNose m), et au plus tard au bout de la durée réglée.
+local function givenBack(t,s,frame,i,a,now)
+ local j=s.passed[i]; local b=j and frame.cars[j]
+ if not b or not b.valid or now>=(s.slowUntil[i] or 0) or now<=(s.slowAt[i] or now) then return end
+ local r=P.relative(a,b,frame.length,t.rel)
+ if r.same and r.long>=(b.length-a.length)*-0.5+K.aiLiftNose and r.long<K.passWatch then s.slowUntil[i]=now end
+end
+local function allowed(s,j,now,whole) return s~=nil and not whole and s.yellowOkFor==j and s.yellowOkAt~=nil and now>=s.yellowOkAt and now-s.yellowOkAt<=K.yellowOkHold end
 function M.ai(t,frame,p,profile,inc,states,rows,now)
  if not p.aiPenalties or C.solo(profile) then clear(t.ai.giveBack); return nil end
  -- Correctif 1.63 (règlement du tour de formation) : aucune sanction d'IA ni place à rendre pendant le tour de formation.
@@ -251,7 +268,7 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
   local a=frame.cars[i]
   local ahead=s.ahead[i]; if not ahead then ahead={}; s.ahead[i]=ahead end
   local waiting=s.waiting[i]; if not waiting then waiting={}; s.waiting[i]=waiting end
-  s.giveBack[i]=0
+  s.giveBack[i]=0; givenBack(t,s,frame,i,a,now)
   if a.valid and a.control and not a.player and not a.pit and not a.safetyCar and not s.dq[i] then
    -- Régime de la voiture (zone jaune, reprise jusqu'à la ligne) ou de tout le peloton (neutralisation, drapeau rouge),
    -- même hors piste. Un dépassement en attente survit à la fin du régime (place rendue ou sanction à l'échéance).
@@ -297,7 +314,7 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
     -- Beta 1.50 : sous neutralisation, une voiture qui purge une sanction n'est pas dépassable (file).
     local spare=not (whole and not inc.red)
     for j in pairs(ahead) do if passable(frame.cars[j],inc.cars[j],p,now) or spare and serving(t,j,now,frame.player) then ahead[j]=nil end end
-    for j in pairs(waiting) do if passable(frame.cars[j],inc.cars[j],p,now) or spare and serving(t,j,now,frame.player) then waiting[j]=nil end end
+    for j in pairs(waiting) do if passable(frame.cars[j],inc.cars[j],p,now) or allowed(states[i],j,now,whole) or spare and serving(t,j,now,frame.player) then waiting[j]=nil end end
     local row=rows[i]
     for k=1,row.count do
      local r=row.neighbors[k]; local j=r.index; local b=frame.cars[j]
@@ -311,7 +328,7 @@ function M.ai(t,frame,p,profile,inc,states,rows,now)
      -- 2.1.0 (décision du pilote du 15 décembre, Red Bull Ring : IA devant la voiture de sécurité qui ne la repasse
      -- jamais, sanctionnée au bout de K.aiGiveBackMax s) : voiture de sécurité doublée : sa propre règle seulement
      -- (src/incidents.lua : place à rendre, laissée si elle reste retenue derrière, oubliée sur un accident).
-     if passable(b,inc.cars[j],p,now) or owed or not r.same or abs(r.long)>K.passWatch or j==(inc.safety or 0) then ahead[j]=nil
+     if passable(b,inc.cars[j],p,now) or owed or allowed(states[i],j,now,whole) or not r.same or abs(r.long)>K.passWatch or j==(inc.safety or 0) then ahead[j]=nil
      else
       local half=(a.length+b.length)*0.5
       -- Devant (de nouveau) : place rendue.

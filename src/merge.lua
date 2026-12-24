@@ -67,7 +67,7 @@ function M.update(t,frame,commands,now,dt,log,red,profile,canStop,push)
  local holds=(profile=='J' or push~=nil and (profile=='P' or profile=='Q')) and canStop==true
  for i=1,frame.count do
   local a=frame.cars[i]; local c=t.cars[i]; local cmd=commands[i]
-  if c.wasPit and not a.pit and a.valid and a.splineValid and not a.teleport and c.pitFor>=K.mergeLearnPit and a.kmh<=K.mergeLearnKmh and length>0 then
+  if (profile~='C' or frame.started) and c.wasPit and not a.pit and a.valid and a.splineValid and not a.teleport and c.pitFor>=K.mergeLearnPit and a.kmh<=K.mergeLearnKmh and length>0 then
    learn(t,a.spline,length,log,now)
   end
   if a.pit and not a.inPitBox then c.pitFor=c.pitFor+dt else c.pitFor=0 end

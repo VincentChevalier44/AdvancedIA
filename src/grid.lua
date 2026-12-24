@@ -219,9 +219,12 @@ local function toBack(g,t,frame,order,n,rank,bySince,now,log)
   if ri and pi>=1 and delayed then
    for m=1,n do local j=order[m]; local rj=rank[j]; local pj=frame.cars[j].position or 0; if rj and rj>ri and pj>=1 and pj<pi and (ci.abortMark or not frame.cars[j].player) then lost=true; break end end
   end
+  -- 2.2.0 (décision du pilote du 22 déc.) : voiture partie des stands au départ du tour de formation puis revenue dans la
+  -- file (aucun rang) : au fond ; avant, plus personne ne gardait sa place et les IA avançaient d'une case.
+  if bySince and not ri then lost=true end
   if lost then nb=nb+1; back[nb]=i else keep=keep+1; order[keep]=i end
  end
- for m=1,nb do local i=back[m]; order[keep+m]=i; U.log(log,now,'INFO',string.format('grille: %s part de l arriere de la grille (%s)',frame.cars[i].name,t.cars[i].abortMark and 'depart avorte' or 'place perdue pendant le tour de formation'),i) end
+ for m=1,nb do local i=back[m]; order[keep+m]=i; U.log(log,now,'INFO',string.format('grille: %s part de l arriere de la grille (%s)',frame.cars[i].name,t.cars[i]==nil and 'place inconnue' or t.cars[i].abortMark and 'depart avorte' or rank[i]==nil and 'partie des stands' or 'place perdue pendant le tour de formation'),i) end
  g.backN=nb
 end
 -- Relecture 1.64 (lot 2) : relance après un drapeau rouge : voitures renvoyées à l'arrière de la grille aussi à la fin de

@@ -7,7 +7,7 @@ local M={}
 -- 2.0.6 t (passe 17) : intertitres appliqués même section décochée (fenêtre : jamais voilés).
 M.liveOff={general={generalStart=true}}
 M.sections={
- general={{'generalPace',{'levelPct','aggressionPct','caution','brakeZonePct'}},
+ general={{'generalPace',{'levelPct','realisticPace','aggressionPct','caution','brakeZonePct'}},
   {'generalSpread',{'paceSpreadPct','aggrSpreadPct','cautSpreadPct'}},
   {'generalStart',{'pitExitSpread','spawnMode','spawnMinCars','spawnPitPct','spawnGapVariation','floodRangeKm'}}},
  human={{'humanReact',{'reactMin','reactMax','awMin','awMax'}},
@@ -18,14 +18,14 @@ M.sections={
  lateral={{'lateralSpeed',{'rampSpeed','rampAccel','lowPassTau'}},
   {'lateralLimits',{'maxSideOffset','cornerMin','cornerYawRef','lateralCooldown','emergencyReleaseFactor'}},
   {'lateralRear',{'rearAwareness'}},
-  {'lateralSignals',{'aiTurnSignals'}}},
+  {'lateralSignals',{'aiTurnSignals'}},{'lateralLines',{'altLines'}}},
  start={{'startStanding',{'startStyle','startDelay','startCautionMult','startAggrMult','startRelax','startLaneHold','firstLapCare'}},
   {'startProcedure',{'raceStart','startRealism'}}},
  yield={{'yieldOrdinary',{'yieldEnabled','yieldSide','yieldOffset','yieldDetectBehind','yieldBehindMargin','yieldHorizon','confirmTime'}},
   {'yieldHold',{'yieldHoldMin','yieldHoldAfterMin','yieldHoldAfterMax','yieldMaxHold'}},
   {'yieldSlow',{'yieldSlowdownPct','inviteSlowdownPct'}},
   {'yieldPressure',{'pressureEnabled','pressureGap','pressureTime'}},
-  {'yieldQuali',{'qualiTraffic','qualiCoolLaps','qualiRuns'}}},
+  {'yieldQuali',{'qualiTraffic','qualiCoolLaps','qualiRuns','qualiFormat'}}},
  blue={{'blueFlags',{'blueFlagEnabled','blueFlagRange','blueFlagSide','classNuance'}}},
  flash={{'flashPlayer',{'flashMode','flashRange','flashMinAdvantage','flashCloseAdvantage','flashRequestTTL'}},
   {'flashAI',{'flashObliviousPct','flashMaxReactors','hornEnabled','aiFlashEnabled'}}},

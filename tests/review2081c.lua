@@ -256,11 +256,16 @@ tests.LOCK_RADAR_AHEAD_FOLLOWER_CAP_2081=function()
 end
 -- Bornes : meneur à moins de K.radarAheadLead m de son point (écart de 25 m, point à 60 m de l'IA : 30 m) ; IA sous
 -- K.radarAheadKmh km/h : radar comme avant ; avec 55 m : déclenché.
+-- 2.2.0 (accord du pilote du 23 décembre 2026, « garder les feux stop ») : l'ancienne règle du radar jugée seule, réaction aux feux stop coupée ici
+-- (M.stopLights a son propre verrou, LOCK_BRAKE_LIGHTS_220W) ; mêmes assertions.
 tests.LOCK_RADAR_AHEAD_BOUNDS_2081=function()
+ local lights=K.stopEnabled; K.stopEnabled=false
+ local ok,err=pcall(function()
  local near=aheadBrake({gap=25,sa=50,gate=60}); local ok=aheadBrake({gap=25,sa=50,gate=85})
  assert(near==0 and ok>0,string.format('leader %d m from its point: nothing (%.2f); 55 m: early braking (%.2f)',30,near,ok))
  local slow,line=aheadBrake({aiKmh=140})
  assert(not (line and line:find('freinage tot devant',1,true)) and slow<=K.radarBrakeMax+0.001,string.format('AI under K.radarAheadKmh: as before (%.2f)',slow))
+ end); K.stopEnabled=lights; assert(ok,err)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------

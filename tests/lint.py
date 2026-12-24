@@ -27,7 +27,9 @@ class Checker:
         if path.name=='remote.lua': self.allowed|={'_G','ac','io','os'}
         if path.name=='AdvancedIA.lua': self.allowed|={'_G','HUMANAI','script'}
         # 2.0.8 : aspiration faite par l'app (structure partagée, lancement de la tâche physique, masse des voitures).
+        if path.name=='lines_worker.lua': self.allowed|={'io','worker'}  # 2.2.0 : fil séparé de CSP, fichiers des lignes alternatives
         if path.name=='towpush.lua': self.allowed|={'ac','physics'}
+        if path.name=='f1timing.lua': self.allowed|={'ac'}  # 2.2.0 : pistes DRS et programmes MGU-K lus par src/snapshot.lua seulement
         # 2.0.8 : tâche physique (fil de la physique de CSP).
         if path.name=='AdvancedIA_tow.lua': self.allowed|={'ac','physics','worker','script','vec3','__input'}
     def report(self,node,message):

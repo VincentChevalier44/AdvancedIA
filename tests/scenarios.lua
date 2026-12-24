@@ -148,7 +148,11 @@ tests.Q03=function() local e,f=setup('Q'); F.rear(e,f,25,30); f.cars[2].lap=0; F
 tests.R01=function()
  -- Pas de manœuvre pendant l'attente du départ (1 s par défaut depuis la Beta 1.27), prudence et agressivité de départ ensuite.
  local e,f=setup('C',21); e.startedAt=e.time; F.tick(e,f,e.run.startDelay*0.8); for i=2,21 do assert(e.states[i].state=='IDLE'); assert(math.abs(e.commands[i].offset)<1e-9) end
+ -- 2.2.0 : règle « à fond » du 23 décembre (décision du pilote) jugée par LOCK_RACE_FLAT_OUT_220V, coupée ici ; contrôles inchangés.
+ local K=require('src/config').K; local flat=K.flatEnabled; K.flatEnabled=false
+ local ok,err=pcall(function()
  F.tick(e,f,e.run.startDelay+3); assert(e.commands[2].caution>e.p.caution); assert(e.commands[2].aggression<e.p.aggressionPct/100*0.95)
+ end); K.flatEnabled=flat; assert(ok,err)
 end
 tests.R02=function()
  local e,f=setup('C'); F.rear(e,f,25,30); F.tick(e,f,5); notYielding(e)

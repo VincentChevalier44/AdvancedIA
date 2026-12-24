@@ -201,12 +201,16 @@ local function start(care,gap,sa,point,vmax,lat)
 end
 local function same(a,b) return a[1].cau==b[1].cau and a[2].cau==b[2].cau and a[1].thr==b[1].thr and a[2].thr==b[2].thr and a[1].brk==b[1].brk and a[2].brk==b[2].brk end
 tests.LOCK_FOLLOW_STRAIGHT_FREE_206=function()
+ local flat=K.flatEnabled; K.flatEnabled=false -- 2.2.0 : règle « à fond » du 23 décembre jugée par LOCK_RACE_FLAT_OUT_220V ; ce verrou juge K.followStraightFree seul
  -- 2.0.8-test2h25 (décision du pilote du 7 décembre : premier virage attentif imposé aussi au départ arrêté, réglage décoché ; adapté avec son accord) :
  -- ce verrou juge le suivi en ligne droite après le départ : scènes sans le premier virage attentif imposé ; contrôles inchangés.
  local t1=K.startT1Care; K.startT1Care=false
  -- 2.0.9 (décision du pilote du 10 décembre, K.raceNoLift : côté libre, aucune prudence de suivi) : ce verrou juge la
  -- règle des lignes droites seule ; K.raceNoLift coupé dans ce test (comme LOCK_FIRSTLAP_LEARNS_WITHOUT_CARE_206).
  local noLift=K.raceNoLift; K.raceNoLift=false
+ -- 2.2.0 (décision du pilote du 22 décembre, questionnaire « Oui, l'isoler ») : K.followOpenFree (aucune prudence en ligne droite
+ -- dégagée) coupé dans ce test, qui juge K.followStraightFree seul ; contrôles inchangés. Voir LOCK_OPEN_STRAIGHT_KEEPS_CAUTION_220T.
+ local openFree=K.followOpenFree; K.followOpenFree=false
  local okAll,errAll=pcall(function()
  local was=K.followStraightFree
  local function with(on,...) K.followStraightFree=on; local ok,r=pcall(start,...); K.followStraightFree=was; assert(ok,r); return r end
@@ -239,6 +243,44 @@ tests.LOCK_FOLLOW_STRAIGHT_FREE_206=function()
   assert(same(with(true,true,c[1],c[2],600,250,c[3]),with(false,true,c[1],c[2],600,250,c[3])),'careful first lap: unchanged ('..c[1]..' m, '..c[2]..' km/h, '..c[3]..' m aside)')
  end
  end)
- K.startT1Care=t1; K.raceNoLift=noLift; assert(okAll,errAll)
+ K.startT1Care=t1; K.raceNoLift=noLift; K.followOpenFree=openFree; K.flatEnabled=flat; assert(okAll,errAll)
+end
+-- Décision du pilote du 22 décembre 2026 (questionnaire) : la règle qui ne lève plus le pied en ligne droite dégagée
+-- (K.followOpenFree) garde la prudence dès que le danger est réel : mêmes valeurs que sans elle.
+tests.LOCK_OPEN_STRAIGHT_KEEPS_CAUTION_220T=function()
+ local t1,noLift,openFree,straight=K.startT1Care,K.raceNoLift,K.followOpenFree,K.followStraightFree; K.startT1Care=false; K.raceNoLift=false; K.followStraightFree=false
+ local flat=K.flatEnabled; K.flatEnabled=false -- 2.2.0 : règle « à fond » du 23 décembre jugée par LOCK_RACE_FLAT_OUT_220V, coupée ici ; contrôles inchangés
+ local ok,err=pcall(function()
+  local function both(...) K.followOpenFree=false; local off=start(false,...); K.followOpenFree=true; return start(false,...),off end
+  local on,off=both(12,0,600,250,2); assert(on[2].cau<=1.0 and off[2].cau>1.0,'clear straight: no follow caution ('..string.format('%.2f / %.2f',on[2].cau,off[2].cau)..')')
+  for _,s in ipairs({{'closing 15 km/h',12,15,600},{'unknown braking point',12,0,nil},{'braking point 100 m ahead',12,0,100}}) do
+   on,off=both(s[2],s[3],s[4],250,2); assert(on[2].cau>1.0 and on[2].cau==off[2].cau,s[1]..': follow caution kept ('..string.format('%.2f / %.2f',on[2].cau,off[2].cau)..')')
+  end
+  on,off=both(6,10,600); assert(on[2].brk>0 and on[2].brk==off[2].brk,'6 m closing at 10 km/h: radar brake kept ('..string.format('%.2f / %.2f',on[2].brk,off[2].brk)..')')
+ end)
+ K.startT1Care=t1; K.raceNoLift=noLift; K.followOpenFree=openFree; K.followStraightFree=straight; K.flatEnabled=flat; assert(ok,err)
+end
+-- Relecture de la nuit du 23 décembre : la règle des lignes droites dégagées (K.followOpenFree) ne retire que la prudence de suivi :
+-- sortie des stands, deuxième voiture au frein, calme après un contact et joueur devant gardent la leur, à l'identique.
+tests.LOCK_OPEN_STRAIGHT_KEEPS_OTHER_CAUTIONS_220T=function()
+ local FirstLap=require('src/firstlap'); local np,open=FirstLap.nextPoint,K.followOpenFree
+ local flat=K.flatEnabled; K.flatEnabled=false -- 2.2.0 : LOCK_RACE_FLAT_OUT_220V a sa propre scène
+ local function run(on,step)
+  K.followOpenFree=on; FirstLap.nextPoint=function() return 900 end
+  local e,f=F.scene('C',4); f.started=true; f.leaderLaps=5; for k=1,4 do f.cars[k].lap=5 end; F.tick(e,f,2); local z,most=20000,0
+  for k=1,40 do z=z+130/36; F.place(f,1,z-900,130,0); F.place(f,2,z,130,0); F.place(f,3,z+18,130,0); F.place(f,4,z+3000,130,0); step(e,f,z,k); for j=1,4 do f.cars[j].gas=0.7 end; F.tick(e,f,0.1); if k>15 then most=math.max(most,e.commands[2].caution) end end
+  return most
+ end
+ local ok,err=pcall(function()
+  local plain,free=run(false,function() end),run(true,function() end); assert(free<plain,'scene: the rule acts when nothing else does ('..free..' / '..plain..')')
+  for name,step in pairs({
+   ['pit exit']=function(e) e.states[2].pitGuardUntil=e.time+3 end,
+   ['calm after a contact']=function(e) if e.states[2].state~='CALM' then e.states[2].state='CALM'; e.states[2].calmUntil=e.time+9; e.states[2].since=e.time end end,
+   ['second car ahead braking']=function(e,f,z) e.p.rearAwareness=true; e.run.rearAwareness=true; F.place(f,4,z+40,100,0); f.cars[4].brake=0.8 end,
+   ['behind the player']=function(_,f,z) F.place(f,3,z+4000,130,0); F.place(f,1,z+10.4,130,0) end}) do
+   local off,on=run(false,step),run(true,step); assert(math.abs(on-off)<1e-6,name..': same caution, '..on..' / '..off)
+  end
+ end)
+ FirstLap.nextPoint=np; K.followOpenFree=open; K.flatEnabled=flat; assert(ok,err)
 end
 return tests

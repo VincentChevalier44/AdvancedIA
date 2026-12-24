@@ -80,6 +80,7 @@ function M.arm(e,frame,now,kind,force)
   s.flRun=0; s.flLast=nil; s.flPrevD=nil; s.flPrevP=nil; s.flReached=false; s.flReachRun=0; s.flReachP=nil; s.flReachBrake=false; s.flT1Off=0
   if a.valid and a.control and not a.player and not a.safetyCar and not a.pit and not a.finished then
    s.flOn=true; s.flW=1; s.flLap=a.lap or 0; s.flAge=0; s.flSpread=0; fl.armed=fl.armed+1
+   s.flGreenDelay=0
   end
  end
  if fl.armed==0 then fl.on=false; return false end
@@ -217,13 +218,20 @@ local function pending(e,fl,s,a,braking,length,now,i)
   end
  end
 end
+
+-- With long grids, the tail can reach the line more than ten seconds
+-- after green. A crossing counted by AC before this car's first racing
+-- lap must not switch off the first-corner protection or its learning.
+local function gridCrossing(a,age)
+ return age<K.firstLapLineGrace or a.lapValid and a.raceOffset~=nil and a.lap<=a.raceOffset
+end
 -- 2.0.6 (passe 32) : fin de la fenêtre d'apprentissage seul de l'IA i : stands, ligne (passage dans les
 -- K.firstLapLineGrace premières secondes ignoré), délai, peloton étiré, comme le mode attentif non imposé.
 local function learnEnd(fl,s,a,row,dt,i)
  s.flQAge=s.flQAge+dt
  local done=false
  if not a.valid or a.pit then done=true
- elseif (a.lap or 0)>s.flQLap then if s.flQAge<K.firstLapLineGrace then s.flQLap=a.lap else done=true end
+ elseif (a.lap or 0)>s.flQLap then if gridCrossing(a,s.flQAge) then s.flQLap=a.lap else done=true end
  elseif s.flQAge>=K.firstLapMax then done=true
  else
   local spread=true; local near=K.firstLapSpread*max(a.speed,K.firstLapSpeedMin)
@@ -249,10 +257,13 @@ function M.update(e,frame,now,dt)
    s.flAge=s.flAge+dt
    if not a.valid or a.pit then stop(e,fl,s,a,'stands',frame.length,now,i)
    elseif (a.lap or 0)>s.flLap then
-    if s.flAge<K.firstLapLineGrace then s.flLap=a.lap else stop(e,fl,s,a,'ligne',frame.length,now,i) end
+     if gridCrossing(a,s.flAge) then
+      s.flLap=a.lap
+      s.flGreenDelay=math.min(K.rollT1Max,math.max(0,s.flAge-K.firstLapLineGrace))
+     else stop(e,fl,s,a,'ligne',frame.length,now,i) end
    elseif s.flAge>=K.firstLapMax then stop(e,fl,s,a,'delai',frame.length,now,i)
    elseif fl.forced and s.flT1 then stop(e,fl,s,a,'virage',frame.length,now,i)
-   elseif fl.forced and s.flAge>=K.rollT1Max then stop(e,fl,s,a,'delai',frame.length,now,i)
+   elseif fl.forced and s.flAge>=K.rollT1Max+(s.flGreenDelay or 0) then stop(e,fl,s,a,'delai',frame.length,now,i)
    else
     local row=rows[i]; local spread=true
     for j=1,row.count do local r=row.neighbors[j]; if r.gap<K.firstLapSpread*max(a.speed,K.firstLapSpeedMin) then spread=false; break end end

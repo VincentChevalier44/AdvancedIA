@@ -2,11 +2,15 @@
 
 # AdvancedIA
 
+> ⚠️ **Before reporting a bug, please read this.** Most of the problems reported to me don't come from AdvancedIA, but from the track or the cars being used. Many tracks and cars (mods, and sometimes even official content) have hidden flaws: a wrong AI line, track sides that are too narrow or too wide, broken pit boxes, unusual car physics. You don't notice any of this when you drive alone, but it shows as soon as AI cars are on track: AI going off, crashing, spinning, getting stuck or behaving strangely.
+>
+> So first: 1. run the same race with the app switched off (its main switch): if it happens too, the cause is the track, the cars or CSP; 2. try a Kunos track with Kunos cars; 3. if it only happens with the app on, send me `Documents\Assetto Corsa\logs\AdvancedIA.log`, copied right after the race, with your CSP version, the track and the cars. Thanks! ✌️
+
 **Human-like AI drivers for Assetto Corsa, powered by Custom Shaders Patch.**
 
 AdvancedIA is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). Its HumanAI engine sits on top of the game's own AI and makes the AI cars drive more like people. On a track day they move aside for faster cars and spread out around the lap. In a race they respect blue flags, overtake and defend with intent, and flash their headlights at slower cars. They make the odd mistake, slow down for yellow flags, and follow Full Course Yellows, Virtual Safety Cars, a Safety Car and red flags. They make their mandatory pit stops, refuel and repair, and fit wet tyres when it rains. The app enforces the racing rules for you as well (delta time, penalties, DRS rules), and its in-game overlay tells you what is happening. It works in **offline sessions only**.
 
-- **Current version:** Beta 2.1.0. See [CHANGELOG.md](CHANGELOG.md).
+- **Current version:** Beta 2.2.0. See [CHANGELOG.md](CHANGELOG.md).
 - **Interactive guide:** chapter-by-chapter videos and the full manual: https://vincentchevalier44.github.io/AdvancedIA/
 - **Interface:** English by default, French available (**FR** | **EN** buttons in the settings window).
 - **Author:** VincentChevalier44. MIT License.
@@ -132,7 +136,7 @@ The repository download also contains the test bench and the technical documents
    - **Hidden with AC's apps (Beta 2.0.4):** when you hide AC's apps (Ctrl+H), the overlay hides with them and comes
      back with them; the app keeps running.
    - Move it, resize it or choose its content in **SETTINGS › ADVANCED › In-game overlay**.
-   - While the app is active, it hides Assetto Corsa's own flags and its top message banner (CSP options **Hide race flags** and **Hide system messages**). They stay ticked, also with the game closed, so Content Manager shows them ticked; your values come back when you switch the app or the option off (see [CSP display options](#csp-display-options)). CSP may only apply them at the next game launch; **HOME › TO CHECK** says so.
+   - While the app is active, it hides Assetto Corsa's own flags and its top message banner (CSP options **Hide race flags** and **Hide system messages**). Your values come back each time the game closes, and at once when you switch the app or the option off (see [CSP display options](#csp-display-options)). Hiding them needs a CSP that reads this file again during the session; **HOME › TO CHECK** says so if yours does not.
 7. **Track days on long circuits (7 km and more) with many AI.**
    - CSP's *AI flood* spawns the AI around you. The app switches it off for you, but CSP only reads that setting when the game starts.
    - So the first such session is still CSP's, and the full-track distribution applies from the **next launch**. The overlay announces it (**AI flood (CSP)**).
@@ -194,12 +198,9 @@ Rolling back keeps your settings: a version reads the settings written by a newe
 
 ### Uninstalling
 
-1. **If you used track days with an AI distribution other than Native,** restore CSP's AI flood first.
-   - The app disables AI flood in your CSP user settings. Deleting the app does not turn it back on.
-   - The simplest way: tick the **General** section, set **AI distribution at session start** to **Native**, run a Track day session with AI, then restart the game. The app writes back the original values it saved before its first change.
-   - Or edit the `[AI_FLOOD]` section of `Documents/Assetto Corsa/cfg/extension/new_behaviour.ini` by hand.
-2. **If you kept the two CSP display options on** (Overlay section), untick them (or switch the app off with the on/off switch in the header) while the game runs: the app writes your original `gui.ini` values back at once. Closing the game does not give them back: after uninstalling, they stay ticked; untick them in Content Manager › **Custom Shaders Patch › GUI** if you want AC's own flags and messages back. Otherwise `Documents/Assetto Corsa/cfg/extension/state/ACAdvancedIA-cspgui.ini` holds them (the original file follows the `original` line).
-3. Close Assetto Corsa and delete the folder `assettocorsa/apps/lua/AdvancedIA`. Keep a copy of your own `tracks/*.lua` zone files first if you want them later.
+1. With the game running and the app loaded, click **Give everything back to AC** in the settings (under **Restore game display**). The app switches itself off and gives back everything it changed in AC and CSP: the CSP display options (`gui.ini`), CSP's AI flood (`new_behaviour.ini`, used again from the next launch) and every AI command. Switching the app off with the **APP** switch in the header does the same.
+2. Close Assetto Corsa, then delete the folder `assettocorsa/apps/lua/AdvancedIA`. Keep a copy of your own `tracks/*.lua` zone files first if you want them later.
+3. If the game crashed while the app was on, launch the game once before deleting the folder: the app gives back what it had changed as soon as it starts. Then do step 1.
 4. Optionally, delete what the app left in your Documents folder:
    - its settings and custom presets: `Documents/Assetto Corsa/cfg/extension/state/lua/app/AdvancedIA.ini`;
    - its session logs: `Documents/Assetto Corsa/logs/AdvancedIA.log`, `AdvancedIA.1.log` to `AdvancedIA.3.log` and, if present, `AdvancedIA.next.log`.
@@ -221,10 +222,10 @@ No track, car or `surfaces.ini` file is ever changed, so there is nothing else t
 | One section | **RESET SECTION** at the top of the section | Display preferences, class patterns, values set by the rule set |
 | A whole profile | **HOME › RESTORE DEFAULTS: <profile>** | Ticked sections, chosen championship rules, your preferences (panel, messages, HUD flag, DRS and delta beeps, volume) and class patterns |
 | Racing rules of Practice, Qualifying and Race | **RACING RULES › Reset · …** (the button names the rule set, for example **Reset · Base rules**) | The highlighted rule set is re-applied (or the closest one if you edited it). Your DRS beep and panel, volume, pit window message and Safety Car model are kept |
-| Overlay | **SETTINGS › ADVANCED › In-game overlay › RESET SECTION**; **PUT BACK ON SCREEN** recentres it at 1.00x | Everything else |
+| Overlay | **SETTINGS › ADVANCED › In-game overlay › RESET SECTION**; **PUT BACK ON SCREEN** recentres it at its default size (0.85x) | Everything else |
 | Global options | **SETTINGS › ADVANCED › Global options › RESET SECTION** | The measured lateral direction, personality seed, language and Safety Car |
 | AI personalities | **New draw** (Global options) | Draws a new seed |
-| **Everything** (factory reset) | Close the game, delete `Documents/Assetto Corsa/cfg/extension/state/lua/app/AdvancedIA.ini`. If the app has switched CSP's AI flood off, restore it first (see [Uninstalling](#uninstalling)): the backup of your original AI flood values is kept in this file. Untick the two CSP display options first too (Overlay section): the app then gives back your `gui.ini` values | Nothing: the next start behaves like a first installation, and custom presets are deleted too |
+| **Everything** (factory reset) | Click **Give everything back to AC** first (see [Uninstalling](#uninstalling)): the backup of your original AI flood values is kept in the settings file. Then close the game and delete `Documents/Assetto Corsa/cfg/extension/state/lua/app/AdvancedIA.ini` | Nothing: the next start behaves like a first installation, and custom presets are deleted too |
 
 ## Features
 
@@ -286,8 +287,8 @@ Built-in presets (**HOME › BUILT-IN PRESETS**).
 | **Nordschleife Touristenfahrten** | Track day on the Nordschleife | Yielding, Spacing | keep right, pass left (the right is still allowed when the left is taken), progressive warm-up lap; Beta 1.62: finer inputs, dynamic personalities, wear-based pace, rear awareness and live weather on |
 | **Track day** | Track day on any other track | Yielding, Spacing | yield side **Keep line** (the slower car keeps its line and lifts, the faster one moves aside; Beta 1.62), overtaking side **Automatic** (no keep-right rule), fewer headlight flashes (range 150 m, 15 km/h advantage), progressive warm-up lap; Beta 1.62: finer inputs, dynamic personalities, wear-based pace, rear awareness and live weather on |
 | **Free practice** | Practice | Yielding, Sanctions | level 97%, aggression 40%, level spread 6%, lapses in focus on, chained overtakes; Beta 1.62: finer inputs, dynamic personalities, wear-based pace, rear awareness and live weather on, plus pit stop for damage and real practice runs |
-| **Flying-lap qualifying** | Qualifying | Yielding, Sanctions | Beta 1.62: finer inputs, dynamic personalities (frozen during a flying lap), wear-based pace, rear awareness, live weather, pit stop for damage and real qualifying runs (out-lap, flying lap, in-lap) on |
-| **Realistic race** | Race | Blue flags, Start, AI strategy, Sanctions | overtaking side **Automatic**; Beta 1.62: passing aid, rear awareness, AI sanctions, realistic starts, dynamic personalities, finer inputs, wear-based pace, smart strategy, live weather, pit stop for damage and varied starting strategies on (standing start kept, your own contact penalties never imposed) |
+| **Flying-lap qualifying** | Qualifying | Yielding, Sanctions | Beta 1.62: finer inputs, dynamic personalities (frozen during a flying lap), wear-based pace, rear awareness, live weather, pit stop for damage and real qualifying runs (out-lap, flying lap, in-lap) on; Beta 2.2.0: official format of the rule set chosen (Q1/Q2/Q3, Hyperpole…) on |
+| **Realistic race** | Race | Blue flags, Start, AI strategy, Sanctions | overtaking side **Automatic**; Beta 1.62: passing aid, rear awareness, AI sanctions, realistic starts, dynamic personalities, finer inputs, wear-based pace, smart strategy, live weather, pit stop for damage and varied starting strategies on; Beta 2.2.0: alternative lines on (standing start kept, your own contact penalties never imposed) |
 | **Multi-class endurance** | Race (or Track day if that is the profile shown) | the Race or Track day base | Endurance layer, multi-class, lapses in focus, nuanced lapped cars and classes (Beta 1.62). Applied to the Race profile, it also sets the **Endurance** rules for Practice, Qualifying and Race; on a Track day it uses the **Track day** base (the Nordschleife base only on the Nordschleife) |
 
 - Left unticked because they would do nothing: **Start** outside the race, **Spacing** outside the Track day, standard **Yielding** in the race, and **Global options**. In the race, the yielding offset, hold and confirmation values still serve blue flags, faster classes and overtakes, at their defaults.
@@ -318,6 +319,7 @@ Section **General** (sidebar **DRIVING**).
     103% in every corner).
   - CSP's `physics.setAILevel` accepts a level from 0 to 2 (only the `aiLevel` value it reads back is documented from 0 to 1). In **Automatic** mode (the default) the app therefore writes the native level up to 110% straight away (the 2% lift is included before that cap, so settings from 108% give 110%).
   - It also writes a trial value of 1.05 once and reads it back a moment later; the original value is restored after the check. The result is written to the session log (`niveau au-dessus de 100 %: sonde 1.05 relue …`) and shown under **DIAGNOSTICS › CSP capabilities**. A read-back capped at 1.00 is information only: the native level stays in use (writing 1.05 to a CSP that caps it gives the same result as a cap).
+  - **From 100 to 110 %** (Beta 2.2.0): the closer to 110 %, the fewer mistakes, lapses and line variations added by the app, the harder the attacks (caution at most 0.8, full aggressiveness at 110 %), and up to 15 % more grip: the AI uses a small part of it to go faster in the corners and keeps the rest as a margin. In fast corners it aims a little lower (up to 4 %). Behind another car it brakes no later than that car, and after a crash or a hard hit it drives with more margin until its next pit stop. At 110 % the app adds no mistake; contacts and slides still happen, and a whole field at 110 % has more of them than at 100 %. It applies to the level of the whole field and to a driver set by hand in the drivers table. With **Realistic pace**, no grip is added.
   - With the **grip bonus** allowed, the AI also get extra grip on top of the native level (Beta 2.0.6; before, the bonus did nothing while the native level was in use): `1.2 × (1 + 0.004 × points above 100)` of the level actually written, so 1.248 at 110% and nothing extra at 100% or below (a warm-up lap, for example). With the rain grip assist the two multiply. Only when the read-back proves a cap does Automatic use the grip bonus in place of the native level. Switching it off restores the base exactly.
   - **Native if confirmed** uses the native level only after a 1.05 read-back, and caps at 100% otherwise; **Cap at 100%** always caps.
   - With a level of 95% and a spread of 8%, the AI range from about 89% to 105% (the setting lifted by 2%, plus the slow pace variation of 2%), so only some of them go above 100%, by a few points.
@@ -495,6 +497,13 @@ Section **Overtaking** (sidebar **TRAFFIC**).
   - Beta 2.0.9: the overtaking AI goes fully beside the car it passes, up to 1 m from the edge of the track (side counted 6 m at most, never on the kerb), and never past the pit lane limit.
 - **No lifting for an opponent when a side is free** (Beta 2.0.9, race, outside yellow flags, neutralisations and red flags): an AI catching a slower car keeps its foot down and moves out while a side is free up to the edge, with no following caution. Only when both sides are taken does it keep its distance, and its radar then lifts at 1.5 s from contact (2.5 s before). Under braking, and in the 2 s before a braking point, it keeps its usual distance behind the car ahead. Dirty air in corners is unchanged.
   - With the section off, the AI only overtake their native way.
+- **Always looking for a way past** (Beta 2.2.0, race, against other AI; outside yellow flags, neutralisations and red flags).
+  - **Flat out until the braking point**: once the first corner is behind them, the AI keep their foot down until their own braking when nobody is straight ahead, and until 1 s before the braking point behind a car in line (2 s before the first corner). They ease off when a queue has already slowed down ahead, and brake at once when the car right in front does.
+  - **Beside the queue**: in any corner, an AI held behind a slower car moves into the free lane next to it, as long as there is room on the track (log `virage: … sort de la file derriere …`).
+  - **The whole road**: the free places are looked for across the full width of the road (up to 14 m), so the pack can run three or more cars wide where there is room.
+  - **The inside**: approaching a corner, an AI in a queue takes the inside when it is free, otherwise any other free place across the track (log `virage: … prend l interieur derriere …`).
+  - The room is measured from the real position of the cars. If the lane closes, the AI goes back on its line.
+  - **An attack in the tow** goes for the inside before the corner, up to 4.5 s before braking, instead of waiting behind.
 - **Overtaking side.**
   - **Opposite to yield side** (consistent on a track day), **Automatic**, **Left** or **Right**. The free side always has priority.
   - **Automatic** works out the side, in the race, from the position of the car ahead and the next corner; elsewhere it is the side opposite to yielding. **Realistic race** sets **Automatic**.
@@ -516,7 +525,8 @@ Section **Overtaking** (sidebar **TRAFFIC**).
 - **Attack push** (race, between AI; Beta 1.63): an AI attacking a car less than about 1 s ahead pushes on the straight and under braking (level +3 %, normal caution) for at most 10 s per attempt, 20 s while it is still in the tow (within 12 m) or alongside; never on the careful first lap, under a flag or against you. Since Beta 2.0.8, under braking (its own or its target's) the normal caution applies only once it is out of its target's line: right behind, it brakes like any follower.
 - **No hesitation** (race, Beta 1.63): a car less than about 1 s ahead with room on a side is attacked after 0.2 s, also at a corner exit; an attempt at equal speed carries on, it is dropped only if the gap really grows.
 - **Slipstream**: on a fast straight (over 150 km/h) behind a car, the AI lowers its caution after 1 s to use the tow.
-  - **Slipstream push** (race, between AI; Beta 2.0.8): the game's slipstream help does not act on AI cars, so the app gives an AI in the tow of another AI a small forward push: up to 0.7 m/s², full within 20 m, none beyond 35 m, kept for 3 s after it pulls out. It stops 250 m before the next known braking point, under braking, in corners, under a flag, and closer than 5 m right behind the car ahead. Never on the first lap, behind you or behind the Safety Car.
+  - **Slipstream push** (race, between AI; Beta 2.0.8): the game's slipstream help does not act on AI cars, so the app gives an AI in the tow of another AI a small forward push: up to 0.7 m/s², full within 20 m, none beyond 35 m, kept for 3 s after it pulls out. It works from 130 km/h (200 km/h on a wet track) and stops 2.6 s before the next known braking point (between 120 and 250 m), under braking, in corners, under a flag, and closer than 5 m right behind the car ahead. On the first lap, only once the first corner is behind the car. Never behind you or behind the Safety Car.
+  - **No needless lift** (race): an AI does not keep extra distance behind another car when neither of them brakes, no contact is close and the next braking point is at least 2.5 s away. Every other caution stays whole: braking, flags, wet track, pit exit, after a contact, behind you.
   - **Slipstream seeking** (race, practice and qualifying, not track day): on a long straight, behind a car sitting at least 1 m off its lane within about 2 s, the AI moves in behind it, stays in the tow and pulls out late enough to get alongside before the next known braking point, then goes back to its line before the corner. Never towards an occupied side, under a flag, at the start, during the careful first lap, while yielding or braking; in qualifying only on a flying lap, never with a flying car just behind.
 - **Defending** (race only).
   - Against a close attacker (within **Defending distance (m)**, 12 m), an AI may cover its line once per attacker and per lap. The probability is tied to its confidence.
@@ -566,6 +576,7 @@ Section **Lines** (sidebar **DRIVING**).
   - A result that agrees with -1 / -1 confirms it at once (`sens lateral provisoire confirme par la mesure: -1 / -1`). A result that disagrees is kept only after three identical results in a row; until then -1 / -1 stays in use (`sens lateral: mesure contraire a la convention d AC (…), n sur 3, non retenue`).
   - **Repair on update.** A stored direction other than -1 / -1 is put back to -1 / -1, provisional, at the first launch after the update (`sens lateral repare: -1 / -1 (enregistre …)`). A direction lost on an older installation is put back to -1 / -1 as well (`sens lateral retabli`).
   - **RERUN** (DIAGNOSTICS › Sign calibration) starts again from -1 / -1 provisional; lateral moves keep being written meanwhile.
+- **Alternative lines** (Beta 2.2.0; on in the **Realistic race** preset and in **Multi-class endurance** in a race). For each track the app works out an inside line and an outside line, and lines for rain and snow, in the background when the track opens. An AI attacking, defending or side by side with another car takes the line that fits, at a speed suited to it, and comes back to the track's own line for flags, pit stops and the finish. The track files are never modified; the lines are kept in `Documents\Assetto Corsa\cfg\extension\state\AdvancedIA-lines`. It needs a recent CSP version (0.3 or newer recommended).
 - **Rear awareness** (off by default). An AI never moves towards the side where a faster car will be alongside within
   1 to 2 seconds. Outside the race it yields sooner to a much faster car, or keeps its line when it is too late to
   move. In the race it defends in one early move, never once the attacker has pulled out.
@@ -582,6 +593,7 @@ Section **Start** (sidebar **DRIVING**). Race only; ticked by **Realistic race**
   - No overtaking or yielding is commanded during that settling time.
 - **AI start** (Beta 2.0.9; standing start only, from the green light to each AI's first braking; Start section unticked: nothing applies):
   - **Normal** (default): an AI behind a slower car keeps its foot down and pulls out while a side is free, with a little more aggression (×1.15) and a little less caution (×0.9). Never during the careful first lap.
+    Beta 2.2.0: from the green light to 2 s before the first braking point, the AI stay flat out right behind the car ahead, and go between two slower starters when there is room, even at the same speed.
   - **Aggressive**: on top of that, the whole field runs at the level of the best AI (+2%), with the lowest caution and the highest aggression, quick reactions with no missed start, and extra grip off the line by each AI's skill (+10% to +25%) up to 100 km/h, the first braking point or 8 s. Each AI gets its own settings back at its first braking.
   - **Soft**: more caution (×1.15), an earlier radar, no pull-out, slower reactions and a little less grip off the line (down to -5%).
   - **Pull-out at the start** (Normal and Aggressive): an AI with a good launch stuck behind a slow one pulls out at once on the widest free side, up to the usable edge of the track (never on the kerb), after checking that nobody is beside it, passing on that side or in its path. It gives up if the path closes or a flag comes out, and stops at its first braking (25 s at most).
@@ -626,7 +638,7 @@ Section **Start** (sidebar **DRIVING**). Race only; ticked by **Realistic race**
 **Race start** (Beta 1.60; SETTINGS › Start; race only). Three choices; **Standing** is the default in every profile and preset, and the rolling start is never chosen for you.
 - **Standing**: AC's own standing start, as before. Nothing changes.
 - **Formation, standing**: at AC's lights the field sets off for one formation lap in single file, in grid order, at reduced speed (about 100 km/h on the straights). At the end of the lap every car takes its grid slot again and the race starts at the app's lights.
-- **Formation, rolling**: the same formation lap, then a rolling start. The green flag is given as the leader comes up to the line; nobody may overtake before crossing the line.
+- **Formation, rolling**: the same formation lap, then a rolling start. The green flag is given as the leader comes up to the line; nobody may overtake before crossing the line. In the last straight the cars close up in two staggered columns, one by one: each car sits in the other column, its nose less than 2 m behind the car beside it, and the whole field accelerates together at the green (Beta 2.2.0). If the field is still cut in two by a hole of more than 40 m, one more formation lap is run; a single car left behind simply starts last.
 
 What you have to do: keep your grid place and do not overtake during the formation lap (the usual flag rules apply to you if your profile has them; a better getaway than the car beside you in the first 8 s after AC's lights is not counted). Then follow the panel: your grid slot and the lights, or the green flag near the line.
 
@@ -707,6 +719,8 @@ Section **Accidents** (sidebar **RACE & SAFETY**).
   - The thresholds are estimates, to be confirmed in game (docs/VALIDATION.md).
 
 **Yellow flags** (**Yellow flags (incident zone)**):
+
+- **A car in trouble is attacked** (Beta 2.2.0, race): when every car involved leaves the AI's line clear, the AI keep their pace through the zone and may overtake the car in trouble. Other cars are still never overtaken under yellow. If the track is really obstructed, or a position is unknown, they slow down as described below.
 - **Zone.** It runs from 300 m before to 50 m after the incident and is held 10 s after it clears (Beta 2.0.6: not after a car cleared off the track far from the racing line). Overtaking is forbidden from 150 m before the zone, for the AI and for you.
 - **Double waved yellow** (incident on the track within 5 m of the AI line, or off the track just beyond the edge on its side of the track: a car stopped, driving the wrong way, or slower than **Obstacle speed (km/h)**, never counted below 40 km/h; Beta 1.59: a car still rolling at pace on the track is a single yellow, with the same first-lap fallback speed; Beta 2.0.6: so is a car on the track more than 5 m from the AI line):
   - A zone delta applies: the reference time is 15% slower than the usual pace, which is the F1 reference for a double yellow. With the Endurance rules it becomes a **Slow Zone** at a fixed 80 km/h.
@@ -804,7 +818,7 @@ start where the zone is born: there it uses the pace of the field at that spot, 
 **AI sanctions** (**AI sanctions under flags**; Practice, Qualifying and Race):
 - An AI that overtakes under yellow, a neutralisation or a red flag lifts off for a few seconds. There is at most one sanction every 20 s, and a car that went off track during the pass does not count.
 - When a neutralisation or a red flag starts, an AI that passes during the braking lifts off clearly to give the place back. It is only sanctioned if it keeps the place.
-- Beta 1.63: under a VSC, Safety Car or FCY, an AI that passes is first told to give the place back (up to 30 s) and is only sanctioned if it keeps it. In a local yellow zone the same applies on the careful first lap, or when the car passed is avoiding or much slower (under 70 % of the passer's speed).
+- Beta 1.63: under a VSC, Safety Car or FCY, an AI that passes is first told to give the place back (up to 16 s, 30 s before Beta 2.2.0) and is only sanctioned if it keeps it. In a local yellow zone the same applies on the careful first lap, or when the car passed is avoiding or much slower (under 70 % of the passer's speed).
 - Beyond the allowed number of infringements, the AI is disqualified, returned to its pit box and parked until the end of the session (or of the race, when the next race begins in the same session: it races again, Beta 2.0.6).
 
 **AI sanctions** (sidebar **Sanctions**, section **Sanctions**; everything in Race; in Practice and Qualifying only track limits, wrong way, notices and, with **Collisions and blue flags: AI sanctions** on, warnings for contacts; never on a Track day or in Hotlap; never you, whom AC sanctions itself, unless you choose **Your track limits handled by the app** below). AC cannot give its own penalties to an AI nor change its results: everything below is applied by the app, and time penalties exist only in the app's **corrected classification**.
@@ -828,7 +842,7 @@ start where the zone is born: there it uses the pace of the field at that spot, 
   - **Time penalty** (default): **Time penalty (s)** added to the app's corrected classification and the race recap; AC's own classification does not change.
   - **AC throttle cut**: AC's native throttle-cut penalty for **Time penalty (s)** seconds. AC only applies it with some race settings; if CSP refuses it or it is not written within 2 s, the app gives a time penalty instead and never writes the throttle cut afterwards.
   - Track-limit penalties never count towards the black flag.
-- The app never drives your car: the time option writes nothing to it, and the throttle option is AC's own penalty, as for the flag rules.
+- With you at the wheel, the app never drives your car: the time option writes nothing to it, and the throttle option is AC's own penalty, as for the flag rules.
 - Notices are on the overlay's session line (always, even with **AI sanction notices on screen** off). The race recap adds *Track limits: N warning(s), +N s* when you got some.
 
 **Escalating penalties (optional, off by default).** With **Escalating penalties for repeat offences**, each further track-limits time penalty of the same car (AI or you) adds **Increase per repeat (s)** (5 s): 5, 10, 15 s and so on, up to **Maximum penalty per off (s)** (30 s, never below **Time penalty (s)**). It applies to track limits only (not corner cuts, procedural offences or places to give back) and never leads to a black flag. The journal line ends with `, recidive N`.
@@ -850,31 +864,32 @@ Tab **RACING RULES**.
 
 **Choosing the rules.**
 - At the top left, **Racing rules on** switches the rules on or off for the profile shown.
-- **On HOME** (Beta 1.59), under the built-in presets, **RACING RULES** offers the same five rule sets in one click, with the active one named (or *Custom*). The choice is the same as in the RACING RULES tab and is written to the log (`regles de course: … (changement)`). It is locked while a race is running (*locked during the race*).
-- Under **CHAMPIONSHIP RULES** there are five rule sets, applied together to the **Practice**, **Qualifying** and **Race** profiles: **Base rules**, **F1 2025**, **F1 2026**, **GT** and **Endurance**. The Track day and Hotlap profiles are never changed by a rule set; while one of them is shown, the highlight shows the Race profile's rule set. **Mandatory stop in the race** and **Safety Car** stay off there and ignore clicks, since they only act in the race: set them from the Practice, Qualifying or Race view.
-- The values were checked against the 2025 and 2026 F1 Sporting Regulations, WEC 2026 and the 2026 GT World Challenge regulations.
+- **On HOME** (Beta 1.59), under the built-in presets, **RACING RULES** offers the same rule sets in one click, with the active one named (or *Custom*). The choice is the same as in the RACING RULES tab and is written to the log (`regles de course: … (changement)`). It is locked while a race is running (*locked during the race*).
+- Under **CHAMPIONSHIP RULES**, pick a family, then a season or a series: **Base rules**; **F1** (2025, 2026, their Sprint weekends, 2027, 2024, 2018, 2015, 2011, 2010, 2007, 1993–2006 and 1950); **GT** (Sprint, Endurance, GT World Cup); **Endurance** (WEC, Le Mans). A rule set applies to the **Practice**, **Qualifying** and **Race** profiles together. GT and endurance rule sets also set the race start to a formation lap and a rolling start; going back to F1 or the base rules gives the standing start back. The Track day and Hotlap profiles are never changed by a rule set; while one of them is shown, the highlight shows the Race profile's rule set. **Mandatory stop in the race** and **Safety Car** stay off there and ignore clicks, since they only act in the race: set them from the Practice, Qualifying or Race view.
+- The values were checked against the official texts: FIA Formula 1 Sporting Regulations (2007, 2010, 2011, 2015, 2018 and 2024 to 2027), FIA WEC 2026 and 2027, FIA GT World Cup 2026, GT World Challenge Europe 2026 and Le Mans 24 Hours 2026. F1 1950 and 1993–2006 are approximations.
+- **Qualifying: official format of the rule set** (Qualifying profile, on in the **Flying-lap qualifying** preset; nothing changes with the **Base rules**) runs the session in the real format: Q1/Q2/Q3, sprint qualifying, Hyperpole or the GT formats. It also needs the real AI runs. The session must be long enough: about 15 to 30 minutes for F1 depending on the length of the lap, less for GT. Too short, it stays an open session and the Home page says so.
 - The session presets set the rules too when you click them: **Free practice**, **Flying-lap qualifying** and **Realistic race** bring the **Base rules** for the whole weekend, and a custom Practice, Qualifying or Race preset brings its own. **Multi-class endurance** applied to the Race profile sets the **Endurance** rules. Applied by **Built-in preset for the session detected**, they keep the rules already chosen.
 
 | Rule | Base | F1 2025 | F1 2026 | GT | Endurance |
 |---|---|---|---|---|---|
 | No change of direction under braking | yes | yes | yes | yes | yes |
 | Double waved yellow (incident on track) | delta +15% | delta +15% | delta +15% | delta +15% | Slow Zone 80 km/h |
-| Neutralisation after a major incident (car stopped 15 s on the AI line, or several cars) | local yellow zone | VSC (delta +30%, end announced 12 s before the green) | VSC (same) | FCY (delta +150%, ≈ 80 km/h) | FCY (delta +150%) |
+| Neutralisation after a major incident (car stopped 15 s on the AI line, or several cars) | local yellow zone | VSC (delta +30%, end announced 12 s before the green) | VSC (same) | FCY at a fixed 80 km/h | FCY at a fixed 80 km/h |
 | Safety Car if the incident escalates (on by default in the race) | yes, from the local yellow zone | yes, after the VSC | yes, after the VSC | yes, after the FCY | yes, after the FCY |
-| Pit lane closed under neutralisation | no | no | no | no (open under FCY, SRO rules) | under FCY and for 3 Safety Car laps |
+| Pit lane closed under neutralisation | no | no | no | no (open under FCY, SRO rules) | under FCY and for 3 Safety Car laps (2 after an FCY of at least one lap) |
 | Red flag on a pile-up (3 cars), real restart (also in practice and qualifying) | yes | yes, tyres changed | yes, tyres changed | yes, no work on the cars | yes, no work on the cars |
 | Restart after a red flag in the race | rolling (RS) | standing (SS) from the grid | standing (SS) | rolling (RS) | rolling (RS) |
 | DRS one leader lap after the start, a Safety Car or a red flag; off in the rain and under flags | yes | yes | active aero with no wait | yes | yes |
-| Mandatory stop in the race | follows the race distance (see below) | on for races over 100 km (see below), different dry compound, between 20% and 95% of the race; a stop under VSC, Safety Car or red flag counts even before the window, as in real F1 (waived if the race turns wet) | same | on for races over 100 km (see below), between 25 and 35 min of a one-hour race (42–58%), no minimum time | follows the race distance (see below); stints of 50 min max |
+| Mandatory stop in the race | follows the race distance (see below) | in every dry race, whatever the distance (FIA Sporting Regulations): two different dry compounds over the race, no pit window; a stop under VSC, Safety Car or red flag counts, as in real F1 (waived if the race turns wet or lasts fewer than 5 laps) | same | on for races over 100 km (see below), between 25 and 35 min of a one-hour race (42–58%), no minimum time | none imposed; stints of 50 min max |
 | Repairs at every stop in the race (3 s plus damage, 60 s max) | yes | yes | yes | yes | yes |
 | Fuel at enforced stops | refuel at the stop | race fuel from the start (refuelling banned since 2010) | same | race fuel from the start (no refuelling in GT World Challenge Sprint) | refuel at the stop |
-| Overtake Mode (within 1 s at the detection point, end of lap) | — | — | +2% level on the straights of the next lap | — | — |
+| Overtake Mode (within 1 s at the detection point, end of lap) | — | — | the car’s electric mode, or +2% level on the straights of the next lap | — | — |
 | Emulated BoP, Pro-Am ratings | — | — | — | yes | yes |
 | Slower class with a predictable line | — | — | — | — | yes |
 
 **Rules that always apply** while the racing rules are on: one defence per straight, never a move towards a car alongside (one car width), and the defence ends as soon as the cars overlap.
 
-**Race-only rules.** Neutralisations, mandatory stops and Overtake Mode only apply in the race. Picking a rule set leaves the mandatory stop at its default: it then applies only to races over 100 km, until you set the switch yourself (Beta 2.0.3). The other rules apply in every profile where the racing rules are on (red flags: Practice, Qualifying and Race).
+**Race-only rules.** Neutralisations, mandatory stops and Overtake Mode only apply in the race. Picking a rule set leaves the mandatory stop at its default: it then applies only to races over 100 km, until you set the switch yourself (Beta 2.0.3). Exceptions: the F1 rule sets, whose two-dry-compound rule applies in every dry race of 5 laps or more, as in the FIA Sporting Regulations; WEC, Le Mans and the GT World Cup, which impose no stop; GT Endurance, with two mandatory stops in a race of three hours or more. The other rules apply in every profile where the racing rules are on (red flags: Practice, Qualifying and Race).
 
 Emulated BoP (**BoP: pace evened out within each class**): within each class, the AI level slowly converges towards the class median pace, by at most ±2%, updated every minute. Car weight and power are never changed.
 
@@ -972,7 +987,8 @@ Safety Car escalation (**Safety Car if the incident escalates**, on by default i
 - **Player DRS: beep and panel** (on by default):
   - For a DRS-equipped car, a beep sounds when your DRS becomes available, in hotlap too. The overlay shows a **DRS** badge until you open the flap (white outline when available, solid when open).
   - It does not come back under braking in the same zone.
-  - Availability is AC's own (the track's DRS zones, within one second at the detection point). The app never opens your DRS for you.
+  - Availability is AC's own (the track's DRS zones). With the Formula 1 rules of 2011 to 2025 the app also enforces the one-second rule, for you and for the AI: without the car ahead within one second at the detection line, the DRS stays shut, so the leader never opens it. It needs a track with DRS zones; the log says whether it has any and whether the rule is in force. The app never opens your DRS for you.
+  - Nothing about DRS is shown on the grid nor during the first lap of a race.
 - **DRS: racing rules (rain, flags, start, Safety Car, red flag)** (on by default in Practice, Qualifying and Race):
   - DRS is disabled for every car, you included, in the rain and under flags (neutralisation, red flag, the car's own yellow zone).
   - In the race it is also disabled for the leader's first laps after the start, after a Safety Car and after a red flag (**DRS: leader laps before enabling**, 1 lap; F1 2026: 0), never after a VSC or an FCY. The app measures the leader's laps on track.
@@ -1199,8 +1215,8 @@ Position and size (**SIZE AND BACKGROUND**):
   overlay is unlocked, so you can grab them even when nothing is displayed): it becomes its own window on that desktop
   and can then be dragged anywhere. **Reset** on an element shows it again at its default place (under the panel).
 - **PUT BACK ON SCREEN**: on the current desktop, back to the automatic position (centred at the top of the screen),
-  every element shown and attached again, at size 1.00x. The other desktops keep their position and elements.
-- **Size**: 0.50x to 2.50x (0.85x by default; 1.00x = 600 px wide). The overlay keeps its proportions at every size.
+  every element shown and attached again, at the default size (0.85x). The other desktops keep their position and elements.
+- **Size**: 0.50x to 1.50x (0.85x by default; 1.00x = 600 px wide). The overlay keeps its proportions at every size.
 
 Appearance (**APPEARANCE**):
 - **Background**: **OPAQUE**, **DIMMED** or **TRANSPARENT**.
@@ -1212,7 +1228,7 @@ Interface (**INTERFACE**, same section):
 - **App sounds (beeps)**: master switch for every sound of the app (the "DRS available" beep and the delta time beeps). Unticked, no beep is played; the DRS panel and the delta keep working. The volume is in **RACING RULES** (**DRS and delta beeps: volume**).
 - **Display**:
   - **With information** (default): the overlay appears for a flag, a penalty, DRS or the delta.
-  - **Always**: it stays on screen, showing **TRACK CLEAR** when there is nothing to report.
+  - **Always**: every piece of information is shown, and **TRACK CLEAR** follows for about 4 seconds; then the panel hides until the next one.
 - **Information time (s)**: how long non-urgent information stays (green flag, start, DRS available, last lap, chequered flag, slippery surface). 0 = **while they last**. Flags always stay as long as they are active.
 
 Content (**CONTENT**):
@@ -1242,8 +1258,8 @@ Assetto Corsa displays (**ASSETTO CORSA DISPLAYS**):
 <a id="csp-display-options"></a>**CSP display options**:
 - **Where.** `[HIDE]` section of your CSP user settings, `Documents/Assetto Corsa/cfg/extension/gui.ini` (the file Content Manager writes for **Custom Shaders Patch › GUI**). Only `HIDE_SYSTEM_MESSAGES` and `HIDE_RACE_FLAGS` change; the rest of the file stays as it is.
 - **Never your own choice.** An option you ticked yourself before the app did is left alone. An option the app ticked stays ticked while the app is active: unticking it in Content Manager is undone at the next launch, so use the app's switch instead.
-- **Saved first.** The original file and values go to `Documents/Assetto Corsa/cfg/extension/state/ACAdvancedIA-cspgui.ini` before the first write, so they survive a crash. **Ticked for good.** The options stay ticked when the game closes, when the app unloads, during **PANIC** and after a crash, so Content Manager shows them ticked. The app gives your values back, byte for byte when nothing else changed the file, only when hiding stops: you switch the option off, you switch the app off (APP button), you turn off the app's flag panel in the profile in use (flags), or the overlay stops taking over AC's messages (messages).
-- **When it applies.** If CSP re-reads `gui.ini` during the session (log `options CSP: gui.ini relu par CSP en cours de partie`), at once. Otherwise at the next game launch (`… effet au prochain lancement du jeu`).
+- **Saved first.** The original file and values go to `Documents/Assetto Corsa/cfg/extension/state/ACAdvancedIA-cspgui.ini` before the first write, so they survive a crash. **Given back at every close.** The app gives your values back, byte for byte when nothing else changed the file, when the game closes or the app unloads, and as soon as hiding stops: you switch the option off, you switch the app off (APP button or **Give everything back to AC**), you turn off the app's flag panel in the profile in use (flags), or the overlay stops taking over AC's messages (messages). They stay ticked during **PANIC**. After a crash, the next launch takes them over from the saved file and gives them back at its close (at once if the app is off).
+- **When it applies.** If CSP re-reads `gui.ini` during the session (log `options CSP: gui.ini relu par CSP en cours de partie`), at once. Otherwise AC's own display stays as it is (`… affichage natif conserve`), since your values are given back at every close.
 - **Red on the light panels** waits until CSP has applied **Hide race flags**, never on the file alone. Otherwise the red value would show as AC's black flag.
 - **Safety.** At most 8 writes of `gui.ini` per game session, and no `.bak` left behind. If hidden messages stop reaching the overlay, **Hide system messages** is given back and the window says so; tick the switch again to retry.
 - **In the log:** lines starting with `options CSP:`.
@@ -1363,32 +1379,6 @@ AdvancedIA can share its live state with a companion app, today **SpotterEnginee
   empty: no restriction>`, `wetWaived=<0|1>`, `costMs`, `aiLapMean` (s, clean AI laps of the session) and `aiLapCount`.
   On unload it becomes `v=1;closed=1`.
   - Two message kinds with **Realistic starts**: `jumpWarn` (movement on the grid, value in metres) and `jumpFlagrant` (flagrant jump start, value = penalty seconds).
-- **AI Line Studio** (Beta 2.0.6): when the AI Line Studio app is installed (`apps/lua/AILineStudio`, checked once at
-  launch), AdvancedIA reloads the track zones it writes into the track's zones file, keeps them when it saves that file,
-  and answers its hello. Nothing else changes, and the bridge does not open for it. Journal at launch:
-  `apps compagnes: AI Line Studio presente, zones relues a sa demande`.
-  - **Reload**: AI Line Studio writes driver zones (attack, caution, braking point) whose note starts with `[AILS]` into
-    `Documents\Assetto Corsa\AdvancedIA\tracks\<track>[__<layout>].ini`, then asks for a reload: `ac.store` key
-    `AILineStudio.reload` = `v=1;what=zones;key=<file key>;serial=<n>` (read every second), and the same request on the
-    shared channel `VC_SUITE_SYNC_V1`. When the request names the loaded track with a new serial, the file is read again
-    as at load and applied from the next frame, with no relaunch. The zones learnt during the session and the zones you
-    marked but have not saved yet are kept. Journal: `zones: relues pour AI Line Studio (serie …)`. A damaged file, or
-    one for another track, is left in place and the session zones are kept (`zones: relecture pour AI Line Studio
-    refusee (…)`).
-  - **Save**: **SAVE**, **Forget this track** and the learners read the file just before writing it, and its `[AILS]`
-    zones are written as the file has them: one that AI Line Studio deleted or moved since the last reload is not written
-    back (an unreadable file: the session zones are written as they are). The app's own zones come first: when a file
-    limit is reached
-    (64 driver zones, 8 attack zones, 48 braking points), the `[AILS]` zones beyond it are left out and the journal says
-    how many.
-  - **Hello**: each hello it sends on `VC_SUITE_SYNC_V1` gets one answer, `v=1;type=ack;from=AdvancedIA;release=<version>`,
-    at most one a second, only when CSP offers the shared channel.
-  - **Its AI lines**: AI Line Studio can give the AI its own racing line in memory. AdvancedIA reads its state (`ac.store`
-    key `AILineStudio.lines`, every second) and only logs it: one line when its lines become active or change for the
-    loaded track (number of AI on them, max and mean gap to the track's line), at most one every 5 s, and one when they
-    are switched off. AdvancedIA's distances to the AI line (neutralisations, yellow zones, avoidance, blame, start
-    lanes, lateral-direction measurement) are still measured on the track's own line, and the line file is never read.
-  - Without AI Line Studio nothing of this is read, written or logged; AdvancedIA never depends on it.
 
 ### Beeps
 
@@ -1455,8 +1445,6 @@ return { zones = {
 - A learnt zone acts after two sessions that confirm it and is forgotten after ten sessions without confirmation. `off=true` on a zone of the file keeps it switched off, and a learnt zone switched off is not learnt again.
 - Marking in DIAGNOSTICS: choose the kind (No manoeuvre / Caution / Attack), **Start**, **End**, then **SAVE**. Alternative lines and braking points are typed in the file (`kind=line`, `side=-1…1`, `share`, `wet`; `kind=brake`, `from`). **Copy** still copies the legacy text of the no-manoeuvre zones.
 - No list of zones in the window yet (to switch one off, edit `off=true` in the file).
-- The AI Line Studio app can add zones to the second file: AdvancedIA reloads them when it asks and keeps them when it
-  saves (see [Companion apps](#companion-apps-spotterengineer-bridge), Beta 2.0.6).
 
 ### Track memory
 
@@ -1529,10 +1517,10 @@ Each area scrolls with the mouse wheel.
 - A display error is logged once and never stops the engine.
 
 **What the app never does:**
-- It never drives **your** car: no steering, throttle or braking. The front radar only acts on AI. The only things it can do to your car are AC's own native penalties (throttle cut, black flag; also for your track limits if you choose the AC throttle cut option), disabling DRS under the racing rules, and AC's native yellow HUD flag if you ask for it.
+- With you at the wheel, it never drives **your** car: no steering, throttle or braking. When the game's own autopilot drives it (Ctrl+C) for more than 1.5 s offline, the app treats it like the other AI: pace, overtaking, flags, delta times, Safety Car, pit stops. Take the wheel and everything is given back in the same frame; nothing the autopilot did is held against you. The front radar only acts on AI. The only things it can do to your car are AC's own native penalties (throttle cut, black flag; also for your track limits if you choose the AC throttle cut option), disabling DRS under the racing rules, and AC's native yellow HUD flag if you ask for it.
 - It never changes a track, car or `surfaces.ini` file, and needs no script installed on the tracks.
 - It contacts no server but GitHub: one request per launch to `api.github.com` (turn it off with **Check for updates at launch**), and the release files on `github.com` only when you click **Update**. When updating it only writes inside its own update folder, `Documents/Assetto Corsa/cfg/extension/state/AdvancedIA-update/` (download, checked copy, `current/` and `backup/`), and into its own app folder for the files the update replaces.
-- **The only CSP settings it changes** are two display options of `[HIDE]` in `Documents/Assetto Corsa/cfg/extension/gui.ini` while it is active (see [CSP display options](#csp-display-options)), and the `[AI_FLOOD]` section of `Documents/Assetto Corsa/cfg/extension/new_behaviour.ini`, on Track days with an AI distribution other than **Native**. It saves the original values first and writes them back in **Native** mode. Otherwise it writes only its own CSP state file, its session log and, if you switch it on, the race report.
+- **The only CSP settings it changes** are two display options of `[HIDE]` in `Documents/Assetto Corsa/cfg/extension/gui.ini` while it is active (see [CSP display options](#csp-display-options)), and the `[AI_FLOOD]` section of `Documents/Assetto Corsa/cfg/extension/new_behaviour.ini`, on Track days with an AI distribution other than **Native**. It saves the original values first and writes them back in **Native** mode, when you switch the app off, or with **Give everything back to AC**. Otherwise it writes only its own CSP state file, its session log and, if you switch it on, the race report.
 - It never teleports or force-brakes cars to space them. It does return stopped, disqualified or parked AI to their pit box, and it places AI on track at the session start when **On the whole track** is chosen.
 - It never drives Traffic Planner's kinematic cars, nor anything in alt-online modes.
 - It never tries to arbitrate another AI app. Known windows of other AI controllers only raise a warning (*Another AI app detected*).
@@ -1617,6 +1605,7 @@ Each entry except **In-game overlay** has its own on/off pill for the profile sh
 | Setting | Range | Track day | Practice / Qualifying | Race |
 |---|---|---|---|---|
 | **Level (%)** | 40 – 110 | 95 | 100 | 100 |
+| **Realistic pace without automatic bonuses** | on / off | off | off | off |
 | **Aggression (%)** | 0 – 105 | 55 | 45 | 80 |
 | **Caution** | 0.5 – 8 | 1.6 | 2.2 | 1.2 |
 | **Emulated braking zone (%)** | 50 – 150 | 100 | 100 | 100 |
@@ -1668,6 +1657,7 @@ Each entry except **In-game overlay** has its own on/off pill for the profile sh
 | **Release factor** | 1 – 4 | 2 | 2 | 2 |
 | **Rear awareness** | on / off | off | off | off |
 | **AI turn signals** | on / off | on | on | on |
+| **Alternative lines** | on / off | off | off | on |
 
 #### Race start (sidebar: **Start**)
 
@@ -1971,8 +1961,8 @@ Ticked by default in every profile, Hotlap included. The yellow panels (yellow f
 | Setting | Range | Default |
 |---|---|---|
 | **UNLOCK · MOVE · SIZE** / **LOCK THE POSITION** | locked / unlocked | locked |
-| **PUT BACK ON SCREEN** | button | centred at the top, 1.00x |
-| **Size** | 0.50x – 2.50x | 0.85x |
+| **PUT BACK ON SCREEN** | button | centred at the top, 0.85x |
+| **Size** | 0.50x – 1.50x | 0.85x |
 | **Background** | **OPAQUE** / **DIMMED** / **TRANSPARENT** | **OPAQUE** |
 | **Background opacity (%)** | 0 – 100% | 86% |
 | **Display** | **With information** / **Always** | **With information** |
@@ -2281,7 +2271,7 @@ src/                    the HumanAI engine and its interface
   signals.lua             AI turn signals
   sessionkey.lua, tyreskey.lua   read-only keys for companion apps
   plan.lua, plan_layout.lua   pit plan for SpotterEngineer (shared structure, read only, Beta 2.1.0)
-  ails.lua                AI Line Studio: zones reloaded on its request, its zones kept on save, its hello answered
+  ails.lua                companion apps: track zones reloaded on request and kept on save
   hudinfo.lua, panel.lua  overlay decisions (session line, lap line, recap, flags), no drawing
   lights.lua              track light panels, slow vehicle ahead, player damage, track configuration parsing (files read by applier.lua)
   bridge.lua              companion-app bridge (SpotterEngineer): engine state copied each frame, read only

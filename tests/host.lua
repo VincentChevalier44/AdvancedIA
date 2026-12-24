@@ -26,7 +26,10 @@ function M.create(native110,options)
  -- Beta 1.58 : aux stands, seules les valeurs rendues à AC sont admises (restore) : décalage ramené vers 0, vitesse
  -- illimitée, niveau et agressivité d'avant la première écriture de l'app, prudence 1, grip de base, accélérateur 1.
  local function verify(index,value,restore)
-  assert(U.finite(value)); assert(index~=0 and h.cars[index].isAIControlled and not h.cars[index].isUserControlled)
+  if index==0 then h.zeroCalls=(h.zeroCalls or 0)+(restore and 0 or 1) end
+  assert(U.finite(value))
+  -- 2.2.0 : voiture 0 conduite par l'app puis reprise : seules les valeurs rendues (restore) sont admises, un humain au volant.
+  assert(index==0 and h.chauffeur==true and restore and not h.cars[0].isAIControlled or (index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and (not h.cars[index].isUserControlled or index==0 and h.chauffeur==true))
   local pits=h.cars[index].isInPit or h.cars[index].isInPitlane
   assert(h.releasing or restore or not pits,'command written in the pits')
   if pits and restore and not h.releasing then h.laneWrites=h.laneWrites+1 end
@@ -155,7 +158,7 @@ function M.create(native110,options)
  ac.onRelease=function(fn) h.releases[fn]=true; return function() h.releases[fn]=nil end end
  ac.onSessionStart=function(fn) h.sessions[fn]=true; return function() h.sessions[fn]=nil end end
  ac.overrideCarControls=function(index)
-  assert(index~=0 and h.cars[index].isAIControlled and not h.cars[index].isUserControlled)
+  assert(index==0 and h.chauffeur==true or index~=0 and h.cars[index].isAIControlled and not h.cars[index].isUserControlled)
   assert(not h.sim.isOnlineRace and not h.sim.isAltOnlineRace and (h.releasing or not h.sim.isReplayActive and not h.sim.isPaused))
   h.calls=h.calls+1; return h.controls[index]
  end
@@ -178,7 +181,7 @@ function M.create(native110,options)
  physics.setAirDensityMultiplier=function(index,value) verify(index,value,value==1); assert(value>0 and value<=1); h.airDensity=h.airDensity or {}; h.airDensity[index]=value end
  physics.setTyresVirtualKM=function(index,wheel,km) verify(index,km); assert(wheel>=0 and wheel<=3); h.tyreKmWrites[#h.tyreKmWrites+1]={index=index,wheel=wheel,km=km} end
  local function weatherVerify(index)
-  assert(index~=0 and h.cars[index].isAIControlled and not h.cars[index].isUserControlled)
+  assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and (not h.cars[index].isUserControlled or index==0 and h.chauffeur==true))
   assert(not h.sim.isOnlineRace and not h.sim.isAltOnlineRace and (h.releasing or not h.sim.isReplayActive and not h.sim.isPaused))
   h.calls=h.calls+1
  end
@@ -223,24 +226,24 @@ function M.create(native110,options)
  ac.trackProgressToWorldCoordinate=function(v) assert(type(v)=='number' and v>=0 and v<1); return v3(0,0,v*h.sim.trackLengthM) end
  physics.setCarPosition=function(index,pos,dir)
   -- 2.0.4 : direction donnée pour le recalage exact sur la grille (src/grid.lua) ; absente pour la répartition (alignée par CSP).
-  assert(index~=0 and h.cars[index].isAIControlled and getmetatable(pos)==V3 and (dir==nil or getmetatable(dir)==V3),'aligned by CSP along the AI spline, or an explicit direction')
+  assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and getmetatable(pos)==V3 and (dir==nil or getmetatable(dir)==V3),'aligned by CSP along the AI spline, or an explicit direction')
   h.positions[index]={pos=pos,dir=dir}; h.positionWrites=(h.positionWrites or 0)+1
   if not h.positionsIgnored then local car=h.cars[index]; car.isInPit=false; car.isInPitlane=false; car.splinePosition=pos.z/h.sim.trackLengthM; car.position={x=0,y=0,z=pos.z}; car.look={x=0,z=1}; car.velocity={x=0,y=0,z=0}; car.speedKmh=0 end
  end
- physics.setCarVelocity=function(index,velocity) assert(index~=0 and h.cars[index].isAIControlled and getmetatable(velocity)==V3); h.velocities[index]=velocity; h.cars[index].speedKmh=velocity.z*3.6; h.cars[index].velocity={x=0,y=0,z=velocity.z} end
+ physics.setCarVelocity=function(index,velocity) assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and getmetatable(velocity)==V3); h.velocities[index]=velocity; h.cars[index].speedKmh=velocity.z*3.6; h.cars[index].velocity={x=0,y=0,z=velocity.z} end
  -- Carburant des IA : demande pour le prochain arrêt (math.huge : rendu à AC), plein avant le départ seulement.
- physics.overrideAIRequestedFuel=function(index,fuel,laps) weatherVerify(index); assert(index~=0 and h.cars[index].isAIControlled and (fuel==math.huge or fuel>=0 and fuel<=1000) and (laps==nil or laps>=1)); h.calls=h.calls+1; h.fuelRequests[index]={fuel=fuel,laps=laps} end
+ physics.overrideAIRequestedFuel=function(index,fuel,laps) weatherVerify(index); assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and (fuel==math.huge or fuel>=0 and fuel<=1000) and (laps==nil or laps>=1)); h.calls=h.calls+1; h.fuelRequests[index]={fuel=fuel,laps=laps} end
  -- Beta 1.22 : attente native à l'emplacement (IA seulement ; 0, annulation, partout) ; Beta 1.20 : réparations d'une IA à son emplacement.
- physics.setAITimeToStart=function(index,time) weatherVerify(index); assert(index~=0 and h.cars[index].isAIControlled and time>=0 and time<1000 and (time==0 or h.cars[index].isInPit)); h.startDelays[index]=time; h.startDelayWrites=h.startDelayWrites+1 end
+ physics.setAITimeToStart=function(index,time) weatherVerify(index); assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and time>=0 and time<1000 and (time==0 or h.cars[index].isInPit)); h.startDelays[index]=time; h.startDelayWrites=h.startDelayWrites+1 end
  physics.awakeCar=function(index) assert(h.cars[index] and h.cars[index].isAIControlled); h.awakes[index]=(h.awakes[index] or 0)+1 end
  -- physics.preventAIFromRetiring : absente par défaut (la grille est jugée sans protection, borne de 10 s) ; posée par
  -- LOCK_GRID_NO_RETIRE_APPLIER_163 (tests/extended.lua) le temps du test.
  physics.preventAIFromRetiring=nil
- local function repairable(index) weatherVerify(index); assert(index~=0 and h.cars[index].isAIControlled and h.cars[index].isInPit,'repair in the pit box only') end
+ local function repairable(index) weatherVerify(index); assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and h.cars[index].isAIControlled and h.cars[index].isInPit,'repair in the pit box only') end
  physics.setCarBodyDamage=function(index,damage) repairable(index); assert(damage~=nil); h.bodyRepairs[index]=(h.bodyRepairs[index] or 0)+1; h.cars[index].damage={[0]=0,[1]=0,[2]=0,[3]=0,[4]=0} end
  physics.setSuspensionDamage=function(index,wheels,damage) repairable(index); assert(wheels==nil and damage==0); h.suspensionRepairs[index]=(h.suspensionRepairs[index] or 0)+1; h.cars[index].suspensionDamage={[0]=0,[1]=0,[2]=0,[3]=0} end
  physics.setCarEngineLife=function(index,life) repairable(index); assert(life==1000); h.engineRepairs[index]=(h.engineRepairs[index] or 0)+1; h.cars[index].engineLifeLeft=1000 end
- physics.setCarFuel=function(index,fuel) weatherVerify(index); assert(index~=0 and fuel>=0 and (not h.sim.isSessionStarted or h.cars[index].isInPit and h.cars[index].speedKmh<=1),'fuel written before the start, or in the pit box with the car stopped (fuel of a run, Beta 1.59)'); h.calls=h.calls+1; h.fuelSets[index]=fuel; h.cars[index].fuel=fuel end
+ physics.setCarFuel=function(index,fuel) weatherVerify(index); assert((index~=0 or h.chauffeur==true and h.cars[0].isAIControlled) and fuel>=0 and (not h.sim.isSessionStarted or h.cars[index].isInPit and h.cars[index].speedKmh<=1),'fuel written before the start, or in the pit box with the car stopped (fuel of a run, Beta 1.59)'); h.calls=h.calls+1; h.fuelSets[index]=fuel; h.cars[index].fuel=fuel end
  physics.setAITyres=function(index,compound)
   -- Dans la voie des stands (même en roulant), ou à l'arrêt sur la grille avant le départ ou au début de la session.
   weatherVerify(index)

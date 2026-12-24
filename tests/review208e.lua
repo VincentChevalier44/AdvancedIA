@@ -438,6 +438,28 @@ local function selfLane(o)
  done(); assert(ok,err)
  return e
 end
+-- Essais en jeu du 22 décembre 2026 : voiture du joueur conduite par le pilote automatique d'AC, donc par l'app, déclarée « Retired »
+-- par AC à son stand (drapeau rouge) et jamais repartie ; la remise au stand la réveille : une fois, cette voiture seulement.
+tests.LOCK_DRIVEN_CAR_LEAVES_ITS_BOX_220T=function()
+ local function run(o)
+  local e,f,t=raceScene(); local host,apply,done=applier(); local n,first,again
+  local ok,err=pcall(function()
+   local a=f.cars[3]; a.pit=true; a.inPitBox=true; a.kmh=0; a.speed=0; a.autopilot=o.auto~=false; f.view=o.view or 3; a.requestingPit=o.ask==true
+   -- Deuxième essai du même jour : voiture ramenée à son emplacement par AC, demande d'arrêt de l'app restée ouverte.
+   if o.back then local c=e.pits.cars[3]; c.backAt=e.time; c.backFree=e.time; e.written=e.written or {}; e.written[3]=setmetatable({pitRequest=true},{__index=e.written[3]}) end
+   local before=host.teleports
+   stay(e,f,t,apply,K.viewReplaceAfter-3); first=host.teleports-before
+   stay(e,f,t,apply,6); n=host.teleports-before
+   stay(e,f,t,apply,K.viewReplaceAfter+10); again=host.teleports-before; assert(o.auto==false or o.view==0 or e.commands[3].noRetire==true,'AC never retires it in its box')
+  end)
+  done(); assert(ok,err); return first,n,again,count(e,'voiture conduite par l app: arretee a son stand')
+ end
+ local first,n,again,said=run({}); assert(first==0 and n==1 and again==1 and said==1,'put back once, not before '..K.viewReplaceAfter..' s: '..first..' '..n..' '..again..' '..said)
+ local _,_,back=run({back=true}); assert(back==1,'back in its box with an old request of the app: put back once ('..back..')')
+ local _,_,other=run({view=0}); assert(other==0,'other AI: unchanged')
+ _,_,other=run({auto=false}); assert(other==0,'human at the wheel: never moved')
+ _,_,other=run({ask=true}); assert(other==0,'pit stop still asked for: left alone')
+end
 tests.LOCK_TOWED_DIAG_208=function()
  local e=selfLane({stay=K.towBackLog+5})
  local got=lines(e,'apres son entree dans la voie')
@@ -983,4 +1005,47 @@ tests.LOCK_TOW_RACE_ONLY_2091=function()
  end)
  done(); assert(ok,err)
 end
+-- Course du 22 décembre 2026 à Spa (et du 16 décembre) : IA renvoyée à son emplacement par AC, demande d'arrêt d'AC restée
+-- ouverte, jamais servie : arrêtée jusqu'à la fin, aucun réveil. K.pitAskStale s sans réparation : demande périmée.
+tests.LOCK_STALE_PIT_REQUEST_220T=function()
+ -- Demande jamais servie : rien avant K.pitAskStale s, puis réveillée, replacée une fois, abandonnée en dernier.
+ local e,f,t=raceScene(); local host,apply,done=applier()
+ local ok,err=pcall(function()
+  towedIntact(e,f,t); repaired(e,f,t,apply); f.cars[3].requestingPit=true
+  stay(e,f,t,apply,1); local kicks,puts=host.awakes[2] or 0,host.teleports
+  stay(e,f,t,apply,K.pitAskStale-3)
+  assert((host.awakes[2] or 0)==kicks and host.teleports==puts and count(e,'jamais servie')==0,'pending AC request respected for K.pitAskStale s')
+  stay(e,f,t,apply,8)
+  assert((host.awakes[2] or 0)>kicks and count(e,'demande d arret d AC jamais servie')==1,'stale request: woken again, one line ('..tostring(host.awakes[2])..')')
+  stay(e,f,t,apply,K.towReplaceAfter)
+  assert(host.teleports==puts+1 and not e.states[3].retired,'still there: put back once in its pit box')
+  stay(e,f,t,apply,K.towReplaceRetire+30)
+  assert(e.states[3].retired and count(e,'(toujours bloquee)')==1 and host.teleports==puts+1,'still stopped: retired, as without any request')
+ end)
+ done(); assert(ok,err)
+ -- Réveillée, elle repart : jamais replacée ni abandonnée.
+ e,f,t=raceScene(); host,apply,done=applier()
+ ok,err=pcall(function()
+  towedIntact(e,f,t); repaired(e,f,t,apply); f.cars[3].requestingPit=true
+  stay(e,f,t,apply,K.pitAskStale+4); local puts=host.teleports
+  local a=f.cars[3]; a.requestingPit=false; a.inPitBox=false; a.kmh=40; a.speed=40/3.6
+  stay(e,f,t,apply,K.towReplaceAfter+K.towReplaceRetire+5)
+  assert(host.teleports==puts and not e.states[3].retired and e.states[3].retirePending==nil,'leaves after the wake-up: left alone')
+ end)
+ done(); assert(ok,err)
+ -- Arrêt vraiment servi par AC (réparation en cours) : jamais périmé.
+ e,f,t=raceScene(); host,apply,done=applier()
+ ok,err=pcall(function()
+  towedIntact(e,f,t); repaired(e,f,t,apply); f.cars[3].requestingPit=true; f.cars[3].repairingNative=true
+  stay(e,f,t,apply,1); local kicks,puts=host.awakes[2] or 0,host.teleports
+  stay(e,f,t,apply,K.pitAskStale+K.towReplaceAfter+10)
+  assert((host.awakes[2] or 0)==kicks and host.teleports==puts and not e.states[3].retired,'AC repair under way: never disturbed')
+  -- Réparation finie, demande encore ouverte : le délai repart de la fin de la réparation, jamais de l'arrivée.
+  f.cars[3].repairingNative=false; stay(e,f,t,apply,K.pitAskStale-5)
+  assert((host.awakes[2] or 0)==kicks and count(e,'jamais servie')==0,'repair finished: the full delay starts again')
+  stay(e,f,t,apply,10); assert(count(e,'jamais servie')==1,'then stale')
+ end)
+ done(); assert(ok,err)
+end
+
 return tests
